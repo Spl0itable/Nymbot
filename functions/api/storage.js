@@ -374,6 +374,7 @@ async function handleShopAction(context, body, botPrivkey, botPubkey) {
     });
     rec.active = {
       style: nextStyle,
+      ring: rec.active && typeof rec.active.ring === "string" ? rec.active.ring : null,
       flair: nextFlair,
       cosmetics: nextCos,
       supporter: !!want.supporter && !!rec.owned["supporter-badge"],
