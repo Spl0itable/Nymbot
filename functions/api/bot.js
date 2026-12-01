@@ -367,19 +367,19 @@ function aiRun(ai, model, input, options) {
 var NYMCHAT_VERSION = "3.75.545";
 var BOT_SATS_PER_CREDIT = 10;
 // The free public-channel Nymbot always uses this one model; the private one routes per task.
-var BOT_MODEL_DEFAULT = "@cf/zai-org/glm-5.3-flash";
+var BOT_MODEL_DEFAULT = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 // Small, fast, non-reasoning model for short structured one-shots.
-var BOT_MODEL_UTILITY = "@cf/zai-org/glm-5.3-flash";
+var BOT_MODEL_UTILITY = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 // Qwen3's soft switch for its hybrid reasoning mode.
 var BOT_FREE_NO_THINK = "\n\n/no_think";
 // Free public-channel reply budget, including the stripped reasoning block.
 var BOT_FREE_MAX_TOKENS = 2048;
 var BOT_PM_MODELS = {
-  general: "@cf/zai-org/glm-5.3-flash",
+  general: "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
   coding: "@cf/zai-org/glm-5.3",
   reasoning: "@cf/openai/gpt-oss-120b",
   creative: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-  translation: "@cf/zai-org/glm-5.3-flash"
+  translation: "@cf/deepseek-ai/deepseek-v4.1-flash-1017"
 };
 var BOT_PM_MAX_TOKENS = {
   general: 4096,
@@ -3556,7 +3556,7 @@ var BOT_GIT_CALL_MULTIPLIER = 3;
 var BOT_GIT_MAX_RESULT_CHARS = 20000;
 var BOT_GIT_MAX_FILE_CHARS = 48000;
 var BOT_GIT_MAX_TREE_ENTRIES = 600;
-var BOT_GIT_EXPLORE_MODEL = "@cf/zai-org/glm-5.3-flash";
+var BOT_GIT_EXPLORE_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 var BOT_GIT_EXPLORE_STEPS = 4;
 var BOT_GIT_EXPLORE_PER_RUN = 3;
 var BOT_GIT_EXPLORE_MAX_TOKENS = 1500;
