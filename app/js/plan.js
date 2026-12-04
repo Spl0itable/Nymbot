@@ -306,6 +306,8 @@
                 return;
             }
             if (mode === 'edit') return;
+            const cost = typeof ui.approvalCost === 'function' ? ui.approvalCost(ui.conv, m, 0) : null;
+            if (cost) card.appendChild(cost);
             const row = el('div', 'plan-actions');
             const approve = button(t('Approve'), 'btn-primary', 'plan-approve', () => this.submit(ui, m, { decision: 'approve' }));
             const edit = button(t('Edit'), 'btn-ghost', 'plan-edit', () => {

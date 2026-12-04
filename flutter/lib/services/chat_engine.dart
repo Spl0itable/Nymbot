@@ -141,6 +141,8 @@ typedef CostEstimate = ({
 
 typedef EstTurnText = ({bool bot, String text});
 
+typedef ApprovalCost = ({double low, double max, bool pro, bool metered, double? have});
+
 class PreparedTurn {
   PreparedTurn({
     required this.conv,
@@ -237,6 +239,8 @@ class ChatEngine {
   void Function(String run, String ctl)? onChanCtl;
   Future<void> Function(String convId)? freshen;
   Future<void> Function(Conversation conv, String? exclude)? recover;
+  int Function(Map<String, dynamic>? model, int sent) historyRoomOf =
+      (_, sent) => WireLimits.historyRoom(sent, WireLimits.standardContext, WireLimits.standardOut);
   final Map<String, ChanRunView> _chanViews = {};
   final Map<String, ChanRunView> _chanRuns = {};
   int lastTurnBytes = 0;
@@ -334,12 +338,19 @@ class ChatEngine {
     'mcpApprove', 'mcpDecline', 'runApprove', 'runDecline',
   };
 
+  static Duration acceptWait = const Duration(seconds: 25);
+  static int acceptTries = 4;
+
   Future<ChanEvent> _chanDrive(ChanLink link, ChanRunView view, PreparedTurn p, List<(int, Map<String, dynamic>)> msgs, TurnControl turn) async {
     final end = Completer<ChanEvent>();
     view.link = link;
+    var heard = DateTime.now();
+    var seen = false;
     final sub = link.events.listen((ev) async {
       final run = ev.body['run'];
       if (run != null && run != view.run) return;
+      heard = DateTime.now();
+      if (run != null) seen = true;
       if (ev.type == ChannelType.accept && (ev.body['answered'] is String || ev.body['steered'] is String)) return;
       if (ev.type == ChannelType.error && ev.body['refused'] is String) return;
       if (ev.type == ChannelType.accept) {
@@ -366,18 +377,81 @@ class ChatEngine {
       if (!link.dead) link.send(ChannelType.cancel, {'run': view.run}).then((_) {}, onError: (_) {});
       if (!end.isCompleted) end.complete(ChanEvent(ChannelType.abort, const {'code': 'cancelled'}));
     }));
+    Timer? idle;
+    var waits = 0;
+    void watch() {
+      idle?.cancel();
+      if (end.isCompleted) return;
+      final quiet = DateTime.now().difference(heard);
+      if (!seen) {
+        if (quiet < acceptWait) {
+          idle = Timer(acceptWait - quiet, watch);
+          return;
+        }
+        if (++waits > acceptTries) {
+          end.complete(ChanEvent(ChannelType.abort, const {'code': 'timeout'}));
+          return;
+        }
+        link.probe().whenComplete(() {
+          heard = DateTime.now();
+          if (!end.isCompleted) idle = Timer(acceptWait, watch);
+        });
+        return;
+      }
+      if (quiet >= NymbotConfig.pmTimeout) {
+        end.complete(ChanEvent(ChannelType.abort, const {'code': 'timeout'}));
+        return;
+      }
+      idle = Timer(NymbotConfig.pmTimeout - quiet, watch);
+    }
     try {
       for (final (type, body) in msgs) {
         final n = await link.send(type, body);
         if (type == ChannelType.turn) lastTurnBytes = n;
       }
-      return await end.future.timeout(NymbotConfig.pmTimeout,
-          onTimeout: () => ChanEvent(ChannelType.abort, const {'code': 'timeout'}));
+      heard = DateTime.now();
+      watch();
+      return await end.future;
     } on ChanFailure catch (e) {
       return ChanEvent(ChannelType.abort, {'code': e.code});
     } finally {
+      idle?.cancel();
       await sub.cancel();
     }
+  }
+
+  Future<TurnResult?> _resumeSeen(PreparedTurn p, ChanRunView view, String k, void Function(List<String> ids) onThreadIds) async {
+    ApiResult res;
+    try {
+      res = await api.call('pm-claim', p.signer, extra: {'run': view.run}, timeout: const Duration(seconds: 20));
+    } catch (_) {
+      return null;
+    }
+    final wraps = res.data['wraps'];
+    if (res.status != 200 || wraps is! List) return null;
+    final last = storedEnd(res.data['phase'], wraps);
+    if (last != null) {
+      try {
+        final w = await readRunWrap(NostrEvent.fromJson(last), p.signer, anonPk: p.anonPk);
+        if (w.run != view.run || (w.phase == 'park' && w.resume == k)) return null;
+      } catch (_) {
+        return null;
+      }
+      return finish(p, 200, {'event': last}, onThreadIds: onThreadIds);
+    }
+    if (res.data['phase'] != 'live') return null;
+    for (final w in wraps.reversed) {
+      if (w is! Map || w['phase'] != 'live' || w['wrap'] is! Map) continue;
+      try {
+        final r = await readRunWrap(NostrEvent.fromJson((w['wrap'] as Map).cast<String, dynamic>()), p.signer, anonPk: p.anonPk);
+        if (r.run == view.run && r.ctl != null) {
+          view.ctl = r.ctl;
+          onChanCtl?.call(view.run, r.ctl!);
+        }
+      } catch (_) {}
+      break;
+    }
+    return null;
   }
 
   Future<TurnResult> _deliverChan(PreparedTurn p, TurnControl turn, void Function(List<String> ids) onThreadIds) async {
@@ -394,17 +468,19 @@ class ChatEngine {
         throw ChatFailure(chanFailText(e.code), retryable: true);
       }
     }
-    final msgs = <(int, Map<String, dynamic>)>[];
     final r = spec.resume;
-    if (r != null) {
-      view.accepted = false;
-      final answer = spec.answer;
-      msgs.add((ChannelType.resume, {'run': r.run, 'k': r.k, 'opts': spec.opts, 'pq': spec.pq, if (answer == null) 'go': true}));
-      if (answer != null) msgs.add(answer);
-    } else {
+    Future<List<(int, Map<String, dynamic>)>> framesFor(ChanLink on) async {
+      final msgs = <(int, Map<String, dynamic>)>[];
+      if (r != null) {
+        view.accepted = false;
+        final answer = spec.answer;
+        msgs.add((ChannelType.resume, {'run': r.run, 'k': r.k, 'opts': spec.opts, 'pq': spec.pq, if (answer == null) 'go': true}));
+        if (answer != null) msgs.add(answer);
+        return msgs;
+      }
       final Object seal = spec.rumors.length > 1
-          ? [for (final r in spec.rumors) (await chanSealTurn(r, p.signer, link.cert)).toJson()]
-          : (await chanSealTurn(spec.rumor, p.signer, link.cert)).toJson();
+          ? [for (final r in spec.rumors) (await chanSealTurn(r, p.signer, on.cert)).toJson()]
+          : (await chanSealTurn(spec.rumor, p.signer, on.cert)).toJson();
       msgs.add((ChannelType.turn, {
         'seal': seal,
         ...spec.context,
@@ -412,14 +488,44 @@ class ChatEngine {
         'pq': spec.pq,
         'opts': spec.opts,
       }));
+      return msgs;
     }
-    var end = await _chanDrive(link, view, p, msgs, turn);
+    var end = await _chanDrive(link, view, p, await framesFor(link), turn);
+    var resent = 0;
+    while (!view.accepted && !turn.cancelled && end.type == ChannelType.abort && end.body['code'] != 'cancelled' && resent < 2) {
+      if (r != null) {
+        final seen = await _resumeSeen(p, view, r.k, onThreadIds);
+        if (seen != null) {
+          view.link?.close();
+          return seen;
+        }
+        if (view.ctl != null) break;
+      } else if (view.link?.refused != true) {
+        break;
+      }
+      resent++;
+      ChanLink again;
+      try {
+        again = await channels!.take(p.signer);
+      } on ChanFailure {
+        break;
+      }
+      end = await _chanDrive(again, view, p, await framesFor(again), turn);
+    }
     if (r != null && !view.accepted && end.type == ChannelType.error && end.body['code'] == 'no-run') {
-      view.link?.close();
-      return finish(p, 410, {
-        'error': t('That continuation has expired or was already used. Ask again and Nymbot will start it fresh.'),
-        'resumeExpired': true,
-      }, onThreadIds: onThreadIds);
+      final seen = await _resumeSeen(p, view, r.k, onThreadIds);
+      if (seen != null) {
+        view.link?.close();
+        return seen;
+      }
+      if (view.ctl == null) {
+        view.link?.close();
+        return finish(p, 410, {
+          'error': t('That continuation has expired or was already used. Ask again and Nymbot will start it fresh.'),
+          'resumeExpired': true,
+        }, onThreadIds: onThreadIds);
+      }
+      end = ChanEvent(ChannelType.abort, const {'code': 'no-run'});
     }
     var tries = 0;
     while (end.type == ChannelType.abort && !turn.cancelled && view.ctl != null && tries++ < 3) {
@@ -439,6 +545,11 @@ class ChatEngine {
     view.link?.close();
     if (turn.cancelled) throw ChatFailure(t('Stopped.'), cancelled: true);
     if (end.type == ChannelType.abort) {
+      if (r != null && !view.accepted) {
+        final seen = await _resumeSeen(p, view, r.k, onThreadIds);
+        if (seen != null) return seen;
+        throw ChatFailure(chanFailText('${end.body['code'] ?? 'dropped'}'), retryable: true);
+      }
       final got = await claimChan(p.conv, view.run, p.signer, anonPk: p.anonPk, prepared: p, onThreadIds: onThreadIds);
       if (got != null) return got;
       throw ChatFailure(t('Still working on that one…'), lost: true, offline: false);
@@ -977,7 +1088,7 @@ class ChatEngine {
 
   static ({int tokens, int dropped}) estInput(String wire,
       List<EstTurnText> history, Map<String, dynamic>? model, bool web,
-      Map<String, dynamic> b) {
+      Map<String, dynamic> b, {int held = 0}) {
     final tier = model == null ? 'standard' : 'pro';
     final win = estWindow(history, b);
     final media = estMedia(wire, win.kept, model, b);
@@ -989,7 +1100,7 @@ class ChatEngine {
         : 0;
     final tokens = _estInt(_estMap(b['systemTokens'])[tier]) +
         _estInt(b['scaffoldTokens']) +
-        estTokens(wire.length + win.chars + index, b) +
+        estTokens(wire.length + win.chars + held + index, b) +
         media.images * _estInt(b['imageTokens']) +
         media.videos *
             _estInt(video['seconds']) *
@@ -1021,11 +1132,12 @@ class ChatEngine {
       bool web = false,
       int calls = 1,
       bool agent = false,
+      int held = 0,
       Map<String, dynamic>? pricing}) {
     final b = estBudgets(pricing);
     final cached = model != null && model['cachesLegs'] == true;
     final floor = (pricing?['minChargeCredits'] as num?)?.toDouble() ?? 0;
-    final input = estInput(wire, history, model, web, b);
+    final input = estInput(wire, history, model, web, b, held: held);
     final agentBudget = _estMap(b['agent']);
     int typicalOf(bool reasons, int ceiling) => math.min(
         ceiling,
@@ -1203,6 +1315,7 @@ class ChatEngine {
       bool hasRepos = false,
       String wireText = '',
       List<EstTurnText> history = const [],
+      int held = 0,
       bool web = false,
       Map<String, dynamic>? pricing}) {
     // Each extra wrap is charged a credit.
@@ -1213,7 +1326,7 @@ class ChatEngine {
     if (model == null) {
       final std = unpriced
           ? null
-          : estTurn(wire: wire, history: history, web: web, pricing: pricing);
+          : estTurn(wire: wire, history: history, held: held, web: web, pricing: pricing);
       if (std != null) {
         return (
           tier: 'standard',
@@ -1239,6 +1352,7 @@ class ChatEngine {
         : estTurn(
             wire: wire,
             history: history,
+            held: held,
             model: model,
             web: web,
             calls: calls,
@@ -1744,6 +1858,14 @@ class ChatEngine {
         timeout: timeout, control: turn, slot: slot, onThreadIds: onThreadIds);
   }
 
+  Map<String, dynamic> turnContext(Conversation conv, String wireText,
+          {String? exclude, Map<String, dynamic>? proModel}) =>
+      ChanHistory.forChat(messagesOf(conv.id),
+          exclude: exclude,
+          threaded: conv.rootId.isNotEmpty,
+          seed: conv.seed,
+          room: historyRoomOf(proModel, WireLimits.bodyCost(wireText)));
+
   Future<PreparedTurn> prepare({
     required Conversation conv,
     required String text,
@@ -1963,7 +2085,7 @@ class ChatEngine {
         opts: opts,
         context: freshTurn
             ? const {'history': <Object>[], 'summary': null, 'fold': <Object>[]}
-            : ChanHistory.forChat(messagesOf(conv.id), exclude: xId, threaded: conv.rootId.isNotEmpty, seed: conv.seed),
+            : turnContext(conv, wireText, exclude: xId, proModel: proModel),
         resume: resumed,
         answer: resumed == null
             ? null

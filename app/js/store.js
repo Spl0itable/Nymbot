@@ -7,11 +7,107 @@
     const MEMORY_TEXT_CAP = 400;
     const MEMORY_MAX = 200;
 
+    const SPILL = /^(?:msgs|tx|artifacts)_/;
+    const SPILL_DB = P + 'spill';
+    const spilled = new Map();
+    let spillDb = null;
+    let spillReady = null;
+
+    function spillOpen() {
+        if (spillDb) return spillDb;
+        spillDb = new Promise((resolve) => {
+            try {
+                if (!window.indexedDB) { resolve(null); return; }
+                const req = indexedDB.open(SPILL_DB, 1);
+                req.onupgradeneeded = () => { try { req.result.createObjectStore('kv'); } catch (_) { } };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => resolve(null);
+                req.onblocked = () => resolve(null);
+            } catch (_) { resolve(null); }
+        });
+        return spillDb;
+    }
+
+    function spillSave(full, text) {
+        spillOpen().then((db) => {
+            if (!db) return;
+            try {
+                const store = db.transaction('kv', 'readwrite').objectStore('kv');
+                if (text == null) store.delete(full); else store.put(text, full);
+            } catch (_) { }
+        });
+    }
+
+    function spillLoad() {
+        if (spillReady) return spillReady;
+        spillReady = spillOpen().then((db) => new Promise((resolve) => {
+            if (!db) { resolve(); return; }
+            try {
+                const req = db.transaction('kv', 'readonly').objectStore('kv').openCursor();
+                req.onsuccess = () => {
+                    const c = req.result;
+                    if (!c) { resolve(); return; }
+                    if (typeof c.key === 'string' && typeof c.value === 'string' && !spilled.has(c.key)) {
+                        let held = null;
+                        try { held = localStorage.getItem(c.key); } catch (_) { held = null; }
+                        if (held == null) spilled.set(c.key, c.value);
+                        else spillSave(c.key, null);
+                    }
+                    c.continue();
+                };
+                req.onerror = () => resolve();
+            } catch (_) { resolve(); }
+        })).catch(() => { });
+        return spillReady;
+    }
+
+    function getRaw(full) {
+        if (spilled.has(full)) return spilled.get(full);
+        try { return localStorage.getItem(full); } catch (_) { return null; }
+    }
+
+    function spill(full, text) {
+        spilled.set(full, text);
+        spillSave(full, text);
+        try { localStorage.removeItem(full); } catch (_) { }
+    }
+
+    function makeRoom(need) {
+        const found = [];
+        try {
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (!k || k.indexOf(P) !== 0 || !SPILL.test(k.slice(P.length))) continue;
+                const v = localStorage.getItem(k);
+                if (v != null) found.push([k, v]);
+            }
+        } catch (_) { return false; }
+        if (!found.length) return false;
+        found.sort((a, b) => b[1].length - a[1].length);
+        let freed = 0;
+        for (const [k, v] of found) {
+            spill(k, v);
+            freed += v.length;
+            if (freed >= need * 2 + 262144) break;
+        }
+        return true;
+    }
+
+    function putRaw(full, text, spillable) {
+        try { localStorage.setItem(full, text); return true; } catch (_) { }
+        if (spillable) { spill(full, text); return true; }
+        for (let i = 0; i < 6; i++) {
+            if (!makeRoom(text.length)) return false;
+            try { localStorage.setItem(full, text); return true; } catch (_) { }
+        }
+        return false;
+    }
+
     function load(key, fallback) {
         const V = window.NymbotVault;
         if (V && V.covers(key)) return V.read(key, fallback);
         try {
-            const raw = localStorage.getItem(P + key);
+            const raw = getRaw(P + key);
             return raw == null ? fallback : JSON.parse(raw);
         } catch (_) { return fallback; }
     }
@@ -97,8 +193,14 @@
         }
         try {
             const next = JSON.stringify(value);
+            if (spilled.has(P + key)) {
+                if (spilled.get(P + key) === next) return true;
+                spill(P + key, next);
+                announce(key);
+                return true;
+            }
             if (localStorage.getItem(P + key) === next) return true;
-            localStorage.setItem(P + key, next);
+            if (!putRaw(P + key, next, SPILL.test(key))) return false;
             announce(key);
             return true;
         } catch (_) { return false; }
@@ -114,6 +216,10 @@
 
     function drop(key) {
         if (window.NymbotVault) window.NymbotVault.drop(key);
+        if (spilled.has(P + key)) {
+            spilled.delete(P + key);
+            spillSave(P + key, null);
+        }
         try { localStorage.removeItem(P + key); } catch (_) { }
         announce(key);
     }
@@ -163,7 +269,7 @@
         // Only the passive noticing; explicit saves work either way.
         memoryCapture: true,
         // Spend limit for continuing a repo task past its tool-call cap: 0 is never, -1 is the whole balance.
-        autoContinue: 0,
+        autoContinue: 25,
         showProgress: true,
         notices: true,
         // Sealed to your own key and readable from every device you sign in on.
@@ -279,6 +385,12 @@
         read,
         write,
         drop,
+
+        ready() { return spillLoad(); },
+
+        putRaw(full, text) { return putRaw(full, text, false); },
+
+        spilledKeys() { return Array.from(spilled.keys()); },
 
         /// Runs `fn` without waking the watchers; nestable, never swallows.
         quiet(fn) {
@@ -615,6 +727,19 @@
             return conv;
         },
 
+        reviveConversation(conv) {
+            if (!conv || !conv.id) return null;
+            const Sync = window.NymbotSync;
+            if (Sync && typeof Sync.graves === 'function' && Sync.graves()[conv.id]) return null;
+            const list = this.conversations();
+            if (list.some(c => c.id === conv.id)) return this.updateConversation(conv.id, {});
+            const copy = Object.assign({}, conv);
+            delete copy.silent;
+            list.unshift(copy);
+            this.saveConversations(list);
+            return this.conversation(conv.id) || copy;
+        },
+
         deleteConversation(id) {
             this.bury(id);
             this._ghosts.delete(id);
@@ -663,7 +788,7 @@
         transcripts(convId) {
             if (this.isGhost(convId)) return (this._ghostTx.get(convId) || []).slice();
             let raw = null;
-            try { raw = localStorage.getItem(P + 'tx_' + convId); } catch (_) { raw = null; }
+            raw = getRaw(P + 'tx_' + convId);
             const hit = this._txCache.get(convId);
             if (hit && hit.raw === raw) return hit.list.slice();
             let list = [];
@@ -910,6 +1035,8 @@
 
         wipe() {
             if (window.NymbotVault) window.NymbotVault.clear();
+            for (const k of spilled.keys()) spillSave(k, null);
+            spilled.clear();
             const keys = [];
             for (let i = 0; i < localStorage.length; i++) {
                 const k = localStorage.key(i);

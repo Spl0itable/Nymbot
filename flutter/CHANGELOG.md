@@ -5,6 +5,71 @@ All notable changes to the Nymbot mobile app. The format is
 the section whose heading matches the version read out of the APK, so every
 release needs a block here and a matching `version:` in `pubspec.yaml`.
 
+## [1.0.10] - 2026-12-03
+
+Added
+- Approval cards for a connector tool, a server run and a plan now show what
+  carrying on may cost against your balance, warn when it is tight or short, and
+  offer Buy credits.
+- Repository runs get a progress check: a cheap model looks over the recent steps
+  every few minutes, a run that repeats itself or keeps failing is nudged to make
+  the change or say what blocks it, and the step list shows each check.
+
+Changed
+- Repository tasks work more like Claude Code: a task that carries on keeps building
+  on its own branch and opens its pull request from it, the agent follows the
+  project's AGENTS.md or CLAUDE.md, and it can search with patterns, see its own
+  diff, delete and move files, and read CI logs, issues and pull requests. The
+  step list names each of these.
+- Some buttons now say what they do in words where there is room: the drawer's
+  new-chat button reads New, the transcript sheet reads Copy and Export, and on
+  a wide screen the chat header reads Tasks and Search. Each falls back to its
+  icon and tooltip when the word would not fit whole, such as on a narrow phone
+  with large text.
+- Every icon in the persona and bot icon pickers names itself on hover, on
+  long-press and to a screen reader, and an attachment's remove button says
+  Remove.
+- The APK built for Zapstore carries no Google Play services: Google sign-in
+  and its Play libraries are left out, key backup there uses passkeys only, and
+  the build stops if any Play services code slips back in. The Google Play
+  build is unchanged.
+- On a phone with no passkey provider, a passkey backup now says passkeys are not
+  available on this device instead of a general error.
+- Credits read as two clear balances. The chip says Std or Pro after every
+  amount, and one Credits sheet shows both balances, what each pays for, and adds
+  to either in a short step with presets for that balance. Picking a Pro model
+  with no Pro credits says so and offers Add Pro credits, and notes offer buttons
+  instead of commands. The wording matches the web app.
+- A repository task that runs out of room now carries on by itself for up to 25
+  more Pro credits unless you chose otherwise, and every Pro approval card says
+  what will happen and that you can change it in Settings. A choice you already
+  saved is kept.
+
+Fixed
+- A code block's header no longer runs off the edge on a narrow phone with large
+  text: its language and line count shorten instead.
+- Allowing or declining an approval no longer leaves the run waiting forever when
+  the socket went quiet, the worker renewed it, or the channel was forgotten: the
+  approval is sent again on a fresh socket, a continuation that already ran shows
+  its reply, one that expired says so, and a failed send puts Allow back on the card.
+- Sockets older than four minutes are replaced before a turn instead of being
+  dropped by the worker mid-run.
+- Chats from your other devices sync again: the account is read page by page
+  instead of in one reply that a large account could break, and a chat this
+  device has not seen yet is no longer blanked out as if it had been deleted.
+- A bulk purchase gets its whole advertised bonus: 100 Standard or Pro credits
+  give 115, not 114.
+- A long paste is no longer cut off: it is kept whole up to 4 MB and reaches the
+  model in full, with the offer of a longer-context model or sending it in parts
+  when the chosen model cannot read that much. A paste past 4 MB is refused with
+  a hint to use a workspace instead.
+- Tapping a pasted text or a text file, in the composer or on a sent message,
+  opens it read-only in the viewer with its name, highlighting and Copy.
+- Follow-up messages can refer back to an attached text: it goes to the model
+  again as the block it first read, newest first within what the model can read,
+  and the estimate and the too-long check count it. Pasted text reaches your
+  other devices whole.
+
 ## [1.0.9] - 2026-10-28
 
 Added

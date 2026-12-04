@@ -2,6 +2,7 @@ import { mcpHostBlocked } from "./_mcp.js";
 
 export var GIT_READ_CHUNK_LINES = 400;
 export var GIT_READ_MAX_CHARS = 48000;
+export var GIT_READ_LINE_MAX = 2000;
 export var GIT_TRIM_MIN_CHARS = 600;
 export var GIT_TRIM_KEEP_STEPS = 2;
 export var GIT_SEARCH_MAX_MATCHES = 30;
@@ -16,6 +17,8 @@ export var GIT_STAGE_MAX_FILES = 60;
 export var GIT_STAGE_MAX_BYTES = 2 * 1024 * 1024;
 export var GIT_DIFF_MAX_CHARS = 200000;
 export var GIT_DIFF_MAX_LCS = 4000000;
+export var GIT_COMMIT_MESSAGE_MAX = 2000;
+export var GIT_COMMIT_SUBJECT_MAX = 200;
 
 var TRIM_MARK = "[trimmed: ";
 
@@ -86,7 +89,7 @@ export function gitStageRestore(raw) {
         content: typeof e.content === "string" ? e.content : null,
         before: typeof e.before === "string" ? e.before : null,
         existed: !!e.existed,
-        message: typeof e.message === "string" ? e.message.slice(0, 200) : ""
+        message: typeof e.message === "string" ? e.message.slice(0, GIT_COMMIT_MESSAGE_MAX) : ""
       };
     });
     out[br] = map;
@@ -106,7 +109,14 @@ function gitReadKey(name, args) {
       str(args.start_line || "") + "-" + str(args.end_line || "");
   }
   if (name === "list_files") return "list|" + str(args.repo) + "|" + str(args.path);
-  if (name === "search_code") return "search|" + str(args.repo) + "|" + str(args.query);
+  if (name === "search_code") {
+    var extra = ["regex", "path", "glob", "case_sensitive", "context", "output_mode", "offset", "limit"].map(function (k) {
+      return args[k] == null ? "" : str(args[k]);
+    }).join("|");
+    return "search|" + str(args.repo) + "|" + str(args.query) + (extra.replace(/\|/g, "") ? "|" + extra : "");
+  }
+  if (name === "glob") return "glob|" + str(args.repo) + "|" + str(args.pattern) + "|" + str(args.path);
+  if (name === "read_issue" || name === "read_pull_request") return name + "|" + str(args.repo) + "|" + str(args.number);
   return null;
 }
 
@@ -118,16 +128,32 @@ function gitTrimLabel(name, args) {
     return "read_file " + str(args.path) + range;
   }
   if (name === "list_files") return "list_files " + (str(args.path) || "/");
-  if (name === "search_code") return "search_code \"" + str(args.query).slice(0, 80) + "\"";
+  if (name === "search_code") return "search_code \"" + str(args.query).slice(0, 80) + "\"" + (args.path ? " in " + str(args.path).slice(0, 80) : "");
+  if (name === "glob") return "glob \"" + str(args.pattern).slice(0, 80) + "\"";
+  if (name === "git_diff") return "git_diff" + (args.path ? " " + str(args.path).slice(0, 80) : "");
+  if (name === "ci_logs") return "ci_logs " + str(args.check || args.ref || "").slice(0, 80);
+  if (name === "read_issue") return "read_issue #" + str(args.number);
+  if (name === "read_pull_request") return "read_pull_request #" + str(args.number);
   if (name === "explore") return "explore \"" + str(args.question).slice(0, 80) + "\"";
   if (name === "ci_status") return "ci_status " + str(args.ref);
   return str(name || "tool");
 }
 
-export function gitTrimStub(name, args, content) {
+export var GIT_TRIM_WHY = {
+  old: "already seen above. Call it again if you need it.",
+  superseded: "read again further down.",
+  stale: "out of date: the file changed after this read. Read it again if you need it."
+};
+
+export function gitTrimStub(name, args, content, why) {
   var size = str(content).length;
   return TRIM_MARK + gitTrimLabel(name, args || {}) + " — " + size +
-    " chars, already seen above. Call it again if you need it.]";
+    " chars, " + (GIT_TRIM_WHY[why] || GIT_TRIM_WHY.old) + "]";
+}
+
+export function gitTrimReread(content) {
+  var t = str(content);
+  return t.indexOf(TRIM_MARK) === 0 && t.indexOf(GIT_TRIM_WHY.superseded) === -1;
 }
 
 function gitShrinkArgs(name, args) {
@@ -195,18 +221,20 @@ export function gitCompactConvo(convo, options) {
       var about = calls[msg.tool_call_id];
       var name = about ? about.name : "";
       var args = about ? about.args : {};
+      if (typeof opts.only === "function" && !opts.only(name)) return msg;
       var k = about ? gitReadKey(name, args) : null;
       var old = idx < cutoff;
       var superseded = k != null && lastRead[k] > idx;
       var stale = name === "read_file" &&
         editedAt[str(args.repo) + "|" + str(args.path)] > idx;
       if (!old && !superseded && !stale) return msg;
-      return Object.assign({}, msg, { content: gitTrimStub(name, args, body) });
+      return Object.assign({}, msg, { content: gitTrimStub(name, args, body, superseded ? "superseded" : stale ? "stale" : "old") });
     }
     if (msg.role === "assistant" && idx < cutoff && Array.isArray(msg.tool_calls) && msg.tool_calls.length) {
       var touched = false;
       var next = msg.tool_calls.map(function (tc) {
         var name = tc && tc.function && tc.function.name;
+        if (typeof opts.only === "function" && !opts.only(name)) return tc;
         var small = gitShrinkArgs(name, gitArgsOf(tc));
         if (!small) return tc;
         touched = true;
@@ -256,7 +284,11 @@ export function gitReadRange(path, content, startLine, endLine, options) {
   var used = 0;
   var last = s - 1;
   for (var n = s; n <= e; n++) {
-    var row = gitLineNo(n, width) + "\t" + lines[n - 1];
+    var text = lines[n - 1];
+    if (text.length > GIT_READ_LINE_MAX) {
+      text = text.slice(0, GIT_READ_LINE_MAX) + " [\u2026 " + (text.length - GIT_READ_LINE_MAX) + " more characters on this line not shown]";
+    }
+    var row = gitLineNo(n, width) + "\t" + text;
     if (used + row.length + 1 > maxChars && out.length) break;
     out.push(row);
     used += row.length + 1;
@@ -274,6 +306,49 @@ export function gitReadRange(path, content, startLine, endLine, options) {
   return head + " (line numbers are not part of the file):\n" + out.join("\n") + tail;
 }
 
+function gitNormWs(s) { return str(s).replace(/\s+/g, " ").trim(); }
+
+function gitLineAt(text, pos) {
+  var n = 1;
+  for (var i = text.indexOf("\n"); i !== -1 && i < pos; i = text.indexOf("\n", i + 1)) n++;
+  return n;
+}
+
+export var GIT_EDIT_LINES_SHOWN = 10;
+
+function gitEditNearest(text, old) {
+  if (/^\s*\d+\t/.test(old) && old.split("\n").filter(function (l) { return l.trim(); }).every(function (l) { return /^\s*\d+\t/.test(l); })) {
+    return " It looks like it still has read_file's line numbers in front of each line; leave those out.";
+  }
+  var lines = text.split("\n");
+  var norm = lines.map(gitNormWs);
+  var want = old.split("\n").map(gitNormWs);
+  while (want.length && !want[want.length - 1]) want.pop();
+  var first = 0;
+  while (first < want.length && !want[first]) first++;
+  if (first >= want.length) return "";
+  var rest = want.slice(first);
+  for (var i = 0; i + rest.length <= norm.length; i++) {
+    if (norm[i] !== rest[0]) continue;
+    var all = true;
+    for (var k = 1; k < rest.length; k++) {
+      if (norm[i + k] !== rest[k]) { all = false; break; }
+    }
+    if (all) {
+      return " The same text is at " + (rest.length > 1 ? "lines " + (i + 1) + "-" + (i + rest.length) : "line " + (i + 1)) +
+        " when spaces and indentation are ignored, so it differs only in whitespace: copy it exactly as read_file shows it.";
+    }
+  }
+  for (var w = 0; w < rest.length; w++) {
+    if (rest[w].length < (w === 0 ? 1 : 4)) continue;
+    var at = norm.indexOf(rest[w]);
+    if (at === -1) continue;
+    return " The closest match is line " + (at + 1) + ": " + JSON.stringify(lines[at].replace(/\r$/, "").slice(0, 200)) +
+      " (line " + (w + 1) + " of your `old`, ignoring whitespace); the lines around it differ.";
+  }
+  return "";
+}
+
 export function gitApplyEdits(content, edits, path) {
   var where = path ? " in " + path : "";
   if (!Array.isArray(edits) || !edits.length) {
@@ -281,10 +356,12 @@ export function gitApplyEdits(content, edits, path) {
   }
   var out = str(content);
   var crlf = out.indexOf("\r\n") !== -1;
+  var total = 0;
   for (var i = 0; i < edits.length; i++) {
     var e = edits[i] || {};
     var old = e.old == null ? "" : String(e.old);
     var rep = e["new"] == null ? "" : String(e["new"]);
+    var every = e.replace_all === true || e.replace_all === "true";
     if (!old) {
       return { error: "Error: edit " + (i + 1) + " has an empty `old`. To create a file use write_file." };
     }
@@ -292,27 +369,32 @@ export function gitApplyEdits(content, edits, path) {
       old = old.replace(/\n/g, "\r\n");
       rep = rep.replace(/\r?\n/g, "\r\n");
     }
-    var at = out.indexOf(old);
-    if (at === -1) {
+    var hits = [];
+    for (var p = out.indexOf(old); p !== -1; p = out.indexOf(old, p + (every ? old.length : 1))) hits.push(p);
+    if (!hits.length) {
       return {
-        error: "Error: edit " + (i + 1) + ": the `old` text was not found" + where +
-          ". Read the lines again and copy them exactly, without the line numbers. No edits were applied."
+        error: "Error: edit " + (i + 1) + ": the `old` text was not found" + where + "." + gitEditNearest(out, old) +
+          " Read the lines again and copy them exactly, without the line numbers. No edits were applied."
       };
     }
-    var count = 0;
-    for (var p = out.indexOf(old); p !== -1; p = out.indexOf(old, p + 1)) {
-      count++;
-      if (count > 1) break;
-    }
-    if (count > 1) {
+    if (hits.length > 1 && !every) {
+      var at = hits.map(function (h) { return gitLineAt(out, h); });
       return {
-        error: "Error: edit " + (i + 1) + ": the `old` text appears more than once" + where +
-          ". Include more surrounding lines so it matches exactly one place. No edits were applied."
+        error: "Error: edit " + (i + 1) + ": the `old` text appears " + hits.length + " times" + where + " (at line" +
+          (at.length === 1 ? " " : "s ") + at.slice(0, GIT_EDIT_LINES_SHOWN).join(", ") +
+          (at.length > GIT_EDIT_LINES_SHOWN ? " and " + (at.length - GIT_EDIT_LINES_SHOWN) + " more" : "") +
+          "). Include more surrounding lines so it matches exactly one place, or set replace_all to change every one. No edits were applied."
       };
     }
-    out = out.slice(0, at) + rep + out.slice(at + old.length);
+    if (every) {
+      out = out.split(old).join(rep);
+      total += hits.length;
+    } else {
+      out = out.slice(0, hits[0]) + rep + out.slice(hits[0] + old.length);
+      total++;
+    }
   }
-  return { content: out, applied: edits.length };
+  return { content: out, applied: total };
 }
 
 export function gitTextHash(text) {
@@ -593,14 +675,23 @@ export function gitStageBranches(stage) {
   return Object.keys(stage || {}).filter(function (br) { return gitStageFiles(stage, br).length > 0; });
 }
 
+export function gitMessageClean(raw) {
+  return str(raw).replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim().slice(0, GIT_COMMIT_MESSAGE_MAX).trim();
+}
+
+export function gitMessageSubject(msg) {
+  return str(msg).split("\n")[0].trim().slice(0, GIT_COMMIT_SUBJECT_MAX);
+}
+
 export function gitCommitMessage(files, explicit) {
-  var given = str(explicit).trim();
-  if (given) return given.slice(0, 200);
+  var given = gitMessageClean(explicit);
+  if (given) return given;
   for (var i = 0; i < files.length; i++) {
-    if (files[i].message) return String(files[i].message).slice(0, 200);
+    var mine = gitMessageClean(files[i].message);
+    if (mine) return mine;
   }
   var names = files.map(function (f) { return f.path.split("/").pop(); });
-  return ("Update " + names.slice(0, 4).join(", ") + (names.length > 4 ? " and " + (names.length - 4) + " more" : "")).slice(0, 200);
+  return ("Update " + names.slice(0, 4).join(", ") + (names.length > 4 ? " and " + (names.length - 4) + " more" : "")).slice(0, GIT_COMMIT_SUBJECT_MAX);
 }
 
 export function gitStagedPayload(cfg, branch, files, message, baseSha) {
@@ -664,7 +755,7 @@ export function gitParseStaged(raw, repo, refRe) {
     });
   }
   if (bytes > GIT_STAGE_MAX_BYTES) return null;
-  var message = str(raw.message).trim().slice(0, 200) || gitCommitMessage(files, "");
+  var message = gitMessageClean(raw.message) || gitCommitMessage(files, "");
   var baseSha = typeof raw.baseSha === "string" && /^[0-9a-f]{40,64}$/i.test(raw.baseSha) ? raw.baseSha : null;
   return { repo: repo, branch: branch, baseSha: baseSha, message: message, files: files };
 }
@@ -889,6 +980,261 @@ export function gitSearchTexts(texts, query, options) {
   return { text: text, count: count, truncated: truncated };
 }
 
+export var GIT_GREP_PATTERN_MAX = 300;
+export var GIT_GREP_CONTEXT_MAX = 10;
+export var GIT_GREP_LIMIT_MAX = 200;
+export var GIT_GREP_FILES_LIMIT = 100;
+export var GIT_GREP_WORK_CHARS = 24 * 1024 * 1024;
+export var GIT_GREP_TIME_MS = 3000;
+export var GIT_GREP_LINE_SCAN = 4000;
+export var GIT_GLOB_MAX = 200;
+
+export function gitRegexRisk(source) {
+  var s = str(source);
+  if (s.length > GIT_GREP_PATTERN_MAX) return "the pattern is longer than " + GIT_GREP_PATTERN_MAX + " characters";
+  var stack = [{ q: false }];
+  var closed = null;
+  for (var i = 0; i < s.length; i++) {
+    var ch = s.charAt(i);
+    var after = closed;
+    closed = null;
+    if (ch === "\\") {
+      var nx = s.charAt(i + 1);
+      if (/[1-9]/.test(nx) || nx === "k") return "backreferences are not supported";
+      i++;
+      continue;
+    }
+    if (ch === "[") {
+      i++;
+      if (s.charAt(i) === "^") i++;
+      while (i < s.length && s.charAt(i) !== "]") {
+        if (s.charAt(i) === "\\") i++;
+        i++;
+      }
+      continue;
+    }
+    if (ch === "(") {
+      stack.push({ q: false });
+      continue;
+    }
+    if (ch === ")") {
+      var g = stack.length > 1 ? stack.pop() : { q: false };
+      closed = g;
+      if (g.q) stack[stack.length - 1].q = true;
+      continue;
+    }
+    var counted = ch === "{" ? /^\{\d+,\d*\}/.exec(s.slice(i)) : null;
+    if (ch === "*" || ch === "+" || counted) {
+      if (after && after.q) return "it repeats a group that already repeats (like (a+)+), which can take forever to match";
+      stack[stack.length - 1].q = true;
+      if (counted) i += counted[0].length - 1;
+    }
+  }
+  return "";
+}
+
+export function gitGlobRegex(pattern) {
+  var p = str(pattern);
+  if (!p || p.length > GIT_GREP_PATTERN_MAX) return null;
+  var out = "";
+  var depth = 0;
+  for (var i = 0; i < p.length; i++) {
+    var c = p.charAt(i);
+    if (c === "*") {
+      if (p.charAt(i + 1) === "*") {
+        var atStart = i === 0 || p.charAt(i - 1) === "/";
+        if (atStart && p.charAt(i + 2) === "/") {
+          out += "(?:[^/]*/)*";
+          i += 2;
+          continue;
+        }
+        out += ".*";
+        i++;
+        continue;
+      }
+      out += "[^/]*";
+      continue;
+    }
+    if (c === "?") { out += "[^/]"; continue; }
+    if (c === "{") { depth++; out += "(?:"; continue; }
+    if (c === "}" && depth > 0) { depth--; out += ")"; continue; }
+    if (c === "," && depth > 0) { out += "|"; continue; }
+    if (c === "[") {
+      var end = p.indexOf("]", i + 2);
+      if (end !== -1) {
+        var body = p.slice(i + 1, end).replace(/\\/g, "\\\\");
+        if (body.charAt(0) === "!") body = "^" + body.slice(1);
+        out += "[" + body + "]";
+        i = end;
+        continue;
+      }
+    }
+    out += c.replace(/[.+^$()|\\[\]{}]/g, "\\$&");
+  }
+  if (depth) return null;
+  try { return new RegExp("^" + out + "$"); } catch (e) { return null; }
+}
+
+export function gitGlobMatcher(pattern) {
+  var re = gitGlobRegex(pattern);
+  if (!re) return null;
+  var byName = str(pattern).indexOf("/") === -1;
+  return function (rel) {
+    var p = str(rel);
+    return re.test(byName ? p.slice(p.lastIndexOf("/") + 1) : p);
+  };
+}
+
+export function gitIgnoreMatcher(text) {
+  var rules = [];
+  var lines = str(text).split(/\r?\n/);
+  for (var i = 0; i < lines.length && rules.length < 400; i++) {
+    var line = lines[i].replace(/\s+$/, "");
+    if (!line || line.charAt(0) === "#") continue;
+    var neg = line.charAt(0) === "!";
+    if (neg) line = line.slice(1);
+    else if (line.charAt(0) === "\\") line = line.slice(1);
+    var dirOnly = /\/$/.test(line);
+    line = line.replace(/\/+$/, "");
+    var anchored = line.indexOf("/") !== -1;
+    line = line.replace(/^\/+/, "");
+    if (!line) continue;
+    var re = gitGlobRegex(line);
+    if (re) rules.push({ re: re, neg: neg, dirOnly: dirOnly, anchored: anchored });
+  }
+  return function (path) {
+    var parts = str(path).split("/");
+    var hit = false;
+    for (var r = 0; r < rules.length; r++) {
+      var rule = rules[r];
+      for (var d = 1; d <= parts.length; d++) {
+        if (d === parts.length && rule.dirOnly) break;
+        if (rule.re.test(rule.anchored ? parts.slice(0, d).join("/") : parts[d - 1])) {
+          hit = !rule.neg;
+          break;
+        }
+      }
+    }
+    return hit;
+  };
+}
+
+export function gitGlobList(paths, pattern, base, options) {
+  var opts = options || {};
+  var re = gitGlobRegex(pattern);
+  if (!re) return { error: "Error: the pattern '" + str(pattern).slice(0, 120) + "' is not a glob that can be read (check its braces)." };
+  var cap = Number(opts.max) > 0 ? Number(opts.max) : GIT_GLOB_MAX;
+  var skip = typeof opts.skip === "function" ? opts.skip : function () { return false; };
+  var dir = str(base).replace(/^\/+|\/+$/g, "");
+  var prefix = dir ? dir + "/" : "";
+  var seen = Object.create(null);
+  var hits = [];
+  for (var i = 0; i < (paths || []).length; i++) {
+    var p = str(paths[i]);
+    if (!p || seen[p]) continue;
+    seen[p] = true;
+    if (prefix && p.indexOf(prefix) !== 0) continue;
+    if (!re.test(p.slice(prefix.length))) continue;
+    if (skip(p)) continue;
+    hits.push(p);
+  }
+  hits.sort();
+  return { list: hits.slice(0, cap), more: Math.max(0, hits.length - cap), total: hits.length };
+}
+
+export function gitGrep(texts, options) {
+  var o = options || {};
+  var mode = o.mode === "files_with_matches" || o.mode === "count" ? o.mode : "content";
+  var ctx = o.context == null ? GIT_SEARCH_CONTEXT : Math.max(0, Math.min(GIT_GREP_CONTEXT_MAX, Math.floor(Number(o.context) || 0)));
+  var offset = Math.max(0, Math.floor(Number(o.offset) || 0));
+  var asked = Number(o.limit) > 0 ? Math.min(GIT_GREP_LIMIT_MAX, Math.floor(Number(o.limit))) : 0;
+  var limit = asked || (mode === "content" ? GIT_SEARCH_MAX_MATCHES : GIT_GREP_FILES_LIMIT);
+  var perFile = asked || o.wholeFiles ? Infinity : GIT_SEARCH_PER_FILE;
+  var maxChars = Number(o.maxChars) > 0 ? Number(o.maxChars) : GIT_SEARCH_MAX_CHARS;
+  var filter = typeof o.filter === "function" ? o.filter : function () { return true; };
+  var skip = typeof o.skip === "function" ? o.skip : function () { return false; };
+  var pattern = str(o.pattern);
+  if (!pattern) return { error: "Error: empty query" };
+  var test;
+  var regexOn = !!o.regex;
+  if (regexOn) {
+    var risk = gitRegexRisk(pattern);
+    if (risk) return { error: "Error: that regular expression was not run: " + risk + ". Simplify it, or search for a plain string." };
+    var re;
+    try { re = new RegExp(pattern, o.caseSensitive ? "" : "i"); } catch (e) {
+      return { error: "Error: invalid regular expression: " + str(e && e.message).slice(0, 200) };
+    }
+    test = function (line) { return re.test(line.length > GIT_GREP_LINE_SCAN ? line.slice(0, GIT_GREP_LINE_SCAN) : line); };
+  } else {
+    var needle = o.caseSensitive ? pattern : pattern.toLowerCase();
+    test = function (line) { return (o.caseSensitive ? line : line.toLowerCase()).indexOf(needle) !== -1; };
+  }
+  var started = Date.now();
+  var work = 0;
+  var stopped = false;
+  var paths = Object.keys(texts).sort();
+  var blocks = [];
+  var fileRows = [];
+  var matchCount = 0;
+  var fileCount = 0;
+  var used = 0;
+  var seenMatches = 0;
+  var more = false;
+  var full = false;
+  for (var i = 0; i < paths.length && !stopped; i++) {
+    var p = paths[i];
+    var body = texts[p];
+    if (typeof body !== "string" || skip(p) || !filter(p)) continue;
+    if (!regexOn && (o.caseSensitive ? body : body.toLowerCase()).indexOf(o.caseSensitive ? pattern : pattern.toLowerCase()) === -1) continue;
+    var lines = body.split("\n");
+    var inFile = 0;
+    for (var n = 0; n < lines.length; n++) {
+      if (regexOn) {
+        work += Math.min(lines[n].length, GIT_GREP_LINE_SCAN) + 1;
+        if (work > GIT_GREP_WORK_CHARS || ((n & 255) === 0 && Date.now() - started > GIT_GREP_TIME_MS)) { stopped = true; break; }
+      }
+      if (!test(lines[n])) continue;
+      inFile++;
+      if (mode !== "content") continue;
+      if (inFile > perFile) { more = true; continue; }
+      if (seenMatches++ < offset) continue;
+      if (blocks.length >= limit || full) { more = true; continue; }
+      var from = Math.max(0, n - ctx);
+      var to = Math.min(lines.length - 1, n + ctx);
+      var rows = [p + ":" + (n + 1)];
+      for (var k = from; k <= to; k++) rows.push((k === n ? "> " : "  ") + (k + 1) + "\t" + lines[k].slice(0, 300));
+      var block = rows.join("\n");
+      if (used + block.length > maxChars && blocks.length) { more = true; full = true; continue; }
+      blocks.push(block);
+      used += block.length;
+    }
+    if (inFile) {
+      fileCount++;
+      matchCount += inFile;
+      fileRows.push({ path: p, n: inFile });
+    }
+    if (mode === "content" && more && (full || blocks.length >= limit)) break;
+  }
+  var tail = stopped ? "\n\n[the search stopped early: it ran past its time or size budget. Narrow it with path or glob, or simplify the pattern.]" : "";
+  if (mode === "content") {
+    var next = offset + blocks.length;
+    var text = blocks.join("\n\n");
+    if (more && text) text += "\n\n[more matches not shown — call again with offset=" + next + ", or narrow the search]";
+    return { text: text + (text ? tail : ""), count: blocks.length, files: fileCount, truncated: more || stopped, stopped: stopped };
+  }
+  var page = fileRows.slice(offset, offset + limit);
+  var rest = fileRows.length - offset - page.length;
+  var out;
+  if (mode === "files_with_matches") {
+    out = page.map(function (r) { return r.path; }).join("\n");
+  } else {
+    out = page.map(function (r) { return r.path + ": " + r.n; }).join("\n") +
+      (page.length ? "\nTotal: " + matchCount + " matching line" + (matchCount === 1 ? "" : "s") + " in " + fileCount + " file" + (fileCount === 1 ? "" : "s") : "");
+  }
+  if (rest > 0 && out) out += "\n[" + rest + " more file" + (rest === 1 ? "" : "s") + " not shown — call again with offset=" + (offset + page.length) + "]";
+  return { text: out + (out ? tail : ""), count: page.length, files: fileCount, truncated: rest > 0 || stopped, stopped: stopped };
+}
+
 function gitFragmentRows(fragment, needles, startLine, ctx) {
   var lines = str(fragment).split("\n");
   var hit = -1;
@@ -1100,24 +1446,47 @@ function gitHeadersWithoutAuth(headers) {
   return out;
 }
 
-export async function gitFetchArchive(url, headers, capBytes, fetchImpl) {
+export var GIT_ARCHIVE_MS = 60000;
+
+export async function gitFetchArchive(url, headers, capBytes, fetchImpl, timeoutMs) {
+  var ctl = typeof AbortController === "function" ? new AbortController() : null;
+  var ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : GIT_ARCHIVE_MS;
+  var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) { } }, ms) : null;
+  try {
+    return await gitFetchArchiveIn(url, headers, capBytes, fetchImpl, ctl ? ctl.signal : null);
+  } catch (e) {
+    if (ctl && ctl.signal.aborted) return { ok: false, status: 504, timedOut: true };
+    return { ok: false, status: 502 };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function gitFollow(url, headers, fetchImpl, signal) {
   var run = fetchImpl || fetch;
   var origin = url;
   var at = url;
   var sendHeaders = headers || {};
   var res = null;
   for (var hop = 0; hop <= GIT_ARCHIVE_MAX_REDIRECTS; hop++) {
-    res = await run(at, { headers: sendHeaders, redirect: "manual" });
+    res = await run(at, signal ? { headers: sendHeaders, redirect: "manual", signal: signal } : { headers: sendHeaders, redirect: "manual" });
     if (!(res.status >= 300 && res.status < 400)) break;
     var loc = res.headers && res.headers.get ? res.headers.get("location") : null;
     try { if (res.body && res.body.cancel) await res.body.cancel(); } catch (e) { }
-    if (!loc || hop === GIT_ARCHIVE_MAX_REDIRECTS) return { ok: false, status: res.status };
+    if (!loc || hop === GIT_ARCHIVE_MAX_REDIRECTS) return { fail: { ok: false, status: res.status } };
     var next;
-    try { next = new URL(loc, at).toString(); } catch (e) { return { ok: false, status: res.status }; }
-    if (!/^https:/i.test(next) || mcpHostBlocked(new URL(next).hostname) !== "") return { ok: false, status: res.status };
+    try { next = new URL(loc, at).toString(); } catch (e) { return { fail: { ok: false, status: res.status } }; }
+    if (!/^https:/i.test(next) || mcpHostBlocked(new URL(next).hostname) !== "") return { fail: { ok: false, status: res.status } };
     if (!gitArchiveKeepsAuth(origin, next)) sendHeaders = gitHeadersWithoutAuth(sendHeaders);
     at = next;
   }
+  return { res: res };
+}
+
+async function gitFetchArchiveIn(url, headers, capBytes, fetchImpl, signal) {
+  var hopped = await gitFollow(url, headers, fetchImpl, signal);
+  if (hopped.fail) return hopped.fail;
+  var res = hopped.res;
   if (!res.ok || !res.body) return { ok: false, status: res.status };
   var len = Number(res.headers && res.headers.get && res.headers.get("content-length"));
   if (Number.isFinite(len) && len > capBytes) {
@@ -1141,6 +1510,196 @@ export async function gitFetchArchive(url, headers, capBytes, fetchImpl) {
   var at = 0;
   parts.forEach(function (p) { bytes.set(p, at); at += p.length; });
   return { ok: true, bytes: bytes };
+}
+
+export var GIT_LOG_TAIL_CHARS = 8000;
+export var GIT_LOG_SCAN_BYTES = 32 * 1024 * 1024;
+export var GIT_LOG_MS = 30000;
+export var GIT_LOG_JOBS = 3;
+
+export async function gitFetchTail(url, headers, tailBytes, fetchImpl, timeoutMs) {
+  var keep = Math.max(1024, Number(tailBytes) || GIT_LOG_TAIL_CHARS);
+  for (var attempt = 0; attempt < 2; attempt++) {
+    var ctl = typeof AbortController === "function" ? new AbortController() : null;
+    var ms = Number(timeoutMs) > 0 ? Number(timeoutMs) : GIT_LOG_MS;
+    var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) { } }, ms) : null;
+    var got;
+    try {
+      got = await gitFetchTailIn(url, headers, keep, fetchImpl, ctl ? ctl.signal : null);
+    } catch (e) {
+      got = ctl && ctl.signal.aborted ? { ok: false, status: 504, timedOut: true } : { ok: false, status: 502 };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (got.ok || !(got.timedOut || got.status === 502 || got.status === 503 || got.status === 429)) return got;
+    if (attempt === 0) await new Promise(function (done) { setTimeout(done, 500); });
+  }
+  return got;
+}
+
+async function gitFetchTailIn(url, headers, keep, fetchImpl, signal) {
+  var hopped = await gitFollow(url, headers, fetchImpl, signal);
+  if (hopped.fail) return hopped.fail;
+  var res = hopped.res;
+  if (!res.ok) {
+    try { if (res.body && res.body.cancel) await res.body.cancel(); } catch (e) { }
+    return { ok: false, status: res.status };
+  }
+  if (!res.body || !res.body.getReader) {
+    var whole = str(await res.text());
+    return { ok: true, text: whole.slice(-keep), cut: whole.length > keep, size: whole.length };
+  }
+  var reader = res.body.getReader();
+  var parts = [];
+  var held = 0;
+  var size = 0;
+  var stopped = false;
+  while (true) {
+    var r = await reader.read();
+    if (r.done) break;
+    size += r.value.length;
+    parts.push(r.value);
+    held += r.value.length;
+    while (parts.length > 1 && held - parts[0].length >= keep) held -= parts.shift().length;
+    if (size > GIT_LOG_SCAN_BYTES) {
+      stopped = true;
+      try { await reader.cancel(); } catch (e) { }
+      break;
+    }
+  }
+  var bytes = new Uint8Array(held);
+  var at = 0;
+  parts.forEach(function (p) { bytes.set(p, at); at += p.length; });
+  var text = new TextDecoder("utf-8", { fatal: false }).decode(bytes.length > keep ? bytes.subarray(bytes.length - keep) : bytes);
+  return { ok: true, text: text, cut: size > keep, size: size, stopped: stopped };
+}
+
+export function gitLogClean(text) {
+  return str(text)
+    .replace(/\u001b\[[0-9;?]*[ -\/]*[@-~]/g, "")
+    .replace(/\r(?!\n)/g, "\n")
+    .split("\n")
+    .map(function (l) { return l.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z ?/, "").replace(/\s+$/, ""); })
+    .join("\n");
+}
+
+var GIT_CI_FAILED = /^(failure|failed|timed_out|cancelled|canceled|action_required|startup_failure|error)$/;
+
+function gitCheckMatch(name, want) {
+  if (!want) return true;
+  return str(name).toLowerCase().indexOf(str(want).toLowerCase()) !== -1;
+}
+
+export async function gitCiLogs(cfg, call, ref, check, tail) {
+  if (!gitRefValid(ref) && !/^[0-9a-f]{7,64}$/i.test(str(ref))) return "Error: invalid ref '" + str(ref).slice(0, 100) + "'.";
+  var want = str(check).trim().slice(0, 100);
+  var repo = cfg.repo;
+  var r;
+  var j;
+  var picked = [];
+  var others = [];
+  var running = [];
+  if (cfg.provider === "github") {
+    r = await call("/repos/" + repo + "/commits/" + gitSeg(ref) + "/check-runs?per_page=50");
+    j = r.ok ? gitJsonOf(r) : null;
+    if (!r.ok) return "Error: HTTP " + r.status + " reading the checks for '" + ref + "'.";
+    var runs = ((j && j.check_runs) || []).filter(function (c) { return gitCheckMatch(c.name, want); });
+    runs.forEach(function (c) {
+      if (c.status !== "completed") running.push(c.name);
+      else if (GIT_CI_FAILED.test(str(c.conclusion)) || want) picked.push(c);
+    });
+    r = await call("/repos/" + repo + "/commits/" + gitSeg(ref) + "/status");
+    var st = r.ok ? gitJsonOf(r) : null;
+    ((st && st.statuses) || []).forEach(function (s) {
+      if (gitCheckMatch(s.context, want) && (s.state === "failure" || s.state === "error")) others.push(s);
+    });
+    if (!picked.length && !others.length) return gitCiLogsNone(ref, want, running);
+    var share = Math.floor(GIT_LOG_TAIL_CHARS / Math.max(1, Math.min(picked.length, GIT_LOG_JOBS)));
+    var out = [];
+    for (var i = 0; i < picked.length; i++) {
+      var c = picked[i];
+      var rows = ["=== " + c.name + ": " + (c.conclusion || c.status) + (c.html_url ? " (" + c.html_url + ")" : "") + " ==="];
+      if (i >= GIT_LOG_JOBS) {
+        out.push(rows[0] + "\n(not read: only the first " + GIT_LOG_JOBS + " failed checks are; call ci_logs with check set to its name)");
+        continue;
+      }
+      var ar = await call("/repos/" + repo + "/check-runs/" + c.id + "/annotations?per_page=30");
+      var notes = ar.ok ? gitJsonOf(ar) || [] : [];
+      if (notes.length) {
+        rows.push("Annotations:");
+        notes.slice(0, 30).forEach(function (a) {
+          rows.push("- " + (a.path ? a.path + ":" + (a.start_line || "") + " " : "") + "[" + (a.annotation_level || "note") + "] " +
+            str(a.message).replace(/\s+/g, " ").slice(0, 400));
+        });
+      }
+      var actions = c.app && c.app.slug === "github-actions";
+      if (actions) {
+        var lg = await tail("/repos/" + repo + "/actions/jobs/" + c.id + "/logs", share);
+        rows.push(gitLogBlock(lg));
+      } else {
+        rows.push("Its log is kept by " + ((c.app && c.app.name) || "an outside CI service") + (c.details_url ? " at " + c.details_url : "") + ", which this tool cannot read." +
+          (c.output && c.output.summary ? "\nSummary: " + str(c.output.summary).slice(0, 1500) : ""));
+      }
+      out.push(rows.join("\n"));
+    }
+    others.forEach(function (s) {
+      out.push("=== " + s.context + ": " + s.state + (s.target_url ? " (" + s.target_url + ")" : "") + " ===\n" +
+        (s.description ? s.description + "\n" : "") + "This status comes from an outside CI service; its log is not readable here.");
+    });
+    return "CI logs for '" + ref + "'" + (running.length ? " (still running: " + running.slice(0, 10).join(", ") + ")" : "") + ":\n\n" + out.join("\n\n");
+  }
+  if (cfg.provider === "gitlab") {
+    var proj = "/projects/" + encodeURIComponent(repo);
+    var bySha = /^[0-9a-f]{7,64}$/i.test(ref);
+    r = await call(proj + "/pipelines?per_page=1&" + (bySha ? "sha=" : "ref=") + encodeURIComponent(ref));
+    if (!r.ok) return "Error: HTTP " + r.status + " reading pipelines for '" + ref + "'.";
+    var top = (gitJsonOf(r) || [])[0];
+    if (!top) return "No pipelines for '" + ref + "' yet, so there are no CI logs to read.";
+    r = await call(proj + "/pipelines/" + top.id + "/jobs?per_page=50");
+    var jobs = (r.ok ? gitJsonOf(r) || [] : []).filter(function (jb) { return gitCheckMatch((jb.stage ? jb.stage + "/" : "") + jb.name, want); });
+    jobs.forEach(function (jb) {
+      if (jb.status === "running" || jb.status === "pending" || jb.status === "created") running.push(jb.name);
+      else if (jb.status === "failed" || (want && jb.status !== "skipped" && jb.status !== "manual")) picked.push(jb);
+    });
+    if (!picked.length) return gitCiLogsNone(ref, want, running);
+    var gshare = Math.floor(GIT_LOG_TAIL_CHARS / Math.max(1, Math.min(picked.length, GIT_LOG_JOBS)));
+    var gout = [];
+    for (var g = 0; g < picked.length; g++) {
+      var jb = picked[g];
+      var head = "=== " + (jb.stage ? jb.stage + "/" : "") + jb.name + ": " + jb.status + (jb.web_url ? " (" + jb.web_url + ")" : "") + " ===";
+      if (g >= GIT_LOG_JOBS) {
+        gout.push(head + "\n(not read: only the first " + GIT_LOG_JOBS + " failed jobs are; call ci_logs with check set to its name)");
+        continue;
+      }
+      var tr = await tail(proj + "/jobs/" + jb.id + "/trace", gshare);
+      gout.push(head + (jb.failure_reason ? "\nFailure reason: " + jb.failure_reason : "") + "\n" + gitLogBlock(tr));
+    }
+    return "CI logs for '" + ref + "', pipeline #" + top.id + (running.length ? " (still running: " + running.slice(0, 10).join(", ") + ")" : "") + ":\n\n" + gout.join("\n\n");
+  }
+  if (cfg.provider === "gitea") {
+    return "Reading CI logs is not supported on Gitea or Forgejo: their API does not serve job logs. Use ci_status for the result and links, and read the failing step's output in the browser.";
+  }
+  return "This provider does not serve CI logs.";
+}
+
+function gitCiLogsNone(ref, want, running) {
+  if (running.length) {
+    return "Nothing has failed on '" + ref + "'" + (want ? " matching '" + want + "'" : "") + " yet; still running: " + running.slice(0, 10).join(", ") + ". Check again with ci_status later.";
+  }
+  return want
+    ? "No finished check or job on '" + ref + "' is named like '" + want + "'. Use ci_status to see the names."
+    : "No check or job has failed on '" + ref + "', so there are no failure logs to read.";
+}
+
+function gitLogBlock(got) {
+  if (!got || !got.ok) {
+    return "The log could not be read (" + (got && got.timedOut ? "it timed out" : "HTTP " + (got && got.status)) + ").";
+  }
+  var text = gitLogClean(got.text);
+  if (got.cut) text = text.replace(/^[^\n]*\n/, "");
+  var lead = got.stopped ? "[the log is very long; this is part of it, not its end]\n"
+    : got.cut ? "[\u2026 earlier lines not shown; the end of the log:]\n" : "";
+  return "Log:\n" + lead + (text.trim() || "(empty)");
 }
 
 function gitCiLine(name, state, url) {
@@ -1527,6 +2086,216 @@ export async function gitPullGet(cfg, call, number) {
     };
   }
   return null;
+}
+
+export var GIT_THREAD_BODY_CHARS = 4000;
+export var GIT_THREAD_NOTE_CHARS = 800;
+export var GIT_THREAD_NOTES = 20;
+export var GIT_THREAD_FILES = 60;
+export var GIT_THREAD_MAX_CHARS = 12000;
+
+function gitThreadText(s, max) {
+  var t = str(s).replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  return t.length > max ? t.slice(0, max) + " [\u2026 cut]" : t;
+}
+
+function gitWho(u) {
+  return u && (u.login || u.username) ? "@" + str(u.login || u.username).slice(0, 60) : "someone";
+}
+
+function gitNoteRow(n) {
+  var at = n.path ? " on " + n.path + (n.line ? ":" + n.line : "") : "";
+  return "- " + n.who + (n.when ? " (" + str(n.when).slice(0, 10) + ")" : "") + at + ": " + gitThreadText(n.body, GIT_THREAD_NOTE_CHARS);
+}
+
+function gitThreadOut(head, body, notes, extra, maxChars) {
+  var cap = Math.max(2000, Number(maxChars) || GIT_THREAD_MAX_CHARS);
+  var parts = head.slice();
+  parts.push("", "Description:", body ? gitThreadText(body, GIT_THREAD_BODY_CHARS) : "(none)");
+  if (extra && extra.length) parts.push.apply(parts, extra);
+  var shown = notes.slice(-GIT_THREAD_NOTES);
+  if (notes.length) {
+    parts.push("", "Comments" + (notes.length > shown.length ? " (the latest " + shown.length + " of " + notes.length + ")" : "") + ":");
+    shown.forEach(function (n) { parts.push(gitNoteRow(n)); });
+  } else {
+    parts.push("", "No comments.");
+  }
+  var text = parts.join("\n");
+  return text.length > cap ? text.slice(0, cap) + "\n[\u2026 cut at " + cap + " characters]" : text;
+}
+
+function gitThreadNumber(number) {
+  var n = Number(number);
+  return Number.isFinite(n) && n > 0 && n < 1e9 && Math.floor(n) === n ? n : 0;
+}
+
+export async function gitIssueRead(cfg, call, number, maxChars) {
+  var n = gitThreadNumber(number);
+  if (!n) return "Error: number must be a positive whole number, like 42.";
+  var r;
+  var j;
+  var notes = [];
+  if (cfg.provider === "gitlab") {
+    r = await call(gitProj(cfg) + "/issues/" + n);
+    if (!r.ok) return "Error: HTTP " + r.status + " reading issue #" + n + (r.status === 404 ? ": there is no such issue, or the token cannot see it." : ".");
+    j = gitJsonOf(r) || {};
+    r = await call(gitProj(cfg) + "/issues/" + n + "/notes?sort=asc&order_by=created_at&per_page=100");
+    (r.ok ? gitJsonOf(r) || [] : []).forEach(function (c) {
+      if (c && !c.system) notes.push({ who: gitWho(c.author), when: c.created_at, body: c.body });
+    });
+    return gitThreadOut([
+      "Issue #" + n + ": " + str(j.title).slice(0, 300),
+      "State: " + str(j.state) + " \u00b7 opened by " + gitWho(j.author) + (j.labels && j.labels.length ? " \u00b7 labels: " + j.labels.slice(0, 10).join(", ") : ""),
+      "URL: " + str(j.web_url)
+    ], j.description, notes, null, maxChars);
+  }
+  if (cfg.provider === "github" || cfg.provider === "gitea") {
+    r = await call("/repos/" + cfg.repo + "/issues/" + n);
+    if (!r.ok) return "Error: HTTP " + r.status + " reading issue #" + n + (r.status === 404 ? ": there is no such issue, or the token cannot see it." : ".");
+    j = gitJsonOf(r) || {};
+    r = await call("/repos/" + cfg.repo + "/issues/" + n + "/comments?" + (cfg.provider === "gitea" ? "limit=50" : "per_page=100"));
+    (r.ok ? gitJsonOf(r) || [] : []).forEach(function (c) {
+      if (c) notes.push({ who: gitWho(c.user), when: c.created_at, body: c.body });
+    });
+    var labels = (j.labels || []).map(function (l) { return str(l && l.name); }).filter(Boolean);
+    var head = [
+      "Issue #" + n + ": " + str(j.title).slice(0, 300),
+      "State: " + str(j.state) + " \u00b7 opened by " + gitWho(j.user) + (labels.length ? " \u00b7 labels: " + labels.slice(0, 10).join(", ") : ""),
+      "URL: " + str(j.html_url)
+    ];
+    if (j.pull_request) head.push("This number is a pull request; read_pull_request shows its branches, changed files and review comments.");
+    return gitThreadOut(head, j.body, notes, null, maxChars);
+  }
+  return "This provider does not serve issues.";
+}
+
+export async function gitPullRead(cfg, call, number, maxChars) {
+  var n = gitThreadNumber(number);
+  if (!n) return "Error: number must be a positive whole number, like 42.";
+  var r;
+  var j;
+  var notes = [];
+  var files = [];
+  var label = cfg.provider === "gitlab" ? "Merge request !" : "Pull request #";
+  if (cfg.provider === "gitlab") {
+    r = await call(gitProj(cfg) + "/merge_requests/" + n);
+    if (!r.ok) return "Error: HTTP " + r.status + " reading merge request !" + n + (r.status === 404 ? ": there is no such merge request, or the token cannot see it." : ".");
+    j = gitJsonOf(r) || {};
+    r = await call(gitProj(cfg) + "/merge_requests/" + n + "/diffs?per_page=100");
+    if (!r.ok) r = await call(gitProj(cfg) + "/merge_requests/" + n + "/changes");
+    var dj = r.ok ? gitJsonOf(r) : null;
+    var diffs = Array.isArray(dj) ? dj : (dj && dj.changes) || [];
+    diffs.forEach(function (d) {
+      if (!d) return;
+      var kind = d.new_file ? "added" : d.deleted_file ? "deleted" : d.renamed_file ? "renamed from " + str(d.old_path) : "modified";
+      files.push(str(d.new_path || d.old_path) + " (" + kind + ")");
+    });
+    r = await call(gitProj(cfg) + "/merge_requests/" + n + "/notes?sort=asc&order_by=created_at&per_page=100");
+    (r.ok ? gitJsonOf(r) || [] : []).forEach(function (c) {
+      if (!c || c.system) return;
+      var pos = c.position || null;
+      notes.push({ who: gitWho(c.author), when: c.created_at, body: c.body,
+        path: pos ? str(pos.new_path || pos.old_path) : "", line: pos ? (pos.new_line || pos.old_line || null) : null });
+    });
+    return gitThreadOut([
+      label + n + ": " + str(j.title).slice(0, 300),
+      "State: " + str(j.state) + (j.draft || j.work_in_progress ? " (draft)" : "") + " \u00b7 opened by " + gitWho(j.author) +
+        " \u00b7 " + str(j.source_branch) + " \u2192 " + str(j.target_branch),
+      "URL: " + str(j.web_url)
+    ], j.description, notes, gitFilesBlock(files), maxChars);
+  }
+  if (cfg.provider === "github" || cfg.provider === "gitea") {
+    var gitea = cfg.provider === "gitea";
+    r = await call("/repos/" + cfg.repo + "/pulls/" + n);
+    if (!r.ok) return "Error: HTTP " + r.status + " reading pull request #" + n + (r.status === 404 ? ": there is no such pull request, or the token cannot see it." : ".");
+    j = gitJsonOf(r) || {};
+    r = await call("/repos/" + cfg.repo + "/pulls/" + n + "/files?" + (gitea ? "limit=100" : "per_page=100"));
+    (r.ok ? gitJsonOf(r) || [] : []).forEach(function (f) {
+      if (!f) return;
+      files.push(str(f.filename) + " (" + str(f.status || "changed") + (f.previous_filename ? " from " + str(f.previous_filename) : "") +
+        (f.additions != null ? ", +" + f.additions + " -" + (f.deletions || 0) : "") + ")");
+    });
+    r = await call("/repos/" + cfg.repo + "/issues/" + n + "/comments?" + (gitea ? "limit=50" : "per_page=100"));
+    (r.ok ? gitJsonOf(r) || [] : []).forEach(function (c) {
+      if (c) notes.push({ who: gitWho(c.user), when: c.created_at, body: c.body });
+    });
+    r = await call("/repos/" + cfg.repo + "/pulls/" + n + "/reviews?" + (gitea ? "limit=30" : "per_page=50"));
+    var reviews = r.ok ? gitJsonOf(r) || [] : [];
+    reviews.forEach(function (v) {
+      if (v && str(v.body).trim()) notes.push({ who: gitWho(v.user), when: v.submitted_at, body: "[review: " + str(v.state).toLowerCase() + "] " + str(v.body) });
+    });
+    if (gitea) {
+      for (var k = 0; k < reviews.length && k < 5; k++) {
+        if (!reviews[k] || !reviews[k].comments_count) continue;
+        r = await call("/repos/" + cfg.repo + "/pulls/" + n + "/reviews/" + reviews[k].id + "/comments");
+        (r.ok ? gitJsonOf(r) || [] : []).forEach(function (c) {
+          if (c) notes.push({ who: gitWho(c.user), when: c.created_at, body: c.body, path: str(c.path), line: c.position || c.original_position || null });
+        });
+      }
+    } else {
+      r = await call("/repos/" + cfg.repo + "/pulls/" + n + "/comments?per_page=100");
+      (r.ok ? gitJsonOf(r) || [] : []).forEach(function (c) {
+        if (c) notes.push({ who: gitWho(c.user), when: c.created_at, body: c.body, path: str(c.path), line: c.line || c.original_line || null });
+      });
+    }
+    notes.sort(function (a, b) { return str(a.when) < str(b.when) ? -1 : str(a.when) > str(b.when) ? 1 : 0; });
+    var merged = !!(j.merged || j.merged_at);
+    return gitThreadOut([
+      label + n + ": " + str(j.title).slice(0, 300),
+      "State: " + (merged ? "merged" : str(j.state)) + (j.draft ? " (draft)" : "") + " \u00b7 opened by " + gitWho(j.user) +
+        " \u00b7 " + str(j.head && j.head.ref) + " \u2192 " + str(j.base && j.base.ref) +
+        (j.changed_files != null ? " \u00b7 " + j.changed_files + " files, +" + (j.additions || 0) + " -" + (j.deletions || 0) : ""),
+      "URL: " + str(j.html_url)
+    ], j.body, notes, gitFilesBlock(files), maxChars);
+  }
+  return "This provider does not serve pull requests.";
+}
+
+function gitFilesBlock(files) {
+  if (!files.length) return [];
+  var shown = files.slice(0, GIT_THREAD_FILES);
+  return ["", "Changed files" + (files.length > shown.length ? " (first " + shown.length + " of " + files.length + ")" : "") + ":"]
+    .concat(shown.map(function (f) { return "- " + f; }));
+}
+
+export async function gitCompareFiles(cfg, call, base, head) {
+  var r;
+  var j;
+  var out = [];
+  if (cfg.provider === "github") {
+    r = await call("/repos/" + cfg.repo + "/compare/" + gitSeg(base) + "..." + gitSeg(head));
+    j = r.ok ? gitJsonOf(r) : null;
+    if (!j) return { ok: false, error: "HTTP " + r.status };
+    (j.files || []).forEach(function (f) {
+      out.push({ path: str(f.filename), from: f.previous_filename ? str(f.previous_filename) : null, added: f.status === "added", removed: f.status === "removed" });
+    });
+    return { ok: true, files: out, base: j.merge_base_commit && gitShaOk(j.merge_base_commit.sha) ? j.merge_base_commit.sha : null };
+  }
+  if (cfg.provider === "gitlab") {
+    r = await call(gitProj(cfg) + "/repository/compare?from=" + encodeURIComponent(base) + "&to=" + encodeURIComponent(head));
+    j = r.ok ? gitJsonOf(r) : null;
+    if (!j) return { ok: false, error: "HTTP " + r.status };
+    (j.diffs || []).forEach(function (d) {
+      out.push({ path: str(d.new_path), from: d.renamed_file ? str(d.old_path) : null, added: !!d.new_file, removed: !!d.deleted_file });
+    });
+    return { ok: true, files: out };
+  }
+  if (cfg.provider === "gitea") {
+    r = await call("/repos/" + cfg.repo + "/compare/" + gitSeg(base) + "..." + gitSeg(head));
+    j = r.ok ? gitJsonOf(r) : null;
+    if (!j) return { ok: false, error: "HTTP " + r.status };
+    var seen = Object.create(null);
+    var listed = Array.isArray(j.files) ? j.files.slice() : [];
+    (j.commits || []).forEach(function (c) { if (c && Array.isArray(c.files)) listed = listed.concat(c.files); });
+    listed.forEach(function (f) {
+      var p = str(f && f.filename);
+      if (!p || seen[p]) return;
+      seen[p] = true;
+      out.push({ path: p, from: null, added: f.status === "added", removed: f.status === "removed" });
+    });
+    return { ok: true, files: out };
+  }
+  return { ok: false, error: "not supported" };
 }
 
 function gitPullGuard(pull, branch, sha) {

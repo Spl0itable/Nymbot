@@ -57,6 +57,8 @@ class NymbotConfig {
       'GOOGLE_SERVER_CLIENT_ID',
       defaultValue:
           '435441872913-q30ml0k3dlgl65qu9qo6i5obb1v14t0d.apps.googleusercontent.com');
+  static const bool googleServices =
+      !bool.fromEnvironment('NYMBOT_NO_GOOGLE', defaultValue: false);
   static const bool appleBackup =
       bool.fromEnvironment('APPLE_BACKUP', defaultValue: true);
   static const String appleKeychainGroup = String.fromEnvironment(

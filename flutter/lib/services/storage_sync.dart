@@ -50,13 +50,43 @@ class StorageSync {
     EventSigner signer, {
     int? since,
     List<String>? only,
+    String? after,
+    bool paged = false,
   }) =>
       _call('settings-get', signer,
           extra: {
             'since': ?since,
             'only': ?only,
+            if (paged) 'scope': 'nymbot',
+            if (paged) 'paged': true,
+            'after': ?after,
           },
           timeout: const Duration(seconds: 20));
+
+  Future<Map<String, dynamic>?> settingsRead(
+    EventSigner signer, {
+    int? since,
+    void Function()? onPage,
+    bool Function()? stop,
+  }) async {
+    Map<String, dynamic>? head;
+    String? after;
+    final categories = <String, dynamic>{};
+    for (var page = 0; page < 100; page++) {
+      final data = await settingsGet(signer, since: since, after: after, paged: true);
+      if (stop != null && stop()) return null;
+      final rows = data == null ? null : data['categories'];
+      if (rows is! Map) return null;
+      onPage?.call();
+      head ??= data;
+      categories.addAll(rows.cast<String, dynamic>());
+      final next = data!['after'];
+      if (data['more'] != true || next is! String || next.isEmpty || next == after) break;
+      after = next;
+    }
+    if (head == null) return null;
+    return {...head, 'categories': categories};
+  }
 
   Future<Map<String, dynamic>?> settingsSetRaw(
           EventSigner signer, Map<String, dynamic> body) =>

@@ -118,7 +118,7 @@
     }
 
     function needsPro() {
-        return t('Team mode needs a Pro model to lead it. Pick one with ?model first.');
+        return t('Team mode needs a Pro model to lead it.');
     }
 
     function wrongTask() {
@@ -203,7 +203,7 @@
         if (!conv) return;
         const leader = lead(ui, conv);
         if (!leader) {
-            ui.toast(needsPro());
+            ui.toastAction(needsPro(), t('Pick a Pro model'), () => ui.openModels());
             return;
         }
         if (!upcoming(ui, conv)) {

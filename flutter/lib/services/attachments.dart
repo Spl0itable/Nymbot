@@ -11,6 +11,7 @@ import '../core/crypto/keys.dart';
 import '../models/workspace.dart';
 import '../features/i18n/i18n.dart';
 import 'doc_library.dart';
+import 'wire_limits.dart';
 
 class Attachments {
   const Attachments._();
@@ -63,19 +64,21 @@ class Attachments {
       text.length >= pasteAsFileChars ||
       '\n'.allMatches(text).length + 1 >= pasteAsFileLines;
 
-  static Attachment fromText(String text, {String? name, required String id}) {
-    final kept =
-        text.length > maxTextBytes ? text.substring(0, maxTextBytes) : text;
-    return Attachment(
-      id: id,
-      kind: AttachmentKind.text,
-      name: name ?? 'Pasted text',
-      mime: 'text/plain',
-      size: kept.length,
-      lines: '\n'.allMatches(kept).length + 1,
-      text: kept,
-    );
-  }
+  static String? pasteRefused(String text) =>
+      WireLimits.bodyCost(text) > WireLimits.longMax
+          ? WireLimits.overLimitMessage(text)
+          : null;
+
+  static Attachment fromText(String text, {String? name, required String id}) =>
+      Attachment(
+        id: id,
+        kind: AttachmentKind.text,
+        name: name ?? 'Pasted text',
+        mime: 'text/plain',
+        size: text.length,
+        lines: '\n'.allMatches(text).length + 1,
+        text: text,
+      );
 
   static String _ext(String name) {
     final at = name.lastIndexOf('.');

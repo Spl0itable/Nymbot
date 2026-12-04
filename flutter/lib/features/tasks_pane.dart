@@ -16,6 +16,7 @@ import '../state/app_controller.dart';
 import 'citation_cards.dart';
 import 'desktop_layout.dart';
 import 'i18n/i18n.dart';
+import 'label_button.dart';
 import 'motion.dart';
 import 'nym_glyph.dart';
 import 'run_card.dart';
@@ -32,10 +33,11 @@ String tasksLabel(bool running, int waiting) {
 }
 
 class TasksButton extends StatelessWidget {
-  const TasksButton({super.key, required this.onPressed, this.open = false});
+  const TasksButton({super.key, required this.onPressed, this.open = false, this.labelled = false});
 
   final VoidCallback onPressed;
   final bool open;
+  final bool labelled;
 
   @override
   Widget build(BuildContext context) {
@@ -57,43 +59,62 @@ class TasksButton extends StatelessWidget {
       badge = '$waiting';
     }
     final still = reducedMotion(context);
-    return IconButton(
-      key: const ValueKey('tasks-button'),
-      tooltip: tasksLabel(live != null, waiting),
+    final tip = tasksLabel(live != null, waiting);
+    final tag = badge.isEmpty
+        ? null
+        : Container(
+            key: const ValueKey('tasks-badge'),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            decoration: BoxDecoration(
+              color: waiting > 0 ? NymbotColors.lightning : theme.colorScheme.surface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: waiting > 0 ? NymbotColors.lightning : theme.dividerColor),
+            ),
+            child: Text(badge,
+                style: TextStyle(
+                    fontSize: 9.5,
+                    color: waiting > 0 ? Colors.black : theme.textTheme.bodySmall?.color)),
+          );
+    final icon = Stack(
+      clipBehavior: Clip.none,
+      alignment: Alignment.center,
+      children: [
+        NymGlyph('tasks', size: 20, color: open ? theme.colorScheme.primary : null),
+        if (live != null)
+          SizedBox(
+            key: const ValueKey('tasks-running'),
+            width: 28,
+            height: 28,
+            child: CircularProgressIndicator(strokeWidth: 2, value: still ? 1 : null),
+          ),
+        if (tag != null && !labelled) Positioned(top: -6, right: -10, child: tag),
+      ],
+    );
+    if (!labelled) {
+      return IconButton(
+        key: const ValueKey('tasks-button'),
+        tooltip: tip,
+        onPressed: onPressed,
+        icon: icon,
+      );
+    }
+    final name = t('Tasks');
+    final button = TextButton.icon(
       onPressed: onPressed,
-      icon: Stack(
-        clipBehavior: Clip.none,
-        alignment: Alignment.center,
+      icon: icon,
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          NymGlyph('tasks', size: 20, color: open ? theme.colorScheme.primary : null),
-          if (live != null)
-            SizedBox(
-              key: const ValueKey('tasks-running'),
-              width: 28,
-              height: 28,
-              child: CircularProgressIndicator(strokeWidth: 2, value: still ? 1 : null),
-            ),
-          if (badge.isNotEmpty)
-            Positioned(
-              top: -6,
-              right: -10,
-              child: Container(
-                key: const ValueKey('tasks-badge'),
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                decoration: BoxDecoration(
-                  color: waiting > 0 ? NymbotColors.lightning : theme.colorScheme.surface,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: waiting > 0 ? NymbotColors.lightning : theme.dividerColor),
-                ),
-                child: Text(badge,
-                    style: TextStyle(
-                        fontSize: 9.5,
-                        color: waiting > 0 ? Colors.black : theme.textTheme.bodySmall?.color)),
-              ),
-            ),
+          Text(name, maxLines: 1, softWrap: false),
+          if (tag != null) ...[const SizedBox(width: 6), tag],
         ],
       ),
+      style: LabelButton.style.merge(TextButton.styleFrom(
+          foregroundColor: open ? theme.colorScheme.primary : IconTheme.of(context).color)),
     );
+    return tip == name
+        ? KeyedSubtree(key: const ValueKey('tasks-button'), child: button)
+        : Tooltip(key: const ValueKey('tasks-button'), message: tip, child: button);
   }
 }
 

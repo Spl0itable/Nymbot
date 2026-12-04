@@ -10,6 +10,7 @@ import '../models/conversation.dart';
 import '../models/nostr_event.dart';
 import '../models/workspace.dart';
 import 'nostr/event_signer.dart';
+import 'wire_limits.dart';
 
 abstract class ChanWire {
   Stream<dynamic> get stream;
@@ -67,12 +68,16 @@ class ChanLink {
   int? _partType;
   int _partSize = 0;
   String? deadCode;
+  bool refused = false;
+  final DateTime born = DateTime.now();
   Future<void> _tx = Future.value();
   Future<void> _rx = Future.value();
 
   Stream<ChanEvent> get events => _events.stream;
   bool get dead => deadCode != null;
-  bool get usable => !dead && _sock.connected && _nowSec() < cert.exp - 60;
+  bool get usable => !dead && _sock.connected && _nowSec() < cert.exp - 60 && DateTime.now().difference(_sock.born ?? born) < ChanSocket.maxAge;
+
+  Future<void> probe() => _sock.probe();
 
   Future<int> send(int type, Map<String, dynamic> body) {
     final bytes = Uint8List.fromList(utf8.encode(jsonEncode(body)));
@@ -166,11 +171,19 @@ class ChanSocket {
   final Map<String, Completer<List<dynamic>>> _waits = {};
 
   bool get connected => _wire != null;
+  DateTime? born;
+  static Duration maxAge = const Duration(seconds: 240);
 
   void _ensure() {
+    if (_wire != null && born != null && DateTime.now().difference(born!) >= maxAge && _links.isEmpty) {
+      final old = _wire!;
+      _gone(old);
+      unawaited(old.close());
+    }
     if (_wire != null) return;
     final w = _factory(url);
     _wire = w;
+    born = DateTime.now();
     _sub = w.stream.listen(_onRaw, onDone: () => _gone(w), onError: (_) => _gone(w), cancelOnError: true);
   }
 
@@ -212,7 +225,13 @@ class ChanSocket {
         w.complete(m);
         return;
       }
-      if (tag == 'CHAN_ERR') _links[n]?._die('${m.length > 2 ? m[2] : 'failed'}');
+      if (tag == 'CHAN_ERR') {
+        final l = _links[n];
+        if (l != null) {
+          l.refused = true;
+          l._die('${m.length > 2 ? m[2] : 'failed'}');
+        }
+      }
       return;
     }
     if (tag == 'CHAN') _links[n]?._frame('${m.length > 2 ? m[2] : ''}');
@@ -473,6 +492,15 @@ String chanToken(String run, String k) => _hex64Run.hasMatch(run) ? '$run$k' : '
   return (run: rest.substring(0, i), k: k);
 }
 
+typedef _ChanTurn = ({String role, String body, int at, List<Map<String, dynamic>> atts});
+
+typedef _ChanShape = ({
+  List<_ChanTurn> turns,
+  int from,
+  Map? summary,
+  List<({int i, int j, int cost, int chars})> blocks,
+});
+
 class ChanHistory {
   static const int window = 48;
   static const int threadWindow = 40;
@@ -481,10 +509,45 @@ class ChanHistory {
   static const String seedHead = '[earlier in this conversation]\n';
   static final RegExp _bang = RegExp(r'^\s*!\s*\S');
 
+  static String gone(String name) =>
+      "$name is no longer in view: it was too long to keep in this conversation's memory.";
+
+  static bool _image(Map<String, dynamic> a) => a['kind'] == 'image' || '${a['mime'] ?? ''}'.startsWith('image/');
+
+  static String _name(Map<String, dynamic> a) {
+    final name = '${a['name'] ?? ''}';
+    return name.isEmpty ? 'file' : name;
+  }
+
   static String _reference(Map<String, dynamic> a) {
-    final image = a['kind'] == 'image' || '${a['mime'] ?? ''}'.startsWith('image/');
+    final image = _image(a);
     final name = '${a['name'] ?? ''}';
     return '[${image ? 'image' : 'file'}: ${name.isEmpty ? (image ? 'image' : 'file') : name}]';
+  }
+
+  static String? _block(Map<String, dynamic> a) {
+    final text = a['text'];
+    if (a['kind'] != 'text' || text is! String) return null;
+    return '\n\n${Attachment.textBlock(_name(a), '${a['lang'] ?? ''}', text)}';
+  }
+
+  static final Map<String, int> _costs = {};
+
+  static ({int cost, int chars})? _measure(Map<String, dynamic> a) {
+    final text = a['text'];
+    if (a['kind'] != 'text' || text is! String) return null;
+    final frame = '\n\n${Attachment.textBlock(_name(a), '${a['lang'] ?? ''}', '')}';
+    final id = a['id'];
+    final key = id is String && id.isNotEmpty ? '$id\n${text.length}' : null;
+    var cost = key == null ? null : _costs[key];
+    if (cost == null) {
+      cost = WireLimits.bodyCost(text);
+      if (key != null) {
+        if (_costs.length >= 512) _costs.clear();
+        _costs[key] = cost;
+      }
+    }
+    return (cost: WireLimits.bodyCost(frame) + cost, chars: frame.length + text.length);
   }
 
   static List<Map<String, dynamic>> normalize(List<ChatMessage> msgs, {String? exclude}) {
@@ -504,7 +567,14 @@ class ChanHistory {
         if (seed != null && seed.isNotEmpty) 'seed': seed,
         if (m.attachments.isNotEmpty)
           'attachments': [
-            for (final a in m.attachments) {'kind': a.kind == AttachmentKind.image ? 'image' : 'file', 'name': a.name},
+            for (final a in m.attachments)
+              {
+                'id': a.id,
+                'kind': a.searched ? 'file' : a.kind.name,
+                'name': a.name,
+                if (a.viewable) 'lang': a.lang,
+                if (a.viewable) 'text': a.text,
+              },
           ],
         if (s != null && s.text.isNotEmpty) 'summary': s.toJson(),
       });
@@ -512,8 +582,8 @@ class ChanHistory {
     return out;
   }
 
-  static List<Map<String, dynamic>> _rows(List<Map<String, dynamic>> msgs, int upto) {
-    final rows = <Map<String, dynamic>>[];
+  static List<_ChanTurn> _turns(List<Map<String, dynamic>> msgs, int upto) {
+    final turns = <_ChanTurn>[];
     var skipping = false;
     for (final m in msgs) {
       final role = m['role'];
@@ -532,23 +602,22 @@ class ChanHistory {
         final quoted = quote is String && quote.isNotEmpty ? '> ${quote.split('\n').join('\n> ')}\n\n' : '';
         body = '$head$quoted$body';
       }
-      final atts = m['attachments'];
-      final refs = <String>[
-        if (atts is List)
-          for (final a in atts)
-            if (a is Map) _reference(a.cast<String, dynamic>()),
+      final list = m['attachments'];
+      final atts = <Map<String, dynamic>>[
+        if (list is List)
+          for (final a in list)
+            if (a is Map) a.cast<String, dynamic>(),
       ];
-      final content = [body, ...refs].where((x) => x.isNotEmpty).join('\n');
-      if (content.isEmpty) continue;
+      if (body.isEmpty && atts.isEmpty) continue;
       final at = m['at'] is num ? (m['at'] as num).toInt() : 0;
       if (upto > 0 && at <= upto) continue;
-      rows.add({'role': role, 'content': content, 'at': at});
+      turns.add((role: role as String, body: body, at: at, atts: atts));
     }
-    return rows;
+    return turns;
   }
 
-  static Map<String, dynamic> context({required bool threaded, String? seed, required List<Map<String, dynamic>> messages}) {
-    if (seed != null && seed.isNotEmpty) return {'history': <Object>[], 'fold': <Object>[], 'summary': null};
+  static _ChanShape? _shape({required bool threaded, String? seed, required List<Map<String, dynamic>> messages}) {
+    if (seed != null && seed.isNotEmpty) return null;
     var start = 0;
     for (var i = messages.length - 1; i >= 0; i--) {
       final s = messages[i]['seed'];
@@ -566,17 +635,82 @@ class ChanHistory {
       }
     }
     final upto = summary != null && summary['upto'] is num ? (summary['upto'] as num).toInt() : 0;
-    final rows = _rows(messages.sublist(start), upto);
+    final turns = _turns(messages.sublist(start), upto);
     final size = threaded ? threadWindow : window;
-    final history = rows.length > size ? rows.sublist(rows.length - size) : rows;
-    final older = rows.length > keep ? rows.sublist(0, rows.length - keep) : <Map<String, dynamic>>[];
-    return {'history': history, 'fold': older.length > foldMax ? older.sublist(0, foldMax) : older, 'summary': summary?['text']};
+    final from = turns.length > size ? turns.length - size : 0;
+    final blocks = [
+      for (var i = turns.length - 1; i >= from; i--)
+        if (turns[i].role == 'user')
+          for (var j = 0; j < turns[i].atts.length; j++)
+            if (_measure(turns[i].atts[j]) case final m?) (i: i, j: j, cost: m.cost, chars: m.chars),
+    ];
+    return (turns: turns, from: from, summary: summary, blocks: blocks);
   }
 
-  static Map<String, dynamic> forChat(List<ChatMessage> msgs, {String? exclude, bool threaded = true, String? seed}) =>
-      context(threaded: threaded, seed: seed, messages: normalize(msgs, exclude: exclude));
+  static ({Map<int, Set<int>> kept, int cost, int chars}) _fit(_ChanShape shape, int? room) {
+    final kept = <int, Set<int>>{};
+    var left = max(0, room ?? 0);
+    var cost = 0;
+    var chars = 0;
+    for (final b in shape.blocks) {
+      if (b.cost > left) continue;
+      left -= b.cost;
+      cost += b.cost;
+      chars += b.chars;
+      (kept[b.i] ??= <int>{}).add(b.j);
+    }
+    return (kept: kept, cost: cost, chars: chars);
+  }
 
-  static List<Map<String, dynamic>> rows(List<ChatMessage> msgs, {String? exclude}) => _rows(normalize(msgs, exclude: exclude), 0);
+  static String _content(_ChanTurn turn, Set<int>? kept) {
+    var out = turn.body;
+    for (var j = 0; j < turn.atts.length; j++) {
+      final a = turn.atts[j];
+      final block = kept != null && kept.contains(j) ? _block(a) : null;
+      if (block != null) {
+        out = out.isEmpty ? block.substring(2) : '$out$block';
+        continue;
+      }
+      final line = kept != null && a['kind'] == 'text' ? '${_reference(a)} ${gone(_name(a))}' : _reference(a);
+      out = out.isEmpty ? line : '$out\n$line';
+    }
+    return out;
+  }
+
+  static Map<String, dynamic> _row(_ChanTurn turn, Set<int>? kept) =>
+      {'role': turn.role, 'content': _content(turn, kept), 'at': turn.at};
+
+  static Map<String, dynamic> context(
+      {required bool threaded, String? seed, required List<Map<String, dynamic>> messages, int? room}) {
+    final shape = _shape(threaded: threaded, seed: seed, messages: messages);
+    if (shape == null) return {'history': <Object>[], 'fold': <Object>[], 'summary': null};
+    final fit = _fit(shape, room);
+    final turns = shape.turns;
+    final folded = min(foldMax, max(0, turns.length - keep));
+    return {
+      'history': [
+        for (var i = shape.from; i < turns.length; i++)
+          _row(turns[i], turns[i].role == 'user' ? (fit.kept[i] ?? const <int>{}) : null),
+      ],
+      'fold': [for (var i = 0; i < folded; i++) _row(turns[i], null)],
+      'summary': shape.summary?['text'],
+    };
+  }
+
+  static Map<String, dynamic> forChat(List<ChatMessage> msgs,
+          {String? exclude, bool threaded = true, String? seed, int? room}) =>
+      context(threaded: threaded, seed: seed, messages: normalize(msgs, exclude: exclude), room: room);
+
+  static ({int cost, int chars}) held(List<ChatMessage> msgs,
+      {String? exclude, bool threaded = true, String? seed, int? room}) {
+    final shape = _shape(threaded: threaded, seed: seed, messages: normalize(msgs, exclude: exclude));
+    if (shape == null) return (cost: 0, chars: 0);
+    final fit = _fit(shape, room);
+    return (cost: fit.cost, chars: fit.chars);
+  }
+
+  static List<Map<String, dynamic>> rows(List<ChatMessage> msgs, {String? exclude}) =>
+      [for (final t in _turns(normalize(msgs, exclude: exclude), 0)) _row(t, null)];
 }
 
 class ChanRunView {

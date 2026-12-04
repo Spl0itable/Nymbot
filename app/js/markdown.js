@@ -216,7 +216,7 @@
             : '';
         return `<figure class="${cls}">${inner}${spinner}`
             + `<button class="msg-media-save" type="button" data-act="save-media"`
-            + ` data-url="${esc(url)}" title="${esc(t('Save this file'))}"`
+            + ` data-url="${esc(url)}"`
             + ` aria-label="${esc(t('Save this file'))}">${SAVE_ICON}</button></figure>`;
     }
 

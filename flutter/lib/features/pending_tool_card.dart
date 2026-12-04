@@ -2,9 +2,91 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../core/theme/theme.dart';
+import '../services/chat_engine.dart' show ApprovalCost;
 import '../services/server_runs.dart';
+import 'credit_notes.dart';
 import 'i18n/i18n.dart';
+import 'purchase_policy.dart';
 import 'server_run_artifacts.dart';
+import 'sheets/credits_sheet.dart';
+
+class ApprovalCostLine extends StatelessWidget {
+  const ApprovalCostLine({super.key, required this.cost});
+
+  final ApprovalCost cost;
+
+  static String? _continueLine(BuildContext context) {
+    final app = context.dependOnInheritedWidgetOfExactType<AppScope>()?.notifier;
+    if (app == null) return null;
+    final cap = app.settings.autoContinue;
+    if (cap < 0) {
+      return t('If it runs out of room, it carries on by itself until your Pro balance runs out. You can change this in Settings.');
+    }
+    if (cap > 0) {
+      return t('If it runs out of room, it carries on by itself for up to {n} more Pro credits. You can change this in Settings.',
+          {'n': figure(cap)});
+    }
+    return t('If it runs out of room, it stops and asks you. You can change this in Settings.');
+  }
+
+  static bool _anon(BuildContext context) {
+    final scope = context.getElementForInheritedWidgetOfExactType<AppScope>()?.widget;
+    return scope is AppScope && scope.notifier.spendingAnon;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final hint = TextStyle(fontSize: 12, color: theme.hintColor);
+    String fmt(double v) => creditAmount(v, cost.metered);
+    final low = fmt(cost.low);
+    final top = fmt(cost.max);
+    final range = low == top
+        ? (cost.pro ? t('Estimated cost: about {n} Pro credits', {'n': low}) : t('Estimated cost: about {n} Standard credits', {'n': low}))
+        : (cost.pro
+            ? t('Estimated cost: {low}–{max} Pro credits', {'low': low, 'max': top})
+            : t('Estimated cost: {low}–{max} Standard credits', {'low': low, 'max': top}));
+    final have = cost.have;
+    String? warn;
+    Color? tone;
+    if (have != null && have < cost.low) {
+      warn = t('Not enough credits to carry on. Top up before you approve.');
+      tone = theme.colorScheme.error;
+    } else if (have != null && have < cost.max) {
+      warn = t('Your balance may run out before this finishes.');
+      tone = theme.colorScheme.tertiary;
+    }
+    final budget = cost.pro ? _continueLine(context) : null;
+    return Padding(
+      key: const ValueKey('approval-cost'),
+      padding: const EdgeInsets.only(top: 4, bottom: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(range, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          if (have != null)
+            Text(
+              cost.pro
+                  ? t('You have {n} Pro credits', {'n': creditAmount(have, true)})
+                  : t('You have {n} Standard credits', {'n': creditAmount(have, true)}),
+              style: hint,
+            ),
+          if (warn != null) Text(warn, key: const ValueKey('approval-cost-warn'), style: TextStyle(fontSize: 12, color: tone)),
+          if (budget != null) Text(budget, key: const ValueKey('approval-cost-budget'), style: hint),
+          if (warn != null && !creditPurchasesDisabled && !_anon(context))
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: OutlinedButton(
+                key: const ValueKey('approval-add-credits'),
+                onPressed: () => showCreditsSheet(context, tier: cost.pro ? 'pro' : 'standard'),
+                child: Text(addCreditsLabel(cost.pro ? 'pro' : 'standard')),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
 
 class PendingToolCard extends StatefulWidget {
   const PendingToolCard({
@@ -13,11 +95,13 @@ class PendingToolCard extends StatefulWidget {
     this.onAllow,
     this.onDeny,
     this.onAlwaysAllow,
+    this.cost,
   });
 
   static const previewChars = 2000;
 
   final Map<String, dynamic> pending;
+  final ApprovalCost? cost;
   final VoidCallback? onAllow;
   final VoidCallback? onDeny;
   final VoidCallback? onAlwaysAllow;
@@ -102,11 +186,19 @@ class _PendingToolCardState extends State<PendingToolCard> {
     final hint = TextStyle(fontSize: 12, color: Theme.of(context).hintColor);
     if (state == 'allowed') return Text(t('Allowed once.'), style: hint);
     if (state == 'denied') return Text(t('Declined. Nothing was run.'), style: hint);
-    return Wrap(
-      spacing: 8,
+    if (state == 'expired') return Text(t('Expired. Nothing was run.'), style: hint);
+    final cost = widget.cost;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        FilledButton(onPressed: widget.onAllow, child: Text(t('Allow once'))),
-        OutlinedButton(onPressed: widget.onDeny, child: Text(t('Decline'))),
+        if (cost != null) ApprovalCostLine(cost: cost),
+        Wrap(
+          spacing: 8,
+          children: [
+            FilledButton(onPressed: widget.onAllow, child: Text(t('Allow once'))),
+            OutlinedButton(onPressed: widget.onDeny, child: Text(t('Decline'))),
+          ],
+        ),
       ],
     );
   }
@@ -191,18 +283,7 @@ class _PendingToolCardState extends State<PendingToolCard> {
       ),
       ?staged,
       const SizedBox(height: 6),
-      if (state == 'allowed')
-        Text(t('Allowed once.'), style: hint)
-      else if (state == 'denied')
-        Text(t('Declined. Nothing was run.'), style: hint)
-      else
-        Wrap(
-          spacing: 8,
-          children: [
-            FilledButton(onPressed: widget.onAllow, child: Text(t('Allow once'))),
-            OutlinedButton(onPressed: widget.onDeny, child: Text(t('Decline'))),
-          ],
-        ),
+      _actions(context, state),
     ]);
   }
 
@@ -296,7 +377,11 @@ class _PendingToolCardState extends State<PendingToolCard> {
             else if (state == 'denied')
               Text(t('Denied. Nothing was run.'),
                   style: TextStyle(fontSize: 12, color: theme.hintColor))
-            else
+            else if (state == 'expired')
+              Text(t('Expired. Nothing was run.'),
+                  style: TextStyle(fontSize: 12, color: theme.hintColor))
+            else ...[
+              if (widget.cost != null) ApprovalCostLine(cost: widget.cost!),
               Wrap(
                 spacing: 8,
                 children: [
@@ -315,6 +400,7 @@ class _PendingToolCardState extends State<PendingToolCard> {
                   ),
                 ],
               ),
+            ],
           ],
         ),
       ),

@@ -12,6 +12,7 @@ import '../core/crypto/keys.dart';
 import '../core/crypto/schnorr.dart' as schnorr;
 import '../core/utils/jitter.dart';
 import '../features/ai_consent.dart';
+import '../features/credit_notes.dart';
 import '../features/i18n/i18n.dart';
 import '../features/purchase_policy.dart';
 import '../models/artifact.dart';
@@ -73,6 +74,7 @@ import '../services/task_transcript.dart';
 import '../services/support_thread.dart';
 import '../services/tasks.dart';
 import '../services/team.dart';
+import '../services/wire_limits.dart';
 import 'identity.dart';
 import 'store.dart';
 import 'run_gate.dart';
@@ -244,6 +246,7 @@ class AppController extends ChangeNotifier {
     ..onChanSeen = (() => unawaited(store.setBool('chan_seen', true)))
     ..freshen = ((_) => _freshen())
     ..recover = ((conv, exclude) => recoverStored(conv, exclude: exclude))
+    ..historyRoomOf = historyRoom
     ..onChanCtl = _keepChanCtl;
 
   void _keepChanCtl(String run, String ctl) {
@@ -920,16 +923,49 @@ class AppController extends ChangeNotifier {
     for (final m in rows) {
       if (m['key'] == key) row = m;
     }
-    int num0(Object? v) => v is num ? v.toInt() : 0;
+    final reads = readsOf(row != null ? picked : null);
     return (
       label: row != null
           ? (row['label'] as String? ?? key)
           : (picked != null ? (picked['label'] as String? ?? key) : t('the standard model')),
-      context: row != null ? num0(row['context']) : (num0(cat?['standardContext']) > 0 ? num0(cat?['standardContext']) : 128000),
-      out: row != null ? num0(row['outTokens']) : (num0(cat?['standardOut']) > 0 ? num0(cat?['standardOut']) : 8192),
+      context: reads.context,
+      out: reads.out,
       rows: rows,
     );
   }
+
+  ({int context, int out}) readsOf(Map<String, dynamic>? model) {
+    final cat = mentionCatalog;
+    int num0(Object? v) => v is num ? v.toInt() : 0;
+    if (model == null) {
+      return (
+        context: num0(cat?['standardContext']) > 0 ? num0(cat?['standardContext']) : WireLimits.standardContext,
+        out: num0(cat?['standardOut']) > 0 ? num0(cat?['standardOut']) : WireLimits.standardOut,
+      );
+    }
+    for (final m in (cat?['models'] as List?) ?? const []) {
+      if (m is Map && m['key'] == model['key']) return (context: num0(m['context']), out: num0(m['outTokens']));
+    }
+    return readsOf(null);
+  }
+
+  int historyRoom(Map<String, dynamic>? model, int sent) {
+    final reads = readsOf(model);
+    return WireLimits.historyRoom(sent, reads.context, reads.out);
+  }
+
+  int heldCost(Conversation conv, int sent, int context, int out) => ChanHistory.held(_messagesOf(conv),
+          threaded: conv.rootId.isNotEmpty, seed: conv.seed, room: WireLimits.historyRoom(sent, context, out))
+      .cost;
+
+  int _heldChars(Conversation? conv, Map<String, dynamic>? model, List<ChatMessage> msgs, String wire) =>
+      conv == null
+          ? 0
+          : ChanHistory.held(msgs,
+                  threaded: conv.rootId.isNotEmpty,
+                  seed: conv.seed,
+                  room: historyRoom(model, WireLimits.bodyCost(wire)))
+              .chars;
 
   Map<String, dynamic>? _catalogEntry(String? key) {
     final row = catalogRow(mentionCatalog, key);
@@ -1023,9 +1059,11 @@ class AppController extends ChangeNotifier {
       final mark = '${conv.id}|$lost|${fb['reason']}|$name';
       if (_fallbackNoted == mark) return;
       _fallbackNoted = mark;
-      modelNote.say(fb['reason'] == 'credits'
-          ? t('{model} needs Pro credits · using {fallback}', {'model': lost, 'fallback': name})
-          : t('{model} is not available · using {fallback}', {'model': lost, 'fallback': name}));
+      if (fb['reason'] == 'credits') {
+        modelNote.say(t('{model} runs on Pro credits, and you have none yet.', {'model': lost}), add: 'pro');
+      } else {
+        modelNote.say(t('{model} is not available · using {fallback}', {'model': lost, 'fallback': name}));
+      }
       return;
     }
     if (was != null && was != name) {
@@ -1228,6 +1266,11 @@ class AppController extends ChangeNotifier {
   Future<void> dropProMedia() async {
     if (!mediaNeedsPro(activeMediaModel)) return;
     await clearMediaModel();
+  }
+
+  Future<void> useStandard() async {
+    await dropProMedia();
+    await setProModel(null);
   }
 
   static final RegExp _commandVerb = RegExp(r'^\?(\w+)');
@@ -2389,6 +2432,9 @@ class AppController extends ChangeNotifier {
               : null);
       carry = await _land(turn, res);
     } on ChatFailure catch (e) {
+      final settled = e.cancelled || turn.stopped || e.resumeExpired || e.pending || e.lost || e.runCap != null;
+      if (!settled && !e.capExceeded) await _putPending(conv, m, p);
+      if (e.resumeExpired) await _putPending(conv, m, {...p, 'state': 'expired'});
       if (await _commonFailure(turn, e)) {
         notifyListeners();
       } else if (e.capExceeded) {
@@ -2407,6 +2453,7 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       _stopWatching(turn);
       if (!turn.stopped) {
+        await _putPending(conv, m, p);
         await note(t('Could not carry on from there.'), conv: conv, replyTo: _linkOf(turn));
       }
     } finally {
@@ -4294,6 +4341,10 @@ class AppController extends ChangeNotifier {
   void dispose() {
     _restockTimer?.cancel();
     _gone = true;
+    for (final b in _buries) {
+      b.cancel();
+    }
+    _buries.clear();
     _deletedTimer?.cancel();
     transcripts.dispose();
     _pendingTimer?.cancel();
@@ -4695,6 +4746,7 @@ class AppController extends ChangeNotifier {
     final conv = target ?? current;
     if (conv == null) return null;
     final before = _snapshot(conv);
+    _buryLater(conv.id, [for (final x in before.messages) x.id]);
     conv.rootId = bytesToHex(randomBytes(32));
     conv.messageCount = 0;
     conv.creditsSpent = 0;
@@ -4761,13 +4813,21 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> note(String text, {Conversation? conv, String? replyTo}) =>
+  Future<void> note(String text, {Conversation? conv, String? replyTo, Map<String, dynamic>? credit}) =>
       _addTo(conv ?? current!, ChatMessage(
         id: bytesToHex(randomBytes(8)),
         role: ChatRole.note,
         content: text,
         replyTo: replyTo,
+        credit: credit,
       ));
+
+  static Map<String, dynamic>? outOfCredits(ChatFailure e) => CreditNote.outOf(e.message,
+          pro: e.pro,
+          need: e.required,
+          have: e.balance,
+          known: e.message == t('You are out of Pro credits.') || e.message == t('You are out of credits.'))
+      ?.toJson();
 
   Future<void> rate(ChatMessage m, int rating) async {
     final next = m.rating == rating ? 0 : rating;
@@ -4791,12 +4851,31 @@ class AppController extends ChangeNotifier {
     await store.saveConversations(conversations);
   }
 
+  final _buries = <Timer>{};
+
+  void _buryLater(String convId, Iterable<String> ids) {
+    final gone = ids.where((id) => id.isNotEmpty).toList();
+    if (gone.isEmpty || _gone) return;
+    late final Timer timer;
+    timer = Timer(const Duration(seconds: 9), () async {
+      _buries.remove(timer);
+      if (_gone) return;
+      final conv = conversations.where((c) => c.id == convId).firstOrNull;
+      final held = conv == null ? <String>{} : {for (final x in _messagesOf(conv)) x.id};
+      for (final id in gone) {
+        if (!held.contains(id)) await store.bury(id);
+      }
+    });
+    _buries.add(timer);
+  }
+
   Future<ChatSnapshot?> deleteMessage(ChatMessage m) async {
     final conv = current;
     if (conv == null) return null;
     final before = _snapshot(conv);
     messages = messages.where((x) => x.id != m.id).toList();
     await store.saveMessages(conv.id, messages);
+    _buryLater(conv.id, [m.id]);
     if (m.role == ChatRole.self || m.role == ChatRole.bot) {
       await _rethread(conv);
     }
@@ -5461,6 +5540,29 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  ApprovalCost? approvalCost(ChatMessage m) {
+    final conv = current;
+    if (conv == null) return null;
+    final p = m.pendingTool;
+    final run = p?['kind'] == 'server-run';
+    final extra = run ? ((p?['maxCredits'] as num?)?.toDouble() ?? 0) : 0.0;
+    final CostEstimate est;
+    try {
+      est = ChatEngine.estimate(t('Continue.'), _runModel(conv, m),
+          conv: conv,
+          hasRepos: reposOf(conv).isNotEmpty,
+          web: webOn,
+          history: ChatEngine.estHistoryOf(_messagesOf(conv)),
+          pricing: catalogPricing);
+    } catch (_) {
+      return null;
+    }
+    if (est.unpriced) return null;
+    final pro = est.tier == 'pro' || run;
+    final have = conv.anon ? (pro ? anonProBalance : anonStandardBalance) : (pro ? proBalance : standardBalance);
+    return (low: est.low, max: math.max(est.low, est.max + extra), pro: pro, metered: est.metered, have: have);
+  }
+
   Map<String, dynamic>? _runModel(Conversation conv, ChatMessage m) {
     final pick = m.pick;
     if (pick == null) return modelOf(conv);
@@ -5539,7 +5641,8 @@ class AppController extends ChangeNotifier {
       } else {
         await note(lowBalanceNote(res.pro, res.balance),
             conv: conv,
-            replyTo: _linkOf(turn));
+            replyTo: _linkOf(turn),
+            credit: CreditNote('low', pro: res.pro).toJson());
       }
     }
     if (handed != null) return null;
@@ -5678,7 +5781,7 @@ class AppController extends ChangeNotifier {
         }
         if (e.free != null && !e.pro) {
           // The allowance ran out, not a balance, so there is nothing to top up.
-          await note(freeSpentMessage(), conv: conv, replyTo: _linkOf(turn));
+          await note(freeSpentMessage(), conv: conv, replyTo: _linkOf(turn), credit: const {'kind': 'free'});
         } else {
           final topped = conv.anon
               ? await autoTopUp(force: true, pk: conv.anonPk)
@@ -5688,7 +5791,7 @@ class AppController extends ChangeNotifier {
                 '${t('Send that again when you are ready.')}', conv: conv, replyTo: _linkOf(turn));
           } else {
             await note(e.team ? Team.refusal(e) : e.message,
-                conv: conv, replyTo: _linkOf(turn));
+                conv: conv, replyTo: _linkOf(turn), credit: e.team ? null : outOfCredits(e));
           }
         }
       } else {
@@ -5834,7 +5937,8 @@ class AppController extends ChangeNotifier {
         }
         final wallet = conv.anon ? anonProBalance : proBalance;
         if (mention != null && mention.resolved && wallet != null && wallet <= 0) {
-          await note(proEmptyNote('${mention.model!['key']}'), conv: conv);
+          await note(proEmptyNote('${mention.model!['key']}'),
+              conv: conv, credit: const CreditNote('empty', pro: true).toJson());
           return await bail();
         }
       }
@@ -5857,7 +5961,7 @@ class AppController extends ChangeNotifier {
       final asked = mention != null && mention.resolved ? Mentions.pinned(mention.model!) : null;
       if (asked == null) await _settlePick(conv);
       if (asked == null && !freeAllows) {
-        await note(freeSpentMessage(), conv: conv);
+        await note(freeSpentMessage(), conv: conv, credit: const {'kind': 'free'});
         return await bail();
       }
       final research = bare
@@ -5871,7 +5975,7 @@ class AppController extends ChangeNotifier {
         notifyListeners();
       }
       if (research?.blocked != null) {
-        await note(research!.blocked!, conv: conv);
+        await note(research!.blocked!, conv: conv, credit: const {'kind': 'pick'});
         return await bail();
       }
       final team = bare
@@ -6227,7 +6331,8 @@ class AppController extends ChangeNotifier {
       if (!await _commonFailure(turn, e, mine: mine)) {
         if (e.noCredits) {
           _creditBalance(e.pro, e.balance, anonKey: conv.anon, anonPk: conv.anonPk);
-          await note(e.team ? Team.refusal(e) : e.message, conv: conv, replyTo: _linkOf(turn));
+          await note(e.team ? Team.refusal(e) : e.message,
+              conv: conv, replyTo: _linkOf(turn), credit: e.team ? null : outOfCredits(e));
         } else {
           _parked[prepared.eventId] = turn;
           await _placeError(turn, e.message, retryEvent: prepared.eventId);
@@ -7677,11 +7782,13 @@ class AppController extends ChangeNotifier {
   CostEstimate _capEstimate(Conversation conv, String body,
       {Map<String, dynamic>? model}) {
     if (model == null && conv.id == current?.id) return estimate(body);
+    final msgs = _messagesOf(conv);
     return ChatEngine.estimate(body, model ?? modelOf(conv),
         conv: conv,
         hasRepos: reposOf(conv).isNotEmpty,
         web: webOn,
-        history: ChatEngine.estHistoryOf(_messagesOf(conv)),
+        history: ChatEngine.estHistoryOf(msgs),
+        held: _heldChars(conv, model ?? modelOf(conv), msgs, body),
         pricing: catalogPricing);
   }
 
@@ -8566,67 +8673,33 @@ class AppController extends ChangeNotifier {
     final at = free?.resetsAt ?? 0;
     // Whose allowance ran out matters.
     final byAddress = free?.netSpent ?? false;
-    if (creditPurchasesDisabled) return _freeSpentNeutral(at, byAddress);
     if (at <= 0) {
       return byAddress
-          ? t("This address has used today's free replies — a new key does not "
-              'get another set, because they are counted per address too. Tap '
-              'Buy for credits.')
-          : t("That is today's free replies used. Tap Buy for credits, which "
-              'also unlock the sharper models, repositories, images and web search.');
+          ? t("This address has used today's free replies. A new key doesn't get another set, "
+              "because they're counted per address too.")
+          : t("That's today's free replies used.");
     }
     final when = DateTime.fromMillisecondsSinceEpoch(at);
     final clock = '${when.hour.toString().padLeft(2, '0')}'
         ':${when.minute.toString().padLeft(2, '0')}';
     return byAddress
-        ? t("This address has used today's free replies — a new key does not "
-            'get another set, because they are counted per address too. They '
-            'come back at {time}, or tap Buy for credits.', {'time': clock})
-        : t(
-            "That is today's free replies used. They come back at {time} — or tap "
-            'Buy for credits, which also unlock the sharper models, repositories, '
-            'images and web search.',
-            {'time': clock});
-  }
-
-  String _freeSpentNeutral(int at, bool byAddress) {
-    if (at <= 0) {
-      return byAddress
-          ? t("This address has used today's free replies — a new key does not "
-              'get another set, because they are counted per address too. They '
-              'come back at midnight UTC.')
-          : t("That is today's free replies used. They come back at midnight UTC. "
-              'Credits also unlock the sharper models, repositories, images and web search.');
-    }
-    final when = DateTime.fromMillisecondsSinceEpoch(at);
-    final clock = '${when.hour.toString().padLeft(2, '0')}'
-        ':${when.minute.toString().padLeft(2, '0')}';
-    return byAddress
-        ? t("This address has used today's free replies — a new key does not "
-            'get another set, because they are counted per address too. They '
-            'come back at {time}.', {'time': clock})
-        : t("That is today's free replies used. They come back at {time}. Credits "
-            'also unlock the sharper models, repositories, images and web search.',
-            {'time': clock});
+        ? t("This address has used today's free replies. A new key doesn't get another set, "
+            "because they're counted per address too. They come back at {time}.", {'time': clock})
+        : t("That's today's free replies used. They come back at {time}.", {'time': clock});
   }
 
   static String lowBalanceNote(bool pro, double? balance) {
     final n = {'n': creditFigure(balance)};
-    if (creditPurchasesDisabled) {
-      return pro
-          ? t('Pro credits running low: {n} left.', n)
-          : t('Credits running low: {n} left.', n);
-    }
     return pro
-        ? t('Pro credits running low: {n} left. Tap Buy to top up.', n)
-        : t('Credits running low: {n} left. Tap Buy to top up.', n);
+        ? t('Pro credits running low: {n} left.', n)
+        : t('Standard credits running low: {n} left.', n);
   }
 
-  static String proEmptyNote(String name) => creditPurchasesDisabled
-      ? t('@{name} answers from your Pro balance, which is empty, so nothing was sent.',
-          {'name': name})
-      : t('@{name} answers from your Pro balance, which is empty. Type ?buy to top up, then send it again.',
-          {'name': name});
+  static String proEmptyNote(String name) =>
+      t('@{name} answers from your Pro balance, which is empty, so nothing was sent.', {'name': name});
+
+  bool get onFreeReplies =>
+      !proTier && (freeOnly || (freeLeft != null && !spendingAnon && (standardBalance ?? 0) == 0));
 
   String get satsLabel => activeModel != null ? 'Pro' : 'Standard';
 
@@ -8655,7 +8728,7 @@ class AppController extends ChangeNotifier {
     return rows.isEmpty ? bulkBonusFallback : rows;
   }
 
-  int creditsCredited(int credits, String tier) {
+  double bulkBonusRate(int credits, String tier) {
     if (credits <= 0) return 0;
     final sats = satsFor(credits, tier);
     final key = tier == 'pro' ? 'proSats' : 'standardSats';
@@ -8665,7 +8738,13 @@ class AppController extends ChangeNotifier {
       final bonus = (row['bonus'] ?? 0).toDouble();
       if (at > 0 && sats >= at && bonus > best) best = bonus;
     }
-    return (credits * (1 + best)).floor();
+    return best;
+  }
+
+  int creditsCredited(int credits, String tier) {
+    if (credits <= 0) return 0;
+    final permille = 1000 + (bulkBonusRate(credits, tier) * 1000).round();
+    return (credits * permille) ~/ 1000;
   }
 
   Map<String, dynamic>? catalogPricing;
@@ -8740,14 +8819,17 @@ class AppController extends ChangeNotifier {
     return _chatEstimate(text);
   }
 
-  CostEstimate _chatEstimate(String text) => ChatEngine.estimate(text, activeModel,
+  CostEstimate _chatEstimate(String text) => _estimateWith(text, _wireTextNow(text));
+
+  CostEstimate _estimateWith(String text, String wire) => ChatEngine.estimate(text, activeModel,
       conv: current,
       hasRepos: activeRepos.isNotEmpty,
       pricing: catalogPricing,
       history: ChatEngine.estHistoryOf(messages),
+      held: _heldChars(current, activeModel, messages, wire),
       web: webOn,
       // Priced on the full wire text, which decides how many wraps (and credits) it needs.
-      wireText: _wireTextNow(text));
+      wireText: wire);
 
   String _wireTextNow(String text) {
     final conv = current;

@@ -156,17 +156,15 @@
 
     function fromText(text, name) {
         const body = String(text || '');
-        const kept = body.length > MAX_TEXT_BYTES ? body.slice(0, MAX_TEXT_BYTES) : body;
         return {
             id: window.NymbotStore.uid(),
             kind: 'text',
             name: name || t('Pasted text'),
             mime: 'text/plain',
-            size: kept.length,
+            size: body.length,
             lang: '',
-            lines: kept.split('\n').length,
-            text: kept,
-            truncated: kept.length < body.length
+            lines: body.split('\n').length,
+            text: body
         };
     }
 

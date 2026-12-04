@@ -6,6 +6,7 @@ import '../state/app_controller.dart';
 import 'i18n/i18n.dart';
 import 'nym_avatar.dart';
 import 'nym_glyph.dart';
+import 'sheets/models_sheet.dart';
 
 Future<void> toggleResearchChip(BuildContext context, AppController app) async {
   final messenger = ScaffoldMessenger.of(context);
@@ -18,6 +19,9 @@ Future<void> toggleResearchChip(BuildContext context, AppController app) async {
       content: Text(changed
           ? t('Research is on for your next message. It searches, reads and writes a report with sources.')
           : Research.needsPro()),
+      action: changed
+          ? null
+          : SnackBarAction(label: t('Pick a Pro model'), onPressed: () => showModelsSheet(context)),
     ));
 }
 

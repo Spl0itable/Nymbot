@@ -24,6 +24,8 @@ if (keystorePropertiesFile.exists()) {
 // ---------------------------------------------------------------------------
 def MIN_PLAY_VERSION_CODE = 390
 
+def nymbotNoGms = System.getenv('NYMBOT_NO_GMS') == '1'
+
 def pubspecBuildNumber = 0
 def pubspecVersionName = null
 def pubspecFile = file("../../pubspec.yaml")
@@ -90,7 +92,15 @@ android {
             signingConfig = signingConfigs.release
         }
     }
-    
+
+    if (nymbotNoGms) {
+        sourceSets {
+            release {
+                manifest.srcFile 'src/nogms/AndroidManifest.xml'
+            }
+        }
+    }
+
     // Support for 16 KB page sizes: do not extract native libs
     packaging {
         jniLibs {
@@ -115,5 +125,16 @@ dependencies {
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
     implementation 'androidx.biometric:biometric:1.1.0'
     implementation 'androidx.credentials:credentials:1.5.0'
-    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+    if (!nymbotNoGms) {
+        implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+    }
+}
+
+if (nymbotNoGms) {
+    configurations.configureEach {
+        exclude group: 'com.google.android.gms'
+        exclude group: 'com.google.firebase'
+        exclude group: 'com.google.android.libraries.identity.googleid'
+        exclude group: 'androidx.credentials', module: 'credentials-play-services-auth'
+    }
 }

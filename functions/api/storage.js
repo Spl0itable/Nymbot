@@ -560,6 +560,8 @@ var SETTINGS_MAX_CATEGORIES = 50000;
 var SETTINGS_MAX_NYMBOT_CATEGORIES = 1000;
 var SETTINGS_MAX_BYTES = 256 * 1024 * 1024;
 var SETTINGS_MAX_BLOB = 1900000;
+var SETTINGS_PAGE_BYTES = 4 * 1024 * 1024;
+var SETTINGS_PAGE_ROWS = 200;
 function isValidSettingsCategory(cat) { return SETTINGS_CATEGORY_RE.test(cat); }
 
 async function handleSettingsAction(context, body) {
@@ -585,7 +587,63 @@ async function handleSettingsAction(context, body) {
     var only = Array.isArray(body.only) && body.only.length && body.only.length <= 10 &&
       body.only.every(function (c) { return typeof c === "string" && isValidSettingsCategory(c); })
       ? body.only : null;
+    var scoped = body.scope === "nymbot";
+    var paged = body.paged === true && !only;
+    var after = typeof body.after === "string" && isValidSettingsCategory(body.after) ? body.after : null;
     var cursor = null;
+    if (scoped || paged) {
+      try {
+        var where = " WHERE pubkey = ?" + (scoped ? " AND category LIKE 'nymbot-%'" : "");
+        var head = [userPubkey];
+        var topRow = await env.DB_SETTINGS.prepare("SELECT MAX(updated_at) AS m FROM settings" + where).bind(...head).first();
+        cursor = topRow && topRow.m != null ? Number(topRow.m) || 0 : now;
+        var cond = where;
+        var binds2 = head.slice();
+        if (incremental) { cond += " AND updated_at > ?"; binds2.push(Math.floor(since)); }
+        if (only) { cond += " AND category IN (" + only.map(function () { return "?"; }).join(", ") + ")"; binds2 = binds2.concat(only); }
+        if (paged && after) { cond += " AND category > ?"; binds2.push(after); }
+        var picked = [];
+        var more = false;
+        if (paged) {
+          var meta = await env.DB_SETTINGS.prepare("SELECT category, LENGTH(blob) AS len FROM settings" + cond + " ORDER BY category").bind(...binds2).all();
+          var bytes = 0;
+          var pageBytes = Number(env.SETTINGS_PAGE_BYTES) > 0 ? Number(env.SETTINGS_PAGE_BYTES) : SETTINGS_PAGE_BYTES;
+          var metaRows = meta.results || [];
+          for (var mi = 0; mi < metaRows.length; mi++) {
+            var len = Number(metaRows[mi].len) || 0;
+            if (picked.length && (bytes + len > pageBytes || picked.length >= SETTINGS_PAGE_ROWS)) { more = true; break; }
+            picked.push(metaRows[mi].category);
+            bytes += len;
+          }
+          for (var pi = 0; pi < picked.length; pi += 50) {
+            var chunk = picked.slice(pi, pi + 50);
+            var part = await env.DB_SETTINGS.prepare(
+              "SELECT category, blob, updated_at FROM settings WHERE pubkey = ? AND category IN (" + chunk.map(function () { return "?"; }).join(", ") + ")"
+            ).bind(userPubkey, ...chunk).all();
+            (part.results || []).forEach(function (r) {
+              if (isValidSettingsCategory(r.category) && typeof r.blob === "string") {
+                categories[r.category] = { blob: r.blob, updatedAt: r.updated_at || 0 };
+              }
+            });
+          }
+        } else {
+          var all = await env.DB_SETTINGS.prepare("SELECT category, blob, updated_at FROM settings" + cond).bind(...binds2).all();
+          (all.results || []).forEach(function (r) {
+            if (isValidSettingsCategory(r.category) && typeof r.blob === "string") {
+              categories[r.category] = { blob: r.blob, updatedAt: r.updated_at || 0 };
+            }
+          });
+        }
+        var outScoped = { categories: categories, cursor: cursor, now: now, full: !incremental && !only };
+        if (paged) {
+          outScoped.more = more;
+          outScoped.after = picked.length ? picked[picked.length - 1] : after;
+        }
+        return json(outScoped);
+      } catch (e) {
+        return json({ error: "Settings read failed." }, 503);
+      }
+    }
     try {
       var rs;
       if (incremental || only) {

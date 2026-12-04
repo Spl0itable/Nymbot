@@ -11,6 +11,7 @@ import '../services/task_transcript.dart';
 import '../services/team.dart';
 import '../state/app_controller.dart';
 import 'i18n/i18n.dart';
+import 'label_button.dart';
 import 'nym_glyph.dart';
 import 'sheets/sheet.dart';
 
@@ -270,35 +271,45 @@ class _TranscriptViewState extends State<TranscriptView> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(t('Transcript'), style: theme.textTheme.titleMedium),
+          child: LayoutBuilder(builder: (context, box) {
+            final title = t('Transcript');
+            final copy = t('Copy');
+            final export = t('Export');
+            final labelled = LabelButton.widthOf(context, copy) + LabelButton.widthOf(context, export) <=
+                box.maxWidth - LabelButton.textWidth(context, title, theme.textTheme.titleMedium) - 8;
+            return Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(title, style: theme.textTheme.titleMedium),
+                  ),
                 ),
-              ),
-              IconButton(
-                key: const ValueKey('transcript-copy'),
-                tooltip: t('Copy'),
-                icon: const NymGlyph('copy', size: 18),
-                onPressed: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  await Clipboard.setData(ClipboardData(text: transcriptText(tx, live: head.running)));
-                  messenger
-                    ..clearSnackBars()
-                    ..showSnackBar(SnackBar(content: UiText(t('Copied.'))));
-                },
-              ),
-              IconButton(
-                key: const ValueKey('transcript-save'),
-                tooltip: t('Export as text'),
-                icon: const NymGlyph('share', size: 18),
-                onPressed: () => unawaited(ShareFile.text(transcriptText(tx, live: head.running),
-                    name: 'nymbot-transcript-${tx.startedAt}.txt', mime: 'text/plain', subject: head.title)),
-              ),
-            ],
-          ),
+                LabelButton(
+                  key: const ValueKey('transcript-copy'),
+                  label: copy,
+                  labelled: labelled,
+                  icon: const NymGlyph('copy', size: kLabelButtonIconSize),
+                  onPressed: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    await Clipboard.setData(ClipboardData(text: transcriptText(tx, live: head.running)));
+                    messenger
+                      ..clearSnackBars()
+                      ..showSnackBar(SnackBar(content: UiText(t('Copied.'))));
+                  },
+                ),
+                LabelButton(
+                  key: const ValueKey('transcript-save'),
+                  label: export,
+                  tooltip: t('Export as text'),
+                  labelled: labelled,
+                  icon: const NymGlyph('share', size: kLabelButtonIconSize),
+                  onPressed: () => unawaited(ShareFile.text(transcriptText(tx, live: head.running),
+                      name: 'nymbot-transcript-${tx.startedAt}.txt', mime: 'text/plain', subject: head.title)),
+                ),
+              ],
+            );
+          }),
         ),
         Expanded(
           child: ListView(

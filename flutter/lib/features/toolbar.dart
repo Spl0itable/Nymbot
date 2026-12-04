@@ -64,20 +64,24 @@ class NymbotToolbar extends StatelessWidget {
         ),
       for (final c in off) c.build(context),
     ];
-    final balance = _Chip(
-      key: const ValueKey('balance-chip'),
-      glyph: app.spendingAnon ? 'anon' : 'bolt',
-      label: (!app.proTier &&
-              app.freeLeft != null &&
-              (app.freeOnly ||
-                  (!app.spendingAnon && (app.standardBalance ?? 0) == 0)))
-          ? t('{n} free', {'n': figure(app.freeLeft)})
-          : (app.shownBalance == null
-              ? (creditPurchasesDisabled ? t('Credits') : t('Buy'))
-              : creditFigure(app.shownBalance)),
-      active: false,
-      color: app.spendingAnon ? theme.colorScheme.secondary : NymbotColors.lightning,
-      onTap: () => showCreditsSheet(context),
+    final face = balanceFace(app);
+    final balance = Tooltip(
+      message: face.tip,
+      excludeFromSemantics: true,
+      child: Semantics(
+        label: face.tip,
+        button: true,
+        excludeSemantics: true,
+        onTap: () => showCreditsSheet(context),
+        child: _Chip(
+          key: const ValueKey('balance-chip'),
+          glyph: app.spendingAnon ? 'anon' : 'bolt',
+          label: face.label,
+          active: false,
+          color: app.spendingAnon ? theme.colorScheme.secondary : NymbotColors.lightning,
+          onTap: () => showCreditsSheet(context),
+        ),
+      ),
     );
     if (MediaQuery.textScalerOf(context).scale(1) > 1.15 ||
         paneWidth(context) < scrollBelow) {
@@ -105,24 +109,76 @@ class NymbotToolbar extends StatelessWidget {
       ),
       padding: const EdgeInsets.symmetric(horizontal: 10),
       // Only the chips scroll, so the buy button can never be pushed out of reach.
-      child: Row(
-        children: [
-          _TierSwitch(pro: pro, accent: accent),
-          const SizedBox(width: 6),
-          _ChipMenuButton(on: on, off: off),
-          const SizedBox(width: 6),
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: spaced(chipRow),
+      child: SizedBox(
+        height: 48,
+        child: CustomMultiChildLayout(
+          delegate: _ToolbarLayout(Directionality.of(context)),
+          children: [
+            LayoutId(
+              id: _ToolbarSlot.lead,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _TierSwitch(pro: pro, accent: accent),
+                    const SizedBox(width: 6),
+                    _ChipMenuButton(on: on, off: off),
+                  ],
+                ),
+              ),
             ),
-          ),
-          const SizedBox(width: 6),
-          balance,
-        ],
+            LayoutId(
+              id: _ToolbarSlot.chips,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: spaced(chipRow),
+              ),
+            ),
+            LayoutId(id: _ToolbarSlot.balance, child: balance),
+          ],
+        ),
       ),
     );
   }
+}
+
+enum _ToolbarSlot { lead, chips, balance }
+
+class _ToolbarLayout extends MultiChildLayoutDelegate {
+  _ToolbarLayout(this.direction);
+
+  final TextDirection direction;
+
+  static const double _gap = 6;
+
+  @override
+  void performLayout(Size size) {
+    final balance = layoutChild(_ToolbarSlot.balance, BoxConstraints.loose(size));
+    final lead = layoutChild(
+      _ToolbarSlot.lead,
+      BoxConstraints.loose(Size(
+        (size.width - balance.width - _gap).clamp(0.0, size.width),
+        size.height,
+      )),
+    );
+    final room = (size.width - lead.width - balance.width - 2 * _gap).clamp(0.0, size.width);
+    final chips = layoutChild(
+      _ToolbarSlot.chips,
+      BoxConstraints(minWidth: room, maxWidth: room, maxHeight: size.height),
+    );
+    void place(_ToolbarSlot slot, Size child, double start) {
+      final x = direction == TextDirection.rtl ? size.width - start - child.width : start;
+      positionChild(slot, Offset(x, (size.height - child.height) / 2));
+    }
+
+    place(_ToolbarSlot.lead, lead, 0);
+    place(_ToolbarSlot.chips, chips, lead.width + _gap);
+    place(_ToolbarSlot.balance, balance, size.width - balance.width);
+  }
+
+  @override
+  bool shouldRelayout(_ToolbarLayout oldDelegate) => oldDelegate.direction != direction;
 }
 
 ({bool pro, Color accent, List<_ChipSpec> all, List<_ChipSpec> on, List<_ChipSpec> off})
@@ -382,13 +438,13 @@ Widget nymbotRailBalance(BuildContext context, {bool account = false}) {
     });
   } else if (!account && free) {
     caption = shortCredit(app.freeLeft);
-    label = t('{n} free', {'n': figure(app.freeLeft)});
+    label = balanceFace(app).tip;
   } else if (balance == null) {
     caption = '…';
     label = creditPurchasesDisabled ? t('Credits') : t('Buy');
   } else {
     caption = shortCredit(balance);
-    label = creditFigure(balance);
+    label = balanceFace(app).tip;
   }
   final anon = !account && app.spendingAnon;
   return DuoRailButton(
@@ -586,11 +642,41 @@ class _ChipSpec {
       dimmed: dimmed);
 }
 
-Future<void> offerCredits(BuildContext context, {bool anon = false}) =>
-    showCreditsSheet(context,
-        toAnon: anon,
-        reason: t('That needs credits. Free replies run one small model, '
-            'without web search, tools or anon mode.'));
+({String label, String tip}) balanceFace(AppController app) {
+  final free = !app.proTier &&
+      app.freeLeft != null &&
+      (app.freeOnly || (!app.spendingAnon && (app.standardBalance ?? 0) == 0));
+  if (free) {
+    final n = figure(app.freeLeft);
+    return (label: t('{n} free', {'n': n}), tip: t('Free replies left today: {n}.', {'n': n}));
+  }
+  final value = app.shownBalance;
+  if (value == null) {
+    final word = creditPurchasesDisabled ? t('Credits') : t('Buy');
+    return (label: word, tip: t('Credits'));
+  }
+  final n = creditFigure(value);
+  return app.proTier
+      ? (label: t('{n} Pro', {'n': n}), tip: t('Pro credits: {n}. Tap to see or add credits.', {'n': n}))
+      : (label: t('{n} Std', {'n': n}), tip: t('Standard credits: {n}. Tap to see or add credits.', {'n': n}));
+}
+
+Future<void> offerCredits(BuildContext context, {bool anon = false}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  messenger
+    ..clearSnackBars()
+    ..showSnackBar(SnackBar(
+      duration: const Duration(seconds: 6),
+      content: UiText(t('That needs credits. Free replies run one small model, '
+          'without web search, tools or anonymous mode.')),
+      action: creditPurchasesDisabled
+          ? null
+          : SnackBarAction(
+              label: t('Get credits'),
+              onPressed: () => showCreditsSheet(context, toAnon: anon),
+            ),
+    ));
+}
 
 const _paidCommands = {
   'web', 'model', 'compare', 'anon', 'git', 'repo', 'effort', 'research',

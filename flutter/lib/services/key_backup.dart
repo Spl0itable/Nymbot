@@ -338,7 +338,8 @@ class GoogleBackupStore implements BackupStore {
   static bool get available {
     if (kIsWeb) return false;
     return switch (defaultTargetPlatform) {
-      TargetPlatform.android => NymbotConfig.googleServerClientId.isNotEmpty,
+      TargetPlatform.android =>
+        NymbotConfig.googleServices && NymbotConfig.googleServerClientId.isNotEmpty,
       TargetPlatform.iOS => NymbotConfig.googleIosClientId.isNotEmpty,
       _ => false,
     };

@@ -269,6 +269,7 @@ class ChatMessage {
     this.proposal,
     this.prWatch,
     this.pick,
+    this.credit,
     DateTime? at,
   })  : attachments = attachments ?? const [],
         serverRuns = serverRuns ?? const [],
@@ -328,6 +329,7 @@ class ChatMessage {
   final Map<String, dynamic>? proposal;
   final Map<String, dynamic>? prWatch;
   final Map<String, dynamic>? pick;
+  final Map<String, dynamic>? credit;
   final DateTime at;
 
   ChatMessage copyWith(
@@ -392,6 +394,7 @@ class ChatMessage {
         proposal: proposal ?? this.proposal,
         prWatch: prWatch ?? this.prWatch,
         pick: pick,
+        credit: credit,
         at: at,
       );
 
@@ -441,6 +444,7 @@ class ChatMessage {
         if (proposal != null) 'proposal': proposal,
         if (pick != null) 'pick': pick,
         if (prWatch != null) 'prWatch': prWatch,
+        if (credit != null) 'credit': credit,
         'at': at.millisecondsSinceEpoch,
       };
 
@@ -500,6 +504,7 @@ class ChatMessage {
         proposal: j['proposal'] is Map ? (j['proposal'] as Map).cast<String, dynamic>() : null,
         pick: j['pick'] is Map ? (j['pick'] as Map).cast<String, dynamic>() : null,
         prWatch: j['prWatch'] is Map ? (j['prWatch'] as Map).cast<String, dynamic>() : null,
+        credit: j['credit'] is Map ? (j['credit'] as Map).cast<String, dynamic>() : null,
         at: DateTime.fromMillisecondsSinceEpoch((j['at'] as num?)?.toInt() ?? 0),
       );
 

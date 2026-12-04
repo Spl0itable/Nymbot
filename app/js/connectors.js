@@ -525,6 +525,12 @@
                 card.appendChild(el('div', 'pending-tool-note', t('Denied. Nothing was run.')));
                 return card;
             }
+            if (p.state === 'expired') {
+                card.appendChild(el('div', 'pending-tool-note', t('Expired. Nothing was run.')));
+                return card;
+            }
+            const cost = typeof ui.approvalCost === 'function' ? ui.approvalCost(ui.conv, m, 0) : null;
+            if (cost) card.appendChild(cost);
             const row = el('div', 'pending-tool-actions');
             const allow = el('button', 'btn btn-small btn-primary', t('Allow once'));
             allow.type = 'button';
@@ -656,7 +662,11 @@
                 } else if (e && e.capExceeded) {
                     this.settle(ui, conv.id, m, 'waiting');
                     ui.runNote(turn, t('Stopped: carrying on could go past this chat\'s spending cap.'));
+                } else if (e && e.noCredits) {
+                    this.settle(ui, conv.id, m, 'waiting');
+                    ui.creditRefused(turn, e);
                 } else {
+                    this.settle(ui, conv.id, m, e && e.resumeExpired ? 'expired' : 'waiting');
                     ui.runNote(turn, (e && e.message) || t('Could not carry on from there.'));
                 }
             } finally {

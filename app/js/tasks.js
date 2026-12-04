@@ -398,7 +398,7 @@
         const p = m.pendingTool;
         if (p && typeof p === 'object') {
             const run = p.kind === 'server-run';
-            const state = p.state === 'allowed' ? 'done' : (p.state === 'denied' ? 'skipped' : 'waiting');
+            const state = p.state === 'allowed' ? 'done' : (p.state === 'denied' ? 'skipped' : (p.state === 'expired' ? 'stopped' : 'waiting'));
             const label = run
                 ? t('Run on a Nymbot server: {command}', { command: clip(p.command, 120) })
                 : t('Use {connector}: {tool}', { connector: p.connector || '', tool: p.tool || '' });
@@ -406,7 +406,7 @@
             if (p.team) bits.push(t('Asked by the team lead'));
             if (run && p.image) bits.push(p.image);
             if (run && p.maxCredits) bits.push(t('Up to {credits} Pro credits', { credits: credits(p.maxCredits) }));
-            if (state !== 'waiting') bits.push(p.state === 'allowed' ? t('allowed once') : (run ? t('declined') : t('denied')));
+            if (state !== 'waiting') bits.push(p.state === 'allowed' ? t('allowed once') : (p.state === 'expired' ? t('expired') : (run ? t('declined') : t('denied'))));
             out.push(item(label, state, {
                 detail: bits.join(' · '), card: '.pending-tool', approval: true,
                 actions: state === 'waiting' ? [
@@ -662,7 +662,6 @@
             badge.hidden = !text;
         }
         btn.setAttribute('aria-label', label);
-        btn.title = label;
     }
 
     function mark(state) {

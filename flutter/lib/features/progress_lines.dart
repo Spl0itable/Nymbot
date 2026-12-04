@@ -51,6 +51,10 @@ String progressLine(TurnStep step) {
       return Connectors.progressLine(step);
     case 'thinking':
       return step.text;
+    case 'check':
+      return step.tool == 'nudge' && step.text.isNotEmpty
+          ? t('Progress check: {note}', {'note': step.text})
+          : t('Progress check: on track');
     default:
       return '';
   }
@@ -97,14 +101,28 @@ String toolLabel(String name) {
       return t('Reading');
     case 'search_code':
       return t('Searching the code');
+    case 'glob':
+      return t('Finding files');
     case 'write_file':
       return t('Writing');
     case 'edit_file':
       return t('Editing');
+    case 'delete_file':
+      return t('Deleting');
+    case 'move_file':
+      return t('Moving');
+    case 'git_diff':
+      return t('Reviewing the changes');
     case 'commit':
       return t('Committing');
     case 'ci_status':
       return t('Checking CI');
+    case 'ci_logs':
+      return t('Reading CI logs');
+    case 'read_issue':
+      return t('Reading the issue');
+    case 'read_pull_request':
+      return t('Reading the pull request');
     case 'explore':
       return t('Exploring');
     case 'create_branch':

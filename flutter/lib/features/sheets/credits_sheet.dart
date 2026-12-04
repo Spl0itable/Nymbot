@@ -9,22 +9,29 @@ import '../../core/theme/theme.dart';
 import '../../state/app_controller.dart';
 import '../i18n/i18n.dart';
 import '../purchase_policy.dart';
+import 'gift_sheet.dart';
 import 'sheet.dart';
 import '../nym_glyph.dart';
 
 Future<void> showCreditsSheet(BuildContext context,
-        {int? credits, String? reason, bool toAnon = false}) =>
+        {int? credits, String? reason, bool toAnon = false, String? tier}) =>
     showNymSheet<void>(
       context,
-      (_) => _CreditsSheet(credits: credits, reason: reason, toAnon: toAnon),
+      (_) => _CreditsSheet(credits: credits, reason: reason, toAnon: toAnon, tier: tier),
     );
 
+const Map<String, List<int>> creditPresets = {
+  'standard': [25, 50, 100, 250, 500],
+  'pro': [5, 10, 25, 50, 100],
+};
+
 class _CreditsSheet extends StatefulWidget {
-  const _CreditsSheet({this.credits, this.reason, this.toAnon = false});
+  const _CreditsSheet({this.credits, this.reason, this.toAnon = false, this.tier});
 
   final int? credits;
   final String? reason;
   final bool toAnon;
+  final String? tier;
 
   @override
   State<_CreditsSheet> createState() => _CreditsSheetState();
@@ -33,6 +40,8 @@ class _CreditsSheet extends StatefulWidget {
 class _CreditsSheetState extends State<_CreditsSheet> {
   final _amount = TextEditingController(text: '50');
   String _tier = 'standard';
+  int _step = 1;
+  bool _other = false;
   late bool _toAnon = widget.toAnon;
 
   @override
@@ -43,12 +52,15 @@ class _CreditsSheetState extends State<_CreditsSheet> {
     if (held != null) {
       _tier = held.tier;
       _amount.text = '${held.credits}';
-    } else {
-      _tier = app.proTier ? 'pro' : 'standard';
-      app.invoiceStatus = null;
-      final credits = widget.credits;
-      if (credits != null && credits > 0) _amount.text = '$credits';
+      _other = !_presets.contains(held.credits);
+      _step = 3;
+      return;
     }
+    app.invoiceStatus = null;
+    if (creditPurchasesDisabled) return;
+    final credits = widget.credits != null && widget.credits! > 0 ? widget.credits : null;
+    final tier = widget.tier ?? (credits != null ? (app.proTier ? 'pro' : 'standard') : null);
+    if (tier != null) _choose(tier, amount: credits);
   }
 
   @override
@@ -57,22 +69,33 @@ class _CreditsSheetState extends State<_CreditsSheet> {
     super.dispose();
   }
 
+  List<int> get _presets => creditPresets[_tier] ?? creditPresets['standard']!;
+
   int get _credits => int.tryParse(_amount.text) ?? 0;
-  int get _sats => _credits * (NymbotConfig.satsPerCredit[_tier] ?? 10);
+  int _satsOf(int credits) => credits * (NymbotConfig.satsPerCredit[_tier] ?? 10);
+
+  void _choose(String tier, {int? amount}) {
+    _tier = tier;
+    _step = 2;
+    final n = amount ?? (tier == 'pro' ? 10 : 50);
+    _amount.text = '$n';
+    _other = !_presets.contains(n);
+  }
 
   String _priceLine(AppController app) {
+    final sats = _satsOf(_credits);
     final line = _tier == 'pro'
         ? (_credits == 1
-            ? t('1 Pro credit = {sats} sats', {'sats': figure(_sats)})
+            ? t('1 Pro credit = {sats} sats', {'sats': figure(sats)})
             : t('{n} Pro credits = {sats} sats',
-                {'n': figure(_credits), 'sats': figure(_sats)}))
+                {'n': figure(_credits), 'sats': figure(sats)}))
         : (_credits == 1
-            ? t('1 credit = {sats} sats', {'sats': figure(_sats)})
+            ? t('1 credit = {sats} sats', {'sats': figure(sats)})
             : t('{n} credits = {sats} sats',
-                {'n': figure(_credits), 'sats': figure(_sats)}));
+                {'n': figure(_credits), 'sats': figure(sats)}));
     final got = app.creditsCredited(_credits, _tier);
     if (got <= _credits) return line;
-    final pct = ((got / _credits - 1) * 100).round();
+    final pct = (app.bulkBonusRate(_credits, _tier) * 100).round();
     return '$line '
         '${t('— you get {n}, with the {pct}% bulk bonus', {'n': figure(got), 'pct': '$pct'})}';
   }
@@ -85,82 +108,15 @@ class _CreditsSheetState extends State<_CreditsSheet> {
           'costs a fraction of a credit. Coding and reasoning questions cost '
           'more, because they are routed to bigger models.');
 
-  Future<void> _buy() =>
-      AppScope.read(context).createInvoice(_credits, _tier, toAnon: _toAnon);
+  Future<void> _buy() async {
+    final ok = await AppScope.read(context).createInvoice(_credits, _tier, toAnon: _toAnon);
+    if (ok && mounted) setState(() => _step = 3);
+  }
 
   Future<void> _checkPaid() =>
       AppScope.read(context).checkInvoice(manual: true);
 
-  /// Read via [AppScope.of] so a purchase landing while open shows here.
-  Widget _balances(BuildContext context, AppController app, {bool pick = false}) {
-    Widget cell(String tier, String label, double? value, {bool freeTier = false}) {
-      final free = app.freeLeft;
-      final active = _tier == tier;
-      final radius = BorderRadius.circular(10);
-      final body = Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          border: Border.all(
-            color: active
-                ? NymbotColors.lightning
-                : Theme.of(context).dividerColor,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(label,
-                style: TextStyle(
-                    fontSize: 11, color: Theme.of(context).hintColor)),
-            const SizedBox(height: 2),
-            Text(
-              value == null
-                  ? '—'
-                  : t('{n} credits', {'n': creditFigure(value)}),
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-            ),
-            if (freeTier && (value ?? 0) == 0 && free != null)
-              Text(t('{n} free left today', {'n': figure(free)}),
-                  style: TextStyle(
-                      fontSize: 11, color: Theme.of(context).hintColor)),
-          ],
-        ),
-      );
-      return Expanded(
-        child: Semantics(
-          button: pick,
-          selected: active,
-          child: Material(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            borderRadius: radius,
-            child: pick
-                ? InkWell(
-                    key: ValueKey('credit-balance-$tier'),
-                    borderRadius: radius,
-                    mouseCursor: SystemMouseCursors.click,
-                    onTap: () => setState(() => _tier = tier),
-                    child: body,
-                  )
-                : body,
-          ),
-        ),
-      );
-    }
-
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          cell('standard', t('Standard'), app.standardBalance, freeTier: true),
-          const SizedBox(width: 8),
-          cell('pro', t('Pro'), app.proBalance),
-        ],
-      ),
-    );
-  }
+  String _title() => _tier == 'pro' ? t('Add Pro credits') : t('Add Standard credits');
 
   /// Must stay a plain statement with no tap target; see purchase_policy.dart.
   Widget _purchasesDisabledNote(BuildContext context) {
@@ -179,201 +135,411 @@ class _CreditsSheetState extends State<_CreditsSheet> {
     );
   }
 
+  Widget _card(BuildContext context, AppController app, String tier, {bool fill = false}) {
+    final theme = Theme.of(context);
+    final pro = tier == 'pro';
+    final value = pro ? app.proBalance : app.standardBalance;
+    final accent = pro ? theme.colorScheme.secondary : theme.colorScheme.primary;
+    final buying = !creditPurchasesDisabled;
+    final hint = TextStyle(fontSize: 12.5, height: 1.35, color: theme.hintColor);
+    return Container(
+      key: ValueKey('credits-card-$tier'),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accent.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
+        children: [
+          Text(pro ? t('Pro') : t('Standard'),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: accent)),
+          const SizedBox(height: 2),
+          Text(
+            value == null ? '—' : t('{n} credits', {'n': creditFigure(value)}),
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, height: 1.2),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            pro
+                ? t('The model you choose, like Claude, GPT or Gemini, plus repositories, deep research, video and frontier image models.')
+                : t('Everyday answers. Nymbot picks a fast model for each question.'),
+            style: hint,
+          ),
+          if (buying) ...[
+            if (fill) const Spacer(),
+            const SizedBox(height: 4),
+            Text(
+              t('{n} sats per credit', {'n': figure(NymbotConfig.satsPerCredit[tier] ?? 10)}),
+              style: const TextStyle(fontSize: 12, color: NymbotColors.lightning),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: ValueKey('credits-add-$tier'),
+                style: pro ? FilledButton.styleFrom(backgroundColor: theme.colorScheme.secondary) : null,
+                onPressed: () => setState(() {
+                  app.invoiceStatus = null;
+                  _choose(tier);
+                }),
+                child: Text(pro ? t('Add Pro credits') : t('Add Standard credits')),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Read via [AppScope.of] so a purchase landing while open shows here.
+  Widget _balances(BuildContext context, AppController app) {
+    final theme = Theme.of(context);
+    final free = app.onFreeReplies;
+    final left = app.freeLeft;
+    final reason = widget.reason;
+    return Column(
+      key: const ValueKey('credits-step-balances'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(t('Credits'), style: theme.textTheme.titleMedium),
+        if (reason != null) ...[
+          const SizedBox(height: 8),
+          Text(reason,
+              key: const ValueKey('credits-reason'),
+              style: const TextStyle(fontSize: 13, height: 1.35)),
+        ],
+        if (free) ...[
+          const SizedBox(height: 8),
+          Text(
+            left == null
+                ? t("You're on today's free replies.")
+                : t('Free replies left today: {n}.', {'n': figure(left)}),
+            key: const ValueKey('credits-free-left'),
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+        ],
+        const SizedBox(height: 12),
+        LayoutBuilder(builder: (context, box) {
+          if (box.maxWidth < 560) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [_card(context, app, 'standard'), const SizedBox(height: 10), _card(context, app, 'pro')],
+            );
+          }
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _card(context, app, 'standard', fill: true)),
+                const SizedBox(width: 10),
+                Expanded(child: _card(context, app, 'pro', fill: true)),
+              ],
+            ),
+          );
+        }),
+        const SizedBox(height: 10),
+        Text(
+          t('The two balances are separate: Standard credits pay for Standard replies, Pro credits for Pro.'),
+          style: TextStyle(fontSize: 12, height: 1.35, color: theme.hintColor),
+        ),
+        if (creditPurchasesDisabled) ...[
+          const SizedBox(height: 10),
+          _purchasesDisabledNote(context),
+        ],
+        const SizedBox(height: 4),
+        ListTile(
+          key: const ValueKey('credits-redeem'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(t('Redeem a gift code'), style: const TextStyle(fontSize: 14)),
+          trailing: NymGlyph('chevron', size: 18, color: theme.hintColor, quarterTurns: 3),
+          onTap: () => showRedeemGiftSheet(context),
+        ),
+      ],
+    );
+  }
+
+  Widget _header(BuildContext context, VoidCallback back) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        TextButton.icon(
+          key: const ValueKey('credits-back'),
+          style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
+          onPressed: back,
+          icon: NymGlyph('chevron', size: 16, color: theme.colorScheme.primary, quarterTurns: 1),
+          label: Text(t('Back')),
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(_title(), style: theme.textTheme.titleMedium, overflow: TextOverflow.ellipsis),
+        ),
+      ],
+    );
+  }
+
+  Widget _option(BuildContext context, {required Key key, required bool selected, required VoidCallback onTap, required List<Widget> children}) {
+    final theme = Theme.of(context);
+    final radius = BorderRadius.circular(10);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected
+            ? NymbotColors.lightning.withValues(alpha: 0.10)
+            : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: radius,
+        child: InkWell(
+          key: key,
+          borderRadius: radius,
+          mouseCursor: SystemMouseCursors.click,
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(
+                color: selected ? NymbotColors.lightning : theme.dividerColor,
+                width: selected ? 1.5 : 1,
+              ),
+            ),
+            child: Row(children: children),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _amounts(BuildContext context, AppController app) {
+    final theme = Theme.of(context);
+    final busy = app.invoiceBusy;
+    final status = app.invoiceStatus;
+    final reason = widget.reason;
+    final picked = _other ? null : _credits;
+    return Column(
+      key: const ValueKey('credits-step-amount'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _header(context, () => setState(() {
+              _step = 1;
+              app.invoiceStatus = null;
+            })),
+        const SizedBox(height: 8),
+        for (final n in _presets) ...[
+          _option(
+            context,
+            key: ValueKey('credits-preset-$n'),
+            selected: picked == n,
+            onTap: () => setState(() {
+              _other = false;
+              _amount.text = '$n';
+            }),
+            children: [
+              Expanded(
+                child: Text(t('{credits} credits · {sats} sats', {'credits': figure(n), 'sats': figure(_satsOf(n))}),
+                    style: const TextStyle(fontSize: 14)),
+              ),
+              if (app.creditsCredited(n, _tier) > n)
+                Text(
+                  t('+{n} bonus', {'n': figure(app.creditsCredited(n, _tier) - n)}),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: NymbotColors.lightning),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+        ],
+        _option(
+          context,
+          key: const ValueKey('credits-other'),
+          selected: _other,
+          onTap: () => setState(() => _other = true),
+          children: [Expanded(child: Text(t('Other amount'), style: const TextStyle(fontSize: 14)))],
+        ),
+        if (_other) ...[
+          const SizedBox(height: 6),
+          TextField(
+            controller: _amount,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(labelText: t('Credits')),
+            onChanged: (_) => setState(() {}),
+          ),
+          if (_credits > 0) ...[
+            const SizedBox(height: 6),
+            Text(_priceLine(app), style: const TextStyle(fontSize: 12)),
+          ],
+        ],
+        if (!app.spendingAnon)
+          Theme(
+            data: theme.copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              key: const ValueKey('credits-more'),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              initiallyExpanded: _toAnon,
+              title: Text(t('More options'), style: const TextStyle(fontSize: 13)),
+              children: [
+                SwitchListTile(
+                  key: const ValueKey('credits-to-anon'),
+                  contentPadding: EdgeInsets.zero,
+                  value: _toAnon,
+                  onChanged: (on) => setState(() => _toAnon = on),
+                  title: Text(t('Put them on a throwaway key, not your nym'),
+                      style: const TextStyle(fontSize: 13)),
+                  subtitle: Text(
+                      t('Your nym never touches the payment. Spend them from an '
+                          'anonymous chat.'),
+                      style: const TextStyle(fontSize: 11)),
+                ),
+              ],
+            ),
+          )
+        else
+          const SizedBox(height: 8),
+        if (status != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              status,
+              style: TextStyle(
+                fontSize: 12,
+                color: app.invoiceWarn ? theme.colorScheme.error : null,
+              ),
+            ),
+          )
+        else if (reason != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(reason, key: const ValueKey('credits-reason'), style: const TextStyle(fontSize: 12)),
+          ),
+        FilledButton(
+          key: const ValueKey('credits-create'),
+          onPressed: busy ? null : _buy,
+          child: Text(t('Create invoice')),
+        ),
+        const SizedBox(height: 10),
+        Text(_pricingNote(), style: TextStyle(fontSize: 11, color: theme.hintColor)),
+      ],
+    );
+  }
+
+  Widget _invoice(BuildContext context, AppController app, String invoice) {
+    final theme = Theme.of(context);
+    final paid = app.invoice?.paid ?? false;
+    final busy = app.invoiceBusy;
+    final status = app.invoiceStatus;
+    return Column(
+      key: const ValueKey('credits-step-invoice'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _header(context, () => setState(() {
+              _step = 2;
+              app.invoiceStatus = null;
+            })),
+        const SizedBox(height: 4),
+        Text(_priceLine(app), style: const TextStyle(fontSize: 12)),
+        const SizedBox(height: 12),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            color: Colors.white,
+            child: QrImageView(
+              data: invoice.toUpperCase(),
+              size: 220,
+              backgroundColor: Colors.white,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                icon: const NymGlyph('copy', size: 16),
+                label: Text(t('Copy invoice')),
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: invoice));
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: UiText(t('Copied.'))),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: FilledButton.icon(
+                icon: const NymGlyph('wallet', size: 16),
+                label: Text(t('Open wallet')),
+                onPressed: () => launchUrl(
+                  Uri.parse('lightning:$invoice'),
+                  mode: LaunchMode.externalApplication,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (status != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              status,
+              style: TextStyle(
+                fontSize: 12,
+                color: app.invoiceWarn ? theme.colorScheme.error : null,
+              ),
+            ),
+          ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: busy ? null : _checkPaid,
+                child: Text(paid ? t('Add my credits') : t('I’ve paid')),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: FilledButton(
+                onPressed: busy || paid ? null : _buy,
+                child: Text(t('New invoice')),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Subscribed so balances follow a purchase that lands while the sheet is open.
     final app = AppScope.of(context);
     final invoice = app.invoice?.pr;
-    final paid = app.invoice?.paid ?? false;
-    final busy = app.invoiceBusy;
-    final status = app.invoiceStatus;
-    if (creditPurchasesDisabled) {
-      return Padding(
-        padding: EdgeInsets.only(
-          left: 16,
-          right: 16,
-          top: 16,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(t('Nymbot credits'),
-                  style: Theme.of(context).textTheme.titleMedium),
-              if (widget.reason != null) ...[
-                const SizedBox(height: 8),
-                Text(widget.reason!,
-                    key: const ValueKey('credits-reason'),
-                    style: const TextStyle(fontSize: 13, height: 1.35)),
-              ],
-              const SizedBox(height: 12),
-              _balances(context, app),
-              const SizedBox(height: 12),
-              _purchasesDisabledNote(context),
-            ],
-          ),
-        ),
-      );
-    }
+    final step = creditPurchasesDisabled
+        ? 1
+        : _step == 3 && invoice == null
+            ? 2
+            : _step;
     return Padding(
       padding: EdgeInsets.only(
         left: 16,
         right: 16,
-        top: 16,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+        top: 4,
+        bottom: MediaQuery.viewInsetsOf(context).bottom + MediaQuery.paddingOf(context).bottom + 16,
       ),
       child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(t('Buy credits'), style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
-            _balances(context, app, pick: true),
-            const SizedBox(height: 12),
-            Text(
-              t('Standard picks a model for you, per question. Pro answers with '
-                  'the one frontier model you choose. Separate balances, and '
-                  'neither converts into the other.'),
-              style: const TextStyle(fontSize: 12, height: 1.35),
-            ),
-            const SizedBox(height: 12),
-            SegmentedButton<String>(
-              segments: [
-                ButtonSegment(value: 'standard', label: Text(t('Standard · 10 sats'))),
-                ButtonSegment(value: 'pro', label: Text(t('Pro · 100 sats'))),
-              ],
-              selected: {_tier},
-              onSelectionChanged: (s) => setState(() => _tier = s.first),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final n in const [10, 25, 50, 100, 250, 500])
-                  ActionChip(
-                    label: Text('$n'),
-                    onPressed: () => setState(() => _amount.text = '$n'),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _amount,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: t('Credits')),
-              onChanged: (_) => setState(() {}),
-            ),
-            if (invoice == null && !app.spendingAnon)
-              SwitchListTile(
-                key: const ValueKey('credits-to-anon'),
-                contentPadding: EdgeInsets.zero,
-                value: _toAnon,
-                onChanged: (on) => setState(() => _toAnon = on),
-                title: Text(t('Put them on a throwaway key, not your nym'),
-                    style: const TextStyle(fontSize: 13)),
-                subtitle: Text(
-                    t('Your nym never touches the payment. Spend them from an '
-                        'anonymous chat.'),
-                    style: const TextStyle(fontSize: 11)),
-              ),
-            const SizedBox(height: 6),
-            if (_credits > 0) ...[
-              Text(_priceLine(app), style: const TextStyle(fontSize: 12)),
-              const SizedBox(height: 6),
-              Text(_pricingNote(), style: const TextStyle(fontSize: 11)),
-            ],
-            if (invoice != null) ...[
-              const SizedBox(height: 14),
-              Center(
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  color: Colors.white,
-                  child: QrImageView(
-                    data: invoice.toUpperCase(),
-                    size: 220,
-                    backgroundColor: Colors.white,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const NymGlyph('copy', size: 16),
-                      label: Text(t('Copy invoice')),
-                      onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: invoice));
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: UiText(t('Copied.'))),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.icon(
-                      icon: const NymGlyph('wallet', size: 16),
-                      label: Text(t('Open wallet')),
-                      onPressed: () => launchUrl(
-                        Uri.parse('lightning:$invoice'),
-                        mode: LaunchMode.externalApplication,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (status != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  status,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: app.invoiceWarn
-                        ? Theme.of(context).colorScheme.error
-                        : null,
-                  ),
-                ),
-              )
-            else if (widget.reason != null && app.invoice == null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(widget.reason!,
-                    key: const ValueKey('credits-reason'),
-                    style: const TextStyle(fontSize: 12)),
-              ),
-            const SizedBox(height: 14),
-            if (invoice == null)
-              FilledButton(
-                onPressed: busy ? null : _buy,
-                child: Text(t('Create invoice')),
-              )
-            else
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: busy ? null : _checkPaid,
-                      child: Text(paid ? t('Add my credits') : t('I\u2019ve paid')),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: busy || paid ? null : _buy,
-                      child: Text(t('New invoice')),
-                    ),
-                  ),
-                ],
-              ),
-          ],
-        ),
+        child: switch (step) {
+          2 => _amounts(context, app),
+          3 => _invoice(context, app, invoice!),
+          _ => _balances(context, app),
+        },
       ),
     );
   }

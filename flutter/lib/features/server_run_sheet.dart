@@ -203,7 +203,7 @@ Future<void> runCodeOnServer(
   void say(String text, {bool buy = false}) => messenger?.showSnackBar(SnackBar(
         content: UiText(withoutBuyHints(text)),
         action: buy && !creditPurchasesDisabled && context.mounted
-            ? SnackBarAction(label: t('Buy'), onPressed: () => showCreditsSheet(context))
+            ? SnackBarAction(label: t('Add Pro credits'), onPressed: () => showCreditsSheet(context, tier: 'pro'))
             : null,
       ));
   final info = await app.refreshRunner();

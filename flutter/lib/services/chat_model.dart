@@ -2,9 +2,11 @@ import 'package:flutter/foundation.dart';
 
 class ModelNotes extends ChangeNotifier {
   String? value;
+  String? add;
 
-  void say(String text) {
+  void say(String text, {String? add}) {
     value = text;
+    this.add = add;
     notifyListeners();
   }
 }

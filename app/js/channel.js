@@ -417,6 +417,9 @@
     const RENEW_S = 90;
     const JOIN_TRIES = 3;
     const CLAIM_TRIES = 40;
+    const ACCEPT_MS = 25000;
+    const ACCEPT_TRIES = 4;
+    const SOCK_MS = 240000;
     const LIVE_MS = 6 * 3600 * 1000;
     const nowSec = () => Math.floor(Date.now() / 1000);
     const P = () => root.NymbotChannel;
@@ -440,6 +443,48 @@
         return '[' + (image ? 'image' : 'file') + ': ' + String((a && a.name) || (image ? 'image' : 'file')) + ']';
     }
 
+    const FILE_GONE = " is no longer in view: it was too long to keep in this conversation's memory.";
+
+    function fileBlock(a) {
+        return '\n\n--- attached file: ' + String(a.name || 'file') + ' ---\n```' + String(a.lang || '') + '\n' + a.text + '\n```';
+    }
+
+    function fileCost(text) {
+        const LT = root.NymLongText;
+        return LT ? LT.bodyCost(text) : new TextEncoder().encode(JSON.stringify(text)).length - 2;
+    }
+
+    function fitted(rows, room) {
+        const kept = new Set();
+        let left = Math.max(0, Math.floor(Number(room) || 0));
+        for (let i = (rows || []).length - 1; i >= 0; i--) {
+            const r = rows[i];
+            if (!r || r.role !== 'user' || !Array.isArray(r.attachments)) continue;
+            for (const a of r.attachments) {
+                if (!a || a.kind !== 'text' || typeof a.text !== 'string') continue;
+                const cost = fileCost(fileBlock(a));
+                if (cost > left) continue;
+                left -= cost;
+                kept.add(a);
+            }
+        }
+        return kept;
+    }
+
+    function withFiles(body, list, kept) {
+        let out = body;
+        for (const a of list) {
+            if (kept && kept.has(a)) {
+                out = out ? out + fileBlock(a) : fileBlock(a).slice(2);
+                continue;
+            }
+            const line = reference(a) + (kept && a && a.kind === 'text' ? ' ' + String(a.name || 'file') + FILE_GONE : '');
+            out = out ? out + '\n' + line : line;
+        }
+        return out;
+    }
+
+
     const BANG = /^\s*!\s*\S/;
     const SEED_HEAD = '[earlier in this conversation]\n';
 
@@ -447,8 +492,7 @@
         return q ? '> ' + String(q).split('\n').join('\n> ') + '\n\n' : '';
     }
 
-    function historyFor(list, summary, threaded) {
-        const size = threaded ? THREAD_WINDOW : WINDOW;
+    function turnRows(list, summary) {
         const upto = summary && Number(summary.upto) > 0 ? Number(summary.upto) : 0;
         const rows = [];
         let skipping = false;
@@ -460,20 +504,29 @@
             } else if (m.role !== 'assistant' || skipping) continue;
             let body = typeof m.content === 'string' ? m.content : '';
             if (m.role === 'user') body = (m.seed ? SEED_HEAD + m.seed + '\n\n' : '') + quoted(m.quote) + body;
-            const refs = Array.isArray(m.attachments) ? m.attachments.map(reference) : [];
-            const content = [body].concat(refs).filter(Boolean).join('\n');
-            if (!content) continue;
+            const attachments = Array.isArray(m.attachments) ? m.attachments : [];
+            if (!body && !attachments.length) continue;
             const at = Number(m.at) || 0;
             if (upto && at <= upto) continue;
-            rows.push({ role: m.role, content, at });
+            rows.push({ role: m.role, body, attachments, at });
         }
-        const text = summary && typeof summary.text === 'string' && summary.text ? summary.text : null;
-        return { history: rows.slice(-size), fold: rows.slice(0, Math.max(0, rows.length - KEEP)).slice(0, FOLD_MAX), summary: text };
+        return rows;
     }
 
-    function contextFor(input) {
-        const o = input || {};
-        if (o.seed) return { history: [], fold: [], summary: null };
+    function historyFor(list, summary, threaded, room) {
+        const rows = turnRows(list, summary);
+        const recent = rows.slice(-(threaded ? THREAD_WINDOW : WINDOW));
+        const kept = fitted(recent, room);
+        const row = (r, k) => ({ role: r.role, content: withFiles(r.body, r.attachments, r.role === 'user' ? k : null), at: r.at });
+        const text = summary && typeof summary.text === 'string' && summary.text ? summary.text : null;
+        return {
+            history: recent.map((r) => row(r, kept)),
+            fold: rows.slice(0, Math.max(0, rows.length - KEEP)).slice(0, FOLD_MAX).map((r) => row(r, null)),
+            summary: text
+        };
+    }
+
+    function contextList(o) {
         const list = Array.isArray(o.messages) ? o.messages : [];
         let start = 0;
         for (let i = list.length - 1; i >= 0; i--) {
@@ -484,7 +537,25 @@
             const s = list[i] && list[i].role === 'assistant' ? list[i].summary : null;
             if (s && typeof s.text === 'string' && s.text) { summary = s; break; }
         }
-        return historyFor(list.slice(start), summary, !!o.threaded);
+        return { list: list.slice(start), summary };
+    }
+
+    function contextFor(input) {
+        const o = input || {};
+        if (o.seed) return { history: [], fold: [], summary: null };
+        const c = contextList(o);
+        return historyFor(c.list, c.summary, !!o.threaded, o.room);
+    }
+
+    function keptFiles(input) {
+        const o = input || {};
+        if (o.seed) return [];
+        const c = contextList(o);
+        const recent = turnRows(c.list, c.summary).slice(-(o.threaded ? THREAD_WINDOW : WINDOW));
+        const kept = fitted(recent, o.room);
+        const out = [];
+        for (const r of recent) for (const a of r.attachments) if (kept.has(a)) out.push(fileBlock(a));
+        return out;
     }
 
     const PULL_CAP_MS = 300;
@@ -513,7 +584,16 @@
             const r = { role: m.role === 'self' ? 'user' : 'assistant', content: typeof m.content === 'string' ? m.content : '', at: Number(m.ts) || 0 };
             if (m.quote) r.quote = String(m.quote);
             if (m.seed) r.seed = String(m.seed);
-            if (Array.isArray(m.attachments) && m.attachments.length) r.attachments = m.attachments.map((x) => ({ kind: x && x.kind, name: x && x.name, mime: x && x.mime }));
+            if (Array.isArray(m.attachments) && m.attachments.length) {
+                r.attachments = m.attachments.map((x) => {
+                    const a = { kind: x && x.kind, name: x && x.name, mime: x && x.mime };
+                    if (x && x.kind === 'text' && typeof x.text === 'string') {
+                        a.text = x.text;
+                        a.lang = x.lang || '';
+                    }
+                    return a;
+                });
+            }
             const cs = m.chanSummary;
             if (cs && typeof cs.text === 'string' && cs.text) r.summary = { text: cs.text, upto: Number(cs.upto) || 0 };
             out.push(r);
@@ -575,6 +655,8 @@
         const url = () => (typeof deps.url === 'function' ? deps.url() : deps.url);
         const openMs = Number(deps.openMs) > 0 ? Number(deps.openMs) : OPEN_MS;
         const probeMs = Number(deps.probeMs) > 0 ? Number(deps.probeMs) : PROBE_MS;
+        const acceptMs = Number(deps.acceptMs) > 0 ? Number(deps.acceptMs) : ACCEPT_MS;
+        const sockMs = Number(deps.sockMs) > 0 ? Number(deps.sockMs) : SOCK_MS;
 
         const offered = () => store.get('offered') === true;
         const markOffered = () => { if (!offered()) store.set('offered', true); };
@@ -598,9 +680,9 @@
 
         function pool(u) {
             const had = pools.get(u);
-            if (had && !had.dead) return had;
+            if (had && !had.dead && Date.now() - had.born < sockMs) return had;
             const ws = deps.socket(url());
-            const p = { ws, dead: false, chans: new Map(), rx: 0 };
+            const p = { ws, dead: false, chans: new Map(), rx: 0, born: Date.now() };
             p.opened = new Promise((resolve) => {
                 ws.onopen = () => resolve(true);
                 ws.onerror = () => resolve(false);
@@ -747,7 +829,7 @@
             const held = current.get(key.pubkey);
             if (held) {
                 const ch = await held.catch(() => null);
-                if (ch && !ch.dead && !ch.p.dead && ch.cert.exp - nowSec() > RENEW_S) return ch;
+                if (ch && !ch.dead && !ch.p.dead && ch.cert.exp - nowSec() > RENEW_S && Date.now() - ch.p.born < sockMs) return ch;
                 if (current.get(key.pubkey) === held) current.delete(key.pubkey);
             }
             const fresh = open(key);
@@ -769,6 +851,11 @@
         }
 
         function frame(ch, m) {
+            if (m[0] === 'CHAN_ERR' && !ch.dead) {
+                ch.refused = true;
+                drop(ch);
+                return;
+            }
             if (m[0] !== 'CHAN' || ch.dead) return;
             const C = P();
             let fr;
@@ -849,6 +936,11 @@
                 end(r, { error: 'malformed' });
                 return;
             }
+            if (r.from && o.run.phase === 'park' && o.run.resume === r.from) {
+                if (!r.gone && r.send && (r.tries || 0) < JOIN_TRIES) await resend(r);
+                else end(r, { error: r.gone ? 'expired' : 'lost', info: body.info || {} });
+                return;
+            }
             end(r, { phase: o.run.phase, wrap: body.wrap, info: body.info || {}, opened: o });
         }
 
@@ -864,6 +956,7 @@
                 return;
             }
             if (r.ended) return;
+            r.seen = true;
             if (type === T.ACCEPT) {
                 r.joining = false;
                 if (body.wrap) {
@@ -896,7 +989,15 @@
                     if (r.joining) {
                         r.joining = false;
                         await claimEnd(r);
+                        return;
                     }
+                    r.gone = true;
+                    if (r.rejoining || await claimOnce(r)) return;
+                    if (r.c) {
+                        rejoin(r);
+                        return;
+                    }
+                    end(r, { error: r.from ? 'expired' : 'lost', info: body.info || {} });
                     return;
                 }
                 end(r, { error: String(body.code || 'failed'), info: body.info || {} });
@@ -908,6 +1009,34 @@
             const wraps = (got && Array.isArray(got.wraps) ? got.wraps : []).filter((w) => w && typeof w.phase === 'string');
             const tail = wraps.slice(wraps.map((w) => w.phase).lastIndexOf('live') + 1);
             return tail.filter((w) => w.phase === 'done' || w.phase === 'park').pop() || null;
+        }
+
+        function watchAccept(r, ch) {
+            let left = ACCEPT_TRIES;
+            const gen = r.watch = (r.watch || 0) + 1;
+            const idle = () => r.ended || r.seen || r.rejoining || r.watch !== gen;
+            const tick = async () => {
+                if (idle()) return;
+                const p = ch.p;
+                if (!p.dead) await probe(r.key.pubkey, p);
+                if (idle()) return;
+                if (p.dead || ch.dead) {
+                    rejoin(r);
+                    return;
+                }
+                if (await claimOnce(r)) return;
+                if (idle()) return;
+                if (r.c) {
+                    rejoin(r);
+                    return;
+                }
+                if (--left <= 0) {
+                    end(r, { error: 'lost' });
+                    return;
+                }
+                later(acceptMs).then(tick);
+            };
+            later(acceptMs).then(tick);
         }
 
         async function claimOnce(r) {
@@ -940,6 +1069,10 @@
             r.rejoining = true;
             try {
                 await later(200);
+                if (!r.c && !r.seen && r.ch && r.ch.refused && r.send && (r.tries || 0) < JOIN_TRIES) {
+                    await resend(r);
+                    return;
+                }
                 for (let i = 0; i < JOIN_TRIES && !r.ended; i++) {
                     if (!r.c && await claimOnce(r)) return;
                     if (!r.c) break;
@@ -970,18 +1103,23 @@
         async function turn(key, body, hooks) {
             const run = runOf(body.rumor);
             const r = track(key, run, hooks);
+            r.send = async (ch) => {
+                const parts = Array.isArray(body.rumors) && body.rumors.length > 1 ? body.rumors : null;
+                const seal = parts ? await Promise.all(parts.map((x) => sealFor(key, x, ch.cert))) : await sealFor(key, body.rumor, ch.cert);
+                attach(r, ch);
+                r.seen = false;
+                sendOn(ch, P().TYPES.TURN, {
+                    seal, history: body.history || [], summary: body.summary || null, fold: body.fold || [],
+                    attachments: body.attachments || [], pq: body.pq || null, opts: body.opts || {}
+                });
+                watchAccept(r, ch);
+            };
             let lastErr = null;
             for (let i = 0; i < 2; i++) {
                 let ch;
                 try {
                     ch = await channel(key);
-                    const parts = Array.isArray(body.rumors) && body.rumors.length > 1 ? body.rumors : null;
-                    const seal = parts ? await Promise.all(parts.map((x) => sealFor(key, x, ch.cert))) : await sealFor(key, body.rumor, ch.cert);
-                    attach(r, ch);
-                    sendOn(ch, P().TYPES.TURN, {
-                        seal, history: body.history || [], summary: body.summary || null, fold: body.fold || [],
-                        attachments: body.attachments || [], pq: body.pq || null, opts: body.opts || {}
-                    });
+                    await r.send(ch);
                     lastErr = null;
                     break;
                 } catch (e) {
@@ -998,15 +1136,48 @@
             return r.done;
         }
 
+        function sendResume(r, ch, a) {
+            const T = P().TYPES;
+            attach(r, ch);
+            r.seen = false;
+            r.gone = false;
+            sendOn(ch, T.RESUME, { run: r.run, k: r.from, opts: a.opts, pq: a.pq, go: !a.then });
+            if (a.then) sendOn(ch, a.then.approve ? T.APPROVE : T.ANSWER, Object.assign({ run: r.run }, a.then.body));
+            watchAccept(r, ch);
+        }
+
+        async function resend(r) {
+            r.tries = (r.tries || 0) + 1;
+            let ch = null;
+            try { ch = await channel(r.key); } catch (_) { ch = null; }
+            if (r.ended) return;
+            if (!ch) {
+                end(r, { error: 'lost' });
+                return;
+            }
+            try {
+                await r.send(ch);
+            } catch (_) {
+                end(r, { error: 'lost' });
+            }
+        }
+
         async function resume(key, token, then, opts, pq, hooks) {
             const t = splitToken(token);
             if (!t) throw fail('malformed');
             const ch = await channel(key);
             const r = track(key, t.run, hooks);
-            attach(r, ch);
-            const T = P().TYPES;
-            sendOn(ch, T.RESUME, { run: t.run, k: t.k, opts: opts || {}, pq: pq || null, go: !then });
-            if (then) sendOn(ch, then.approve ? T.APPROVE : T.ANSWER, Object.assign({ run: t.run }, then.body));
+            r.from = t.k;
+            const again = { opts: opts || {}, pq: pq || null, then: then || null };
+            r.send = async (c) => sendResume(r, c, again);
+            try {
+                sendResume(r, ch, again);
+            } catch (e) {
+                runs.delete(t.run);
+                ch.runs.delete(t.run);
+                drop(ch);
+                throw fail('dead');
+            }
             watchAbort(t.run, hooks && hooks.signal);
             return r.done;
         }
@@ -1228,5 +1399,5 @@
         };
     }
 
-    root.NymbotChanClient = Object.freeze({ create, historyFor, contextFor, storeRows, preTurn, pullAllowed, PULL_CAP_MS, tokenFor, splitToken, runOf, dataOf, WINDOW, THREAD_WINDOW, KEEP, FOLD_MAX });
+    root.NymbotChanClient = Object.freeze({ create, historyFor, contextFor, storeRows, keptFiles, fileBlock, preTurn, pullAllowed, PULL_CAP_MS, tokenFor, splitToken, runOf, dataOf, WINDOW, THREAD_WINDOW, KEEP, FOLD_MAX });
 })(typeof self !== 'undefined' ? self : this);

@@ -4,7 +4,9 @@ import 'package:share_plus/share_plus.dart';
 
 import '../app.dart';
 import '../models/artifact.dart';
+import '../models/workspace.dart';
 import '../services/bot_files.dart';
+import '../services/wire_limits.dart';
 import 'artifact_preview.dart';
 import 'code_highlight.dart';
 import 'markdown_body.dart';
@@ -18,10 +20,20 @@ Future<void> showArtifact(BuildContext context, Artifact artifact) =>
       fullscreenDialog: true,
     ));
 
+Future<void> showAttachmentText(BuildContext context, Attachment attachment) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ArtifactScreen(
+        artifactId: attachment.id,
+        held: Artifact(id: attachment.id, title: attachment.name, lang: attachment.lang, body: attachment.text ?? ''),
+      ),
+      fullscreenDialog: true,
+    ));
+
 class ArtifactScreen extends StatefulWidget {
-  const ArtifactScreen({super.key, required this.artifactId});
+  const ArtifactScreen({super.key, required this.artifactId, this.held});
 
   final String artifactId;
+  final Artifact? held;
 
   @override
   State<ArtifactScreen> createState() => _ArtifactScreenState();
@@ -49,8 +61,49 @@ class _ArtifactScreenState extends State<ArtifactScreen> {
     return null;
   }
 
+  Widget _language(BuildContext context, Artifact artifact) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            border: Border.all(color: Theme.of(context).dividerColor),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(artifact.lang.isEmpty ? 'text' : artifact.lang,
+              style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 11)),
+        ),
+      );
+
+  Widget _copy(BuildContext context, String Function() text) => IconButton(
+        icon: const NymGlyph('copy', size: 20),
+        tooltip: t('Copy'),
+        onPressed: () async {
+          final messenger = ScaffoldMessenger.of(context);
+          await Clipboard.setData(ClipboardData(text: text()));
+          messenger
+            ..clearSnackBars()
+            ..showSnackBar(SnackBar(
+                content: UiText(t('Copied.')),
+                duration: const Duration(seconds: 2)));
+        },
+      );
+
+  Widget _readOnly(BuildContext context, Artifact artifact) => Scaffold(
+        appBar: AppBar(
+          title: Text(artifact.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          actions: [
+            _language(context, artifact),
+            _copy(context, () => artifact.body),
+          ],
+        ),
+        body: HeldText(body: artifact.body, lang: artifact.lang),
+      );
+
   @override
   Widget build(BuildContext context) {
+    final held = widget.held;
+    if (held != null) return _readOnly(context, held);
     final app = AppScope.of(context);
     final artifact = _find(context);
     if (artifact == null) return const Scaffold(body: SizedBox.shrink());
@@ -91,32 +144,8 @@ class _ArtifactScreenState extends State<ArtifactScreen> {
             onTapOutside: (_) => app.renameArtifact(artifact.id, _title.text),
           ),
           actions: [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  border: Border.all(color: Theme.of(context).dividerColor),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(artifact.lang.isEmpty ? 'text' : artifact.lang,
-                    style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 11)),
-              ),
-            ),
-            IconButton(
-              icon: const NymGlyph('copy', size: 20),
-              tooltip: t('Copy'),
-              onPressed: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                await Clipboard.setData(ClipboardData(text: _body.text));
-                messenger
-                  ..clearSnackBars()
-                  ..showSnackBar(SnackBar(
-                      content: UiText(t('Copied.')),
-                      duration: const Duration(seconds: 2)));
-              },
-            ),
+            _language(context, artifact),
+            _copy(context, () => _body.text),
             IconButton(
               icon: const Icon(Icons.ios_share, size: 20),
               tooltip: t('Share'),
@@ -307,6 +336,42 @@ class _ArtifactScreenState extends State<ArtifactScreen> {
       },
     );
   }
+}
+
+class HeldText extends StatefulWidget {
+  const HeldText({super.key, required this.body, required this.lang});
+
+  final String body;
+  final String lang;
+
+  static const int pieceBytes = 4000;
+
+  @override
+  State<HeldText> createState() => _HeldTextState();
+}
+
+class _HeldTextState extends State<HeldText> {
+  late List<String> _pieces = _cut();
+
+  List<String> _cut() => [
+        for (final p in WireLimits.split(widget.body, HeldText.pieceBytes))
+          p.endsWith('\n') ? p.substring(0, p.length - 1) : p,
+      ];
+
+  @override
+  void didUpdateWidget(HeldText old) {
+    super.didUpdateWidget(old);
+    if (old.body != widget.body) _pieces = _cut();
+  }
+
+  @override
+  Widget build(BuildContext context) => SelectionArea(
+        child: ListView.builder(
+          padding: const EdgeInsets.all(12),
+          itemCount: _pieces.length,
+          itemBuilder: (context, i) => HighlightedCode(code: _pieces[i], language: widget.lang, wrap: true),
+        ),
+      );
 }
 
 class ArtifactCard extends StatelessWidget {

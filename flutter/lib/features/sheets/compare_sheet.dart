@@ -6,9 +6,11 @@ import '../../models/compare.dart';
 import '../../models/model_maker.dart';
 import '../brand_tile.dart';
 import '../i18n/i18n.dart';
+import '../credit_notes.dart';
 import '../purchase_policy.dart';
 import '../markdown_body.dart';
 import '../nym_glyph.dart';
+import 'credits_sheet.dart';
 import 'models_sheet.dart';
 import 'sheet.dart';
 
@@ -34,6 +36,7 @@ class _CompareSheetState extends State<_CompareSheet> {
   String? _a;
   String? _b;
   String _status = '';
+  bool _short = false;
   bool _busy = false;
   List<CompareRun> _runs = const [];
 
@@ -99,10 +102,12 @@ class _CompareSheetState extends State<_CompareSheet> {
         _b = key;
       }
       _status = '';
+      _short = false;
     });
   }
 
   Future<void> _run() async {
+    _short = false;
     final app = AppScope.read(context);
     final a = _byKey(_a);
     final b = _byKey(_b);
@@ -121,7 +126,10 @@ class _CompareSheetState extends State<_CompareSheet> {
     // Both answers come from frontier models, so both charge the Pro balance.
     final have = app.proBalance;
     if (have != null && have < price) {
-      setState(() => _status = compareShortText(price, have));
+      setState(() {
+        _status = compareShortText(price, have);
+        _short = true;
+      });
       return;
     }
     final go = await showDialog<bool>(
@@ -251,6 +259,15 @@ class _CompareSheetState extends State<_CompareSheet> {
               const SizedBox(height: 8),
               UiText(_status,
                   style: TextStyle(fontSize: 12, color: theme.hintColor)),
+              if (_short && !creditPurchasesDisabled)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton(
+                    key: const ValueKey('compare-add-credits'),
+                    onPressed: () => showCreditsSheet(context, tier: 'pro'),
+                    child: Text(addCreditsLabel('pro')),
+                  ),
+                ),
             ],
             for (final run in _runs) ...[
               const SizedBox(height: 10),
@@ -319,7 +336,7 @@ class CompareResult extends StatelessWidget {
                   ),
                 ),
                 if (run.ok)
-                  Text(t('{n} credits', {'n': creditFigure(run.cost)}),
+                  Text(t('{n} Pro credits', {'n': creditFigure(run.cost)}),
                       style:
                           TextStyle(fontSize: 11, color: theme.hintColor)),
               ],
@@ -350,8 +367,6 @@ class CompareResult extends StatelessWidget {
   }
 }
 
-String compareShortText(num price, double have) => creditPurchasesDisabled
-    ? t('Comparing spends Pro credits — {n} for these two, and you have {have}.',
-        {'n': figure(price), 'have': creditFigure(have)})
-    : t('Comparing spends Pro credits — {n} for these two, and you have {have}. Type ?buy to top up.',
+String compareShortText(num price, double have) =>
+    t('Comparing spends Pro credits: {n} for these two, and you have {have}.',
         {'n': figure(price), 'have': creditFigure(have)});

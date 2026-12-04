@@ -122,6 +122,12 @@ class WireLimits {
 
   static const int bytesPerToken = 4;
 
+  static const int standardContext = 128000;
+
+  static const int standardOut = 8192;
+
+  static const int historyReserve = 65536;
+
   static const int foldShown = 6000;
 
   static bool _high(int c) => c >= 0xD800 && c <= 0xDBFF;
@@ -220,6 +226,12 @@ class WireLimits {
     final out = math.max(0, maxOut);
     final limit = out > 0 && out < context ? context - out : (context * 3) ~/ 4;
     return ContextCheck(tokens <= limit, tokens, limit, context);
+  }
+
+  static int historyRoom(int cost, int context, int maxOut) {
+    final limit = contextCheck(0, context, maxOut).limit;
+    if (limit <= 0) return 0;
+    return math.max(0, math.min(longMax, limit * bytesPerToken - historyReserve - math.max(0, cost)));
   }
 
   static List<String> chunksFor(String text, int limitTokens) {

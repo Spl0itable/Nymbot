@@ -177,7 +177,11 @@ export async function onRequest(context) {
   // Hold the invocation open for the socket's lifetime, or an idle WS worker is reaped as "hung".
   let endLifetime;
   const lifetime = new Promise((resolve) => { endLifetime = resolve; });
-  const closeLifetime = () => { try { chan.close(); } catch {} try { endLifetime(); } catch {} };
+  const closeLifetime = () => {
+    try { chan.close(); } catch {}
+    try { if (server.readyState === 0 || server.readyState === 1) server.close(1012, 'renew'); } catch {}
+    try { endLifetime(); } catch {}
+  };
   server.addEventListener('close', closeLifetime);
   server.addEventListener('error', closeLifetime);
   setTimeout(closeLifetime, 280000);

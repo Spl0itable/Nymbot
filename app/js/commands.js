@@ -4,7 +4,7 @@
     const LOCAL = [
         { name: 'help', args: '', group: 'local', hint: () => t('List every command') },
         { name: 'balance', args: '', group: 'local', hint: () => t('Check your credit balance') },
-        { name: 'buy', args: '[credits]', group: 'local', hint: () => t('Buy credits over Lightning') },
+        { name: 'buy', args: '[pro|standard] [credits]', group: 'local', hint: () => t('Buy credits over Lightning') },
         { name: 'gift', args: '[code]', group: 'local', hint: () => t('Gift an amount of your credits as a link, or redeem a gift code') },
         { name: 'transfer', args: '[npub]', group: 'local', hint: () => t('Move your whole balance to another key') },
         { name: 'model', args: '[name|off]', group: 'local', hint: () => t('Pin a Pro model, or go back to auto-routing') },

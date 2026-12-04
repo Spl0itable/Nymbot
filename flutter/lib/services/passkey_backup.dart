@@ -211,6 +211,7 @@ class PasskeyPlatform {
     } on PlatformException catch (e) {
       if (e.code == 'cancelled') throw const BackupCancelled();
       if (e.code == 'none') throw const PasskeyNone();
+      if (e.code == 'unavailable') throw BackupFailure(t('Passkeys are not available on this device.'));
       throw BackupFailure(t('Your passkey could not be used.'));
     } on MissingPluginException {
       throw BackupFailure(t('Passkeys are not available on this device.'));

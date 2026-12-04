@@ -230,7 +230,9 @@
             this._chain = this._chain.then(async () => {
                 const box = await seal(key, text);
                 if (this._key !== key || !this._mem || this._mem.get(name) !== text) return;
-                localStorage.setItem(P + name, box);
+                const S = window.NymbotStore;
+                if (S && S.putRaw) S.putRaw(P + name, box);
+                else localStorage.setItem(P + name, box);
             }).catch(() => { });
             return true;
         },

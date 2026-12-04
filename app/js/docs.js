@@ -672,7 +672,6 @@
             const x = document.createElement('button');
             x.type = 'button';
             x.textContent = '×';
-            x.title = t('Remove from this chat');
             x.setAttribute('aria-label', t('Remove from this chat'));
             x.addEventListener('click', async () => {
                 await remove(convId, d.id);

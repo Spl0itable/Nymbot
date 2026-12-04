@@ -15,8 +15,10 @@ import androidx.credentials.GetPublicKeyCredentialOption
 import androidx.credentials.PublicKeyCredential
 import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.exceptions.CreateCredentialException
+import androidx.credentials.exceptions.CreateCredentialProviderConfigurationException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.NoCredentialException
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -77,6 +79,8 @@ object PasskeyBridge {
                 override fun onError(e: CreateCredentialException) {
                     if (e is CreateCredentialCancellationException) {
                         result.error("cancelled", null, null)
+                    } else if (e is CreateCredentialProviderConfigurationException) {
+                        result.error("unavailable", e.message, null)
                     } else {
                         result.error("failed", e.message, null)
                     }
@@ -116,6 +120,7 @@ object PasskeyBridge {
                     when (e) {
                         is GetCredentialCancellationException -> result.error("cancelled", null, null)
                         is NoCredentialException -> result.error("none", null, null)
+                        is GetCredentialProviderConfigurationException -> result.error("unavailable", e.message, null)
                         else -> result.error("failed", e.message, null)
                     }
                 }

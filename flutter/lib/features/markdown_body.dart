@@ -880,16 +880,31 @@ class _CodeBlockState extends State<CodeBlock> {
             ),
             child: Row(
               children: [
-                Text(
-                  widget.language.isEmpty ? 'text' : widget.language.toLowerCase(),
-                  style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 11),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          widget.language.isEmpty ? 'text' : widget.language.toLowerCase(),
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 11),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          lines == 1 ? t('1 line') : t('{n} lines', {'n': lines}),
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: theme.hintColor),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  lines == 1 ? t('1 line') : t('{n} lines', {'n': lines}),
-                  style: TextStyle(fontSize: 11, color: theme.hintColor),
-                ),
-                const Spacer(),
                 if (local) RunButton(controller: runner, code: widget.code),
                 if (server && runner?.serverLanguage != null)
                   ServerRunButton(controller: runner!, code: widget.code),

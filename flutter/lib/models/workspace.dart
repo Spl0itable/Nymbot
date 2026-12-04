@@ -556,10 +556,15 @@ class Attachment {
     return '${(size / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
+  static String textBlock(String name, String lang, String text) =>
+      '--- attached file: $name ---\n```$lang\n$text\n```';
+
+  bool get viewable => kind == AttachmentKind.text && !searched && text != null;
+
   String get wireBlock {
     if (searched) return '';
     if (kind == AttachmentKind.text) {
-      return '\n\n--- attached file: $name ---\n```$lang\n${text ?? ''}\n```';
+      return '\n\n${textBlock(name, lang, text ?? '')}';
     }
     final at = url;
     if (kind == AttachmentKind.video) {
@@ -773,7 +778,7 @@ class AppSettings {
     this.anonAutoTopTier = 'both',
     this.autoDeleteDays = 0,
     this.memoryCapture = true,
-    this.autoContinue = 0,
+    this.autoContinue = 25,
     this.showProgress = true,
     this.sync = true,
     this.notices = true,
@@ -940,7 +945,7 @@ class AppSettings {
         anonAutoTopTier: j['anonAutoTopTier'] as String? ?? 'both',
         autoDeleteDays: (j['autoDeleteDays'] as num?)?.toInt() ?? 0,
         memoryCapture: j['memoryCapture'] as bool? ?? true,
-        autoContinue: (j['autoContinue'] as num?)?.toInt() ?? 0,
+        autoContinue: (j['autoContinue'] as num?)?.toInt() ?? 25,
         showProgress: j['showProgress'] as bool? ?? true,
         sync: j['sync'] as bool? ?? true,
         notices: j['notices'] != false,

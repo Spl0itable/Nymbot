@@ -8,6 +8,26 @@ import '../nym_glyph.dart';
 import '../nym_glyphs.dart';
 import 'sheet.dart';
 
+String personaIconName(String name) => switch (name) {
+      'tools' => t('Tools'),
+      'code' => t('Code'),
+      'search' => t('Magnifying glass'),
+      'pen' => t('Pen'),
+      'graduation' => t('Graduation cap'),
+      'chart' => t('Chart'),
+      'flask' => t('Flask'),
+      'scale' => t('Scales'),
+      'compass' => t('Compass'),
+      'lightbulb' => t('Light bulb'),
+      'globe' => t('Globe'),
+      'terse' => t('Short lines'),
+      'robot' => t('Robot'),
+      'model' => t('Model'),
+      'person' => t('Person'),
+      'bolt' => t('Lightning bolt'),
+      _ => name,
+    };
+
 Future<void> showPersonasSheet(BuildContext context) => showNymSheet<void>(
       context,
       (_) => const _PersonasSheet(),
@@ -147,26 +167,39 @@ class _PersonasSheetState extends State<_PersonasSheet> {
               runSpacing: 6,
               children: [
                 for (final name in kNymPersonaGlyphs)
-                  InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => setState(() => _icon = name),
-                    child: Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                          color: name == _icon
-                              ? Theme.of(context).colorScheme.primary
-                              : Theme.of(context).dividerColor,
-                        ),
+                  Tooltip(
+                    message: personaIconName(name),
+                    excludeFromSemantics: true,
+                    child: Semantics(
+                      key: ValueKey('persona-icon-$name'),
+                      button: true,
+                      inMutuallyExclusiveGroup: true,
+                      selected: name == _icon,
+                      label: personaIconName(name),
+                      excludeSemantics: true,
+                      onTap: () => setState(() => _icon = name),
+                      child: InkWell(
                         borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: NymGlyph(
-                        name,
-                        size: 19,
-                        color: name == _icon
-                            ? Theme.of(context).colorScheme.primary
-                            : Theme.of(context).hintColor,
+                        onTap: () => setState(() => _icon = name),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: name == _icon
+                                  ? Theme.of(context).colorScheme.primary
+                                  : Theme.of(context).dividerColor,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: NymGlyph(
+                            name,
+                            size: 19,
+                            color: name == _icon
+                                ? Theme.of(context).colorScheme.primary
+                                : Theme.of(context).hintColor,
+                          ),
+                        ),
                       ),
                     ),
                   ),

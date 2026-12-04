@@ -30,6 +30,7 @@
     const TOMBSTONE_MS = 60 * 24 * 3600 * 1000;
     const SUPPORT_ID = 'support';
     const CAS_RETRIES = 3;
+    const PAGES_MAX = 100;
 
     // Nymchat's row name, hashed its way: one account, one root, whichever app reached it first.
     const PQ_ROOT_D_TAG = 'nymchat-pq-root';
@@ -131,7 +132,11 @@
             const sha = hashOfUrl(out.url);
             if (sha) out.sha256 = sha;
         }
-        if (typeof out.text === 'string') delete out.omitted;
+        if (typeof out.text === 'string') {
+            delete out.omitted;
+            delete out.cut;
+            delete out.long;
+        }
         return out;
     }
 
@@ -145,11 +150,20 @@
         return Object.assign({}, m, {
             attachments: m.attachments.map(a => {
                 if (!a || typeof a.text !== 'string') return a;
-                const copy = Object.assign({}, a, { omitted: true });
+                const copy = Object.assign({}, a, { omitted: true, cut: utf8Bytes(a.text), long: LT().split(a.text, LONG_ROW_BYTES).length });
                 delete copy.text;
                 return copy;
             })
         });
+    }
+
+    function gaps(m) {
+        return m && Array.isArray(m.attachments) ? m.attachments.filter(a => a && a.omitted && typeof a.text !== 'string').length : 0;
+    }
+
+    function worse(a, b) {
+        if (!!a.cut !== !!b.cut) return !!a.cut;
+        return gaps(a) > gaps(b);
     }
 
     function keepLocal(merged, mine) {
@@ -172,7 +186,11 @@
                 if (!Object.keys(back).length) return a;
                 changed = true;
                 const copy = Object.assign({}, a, back);
-                if (typeof copy.text === 'string') delete copy.omitted;
+                if (typeof copy.text === 'string') {
+                    delete copy.omitted;
+                    delete copy.cut;
+                    delete copy.long;
+                }
                 return copy;
             });
             return changed ? Object.assign({}, m, { attachments }) : m;
@@ -192,15 +210,16 @@
         return out;
     }
 
-    function longKey(chatId, msgId, index) {
-        return LONG_PREFIX + JSON.stringify([chatId, msgId, index]);
+    function longKey(chatId, msgId, index, attId) {
+        return LONG_PREFIX + JSON.stringify(attId == null ? [chatId, msgId, index] : [chatId, msgId, index, attId]);
     }
 
     function longKeyOf(key) {
         if (typeof key !== 'string' || key.indexOf(LONG_PREFIX) !== 0) return null;
         try {
             const v = JSON.parse(key.slice(LONG_PREFIX.length));
-            return Array.isArray(v) && v.length === 3 && typeof v[0] === 'string' && typeof v[1] === 'string' ? v : null;
+            if (!Array.isArray(v) || (v.length !== 3 && v.length !== 4) || typeof v[0] !== 'string' || typeof v[1] !== 'string') return null;
+            return v.length === 4 && typeof v[3] !== 'string' ? null : v;
         } catch (_) { return null; }
     }
 
@@ -217,6 +236,21 @@
                 out[longKey(chatId, m.id, i + 1)] = { id: chatId, x: m.id, part: [i + 1, pieces.length], of: Number(m.cut), text };
             });
         }
+        for (const m of sent) {
+            if (!m || !m.id || !Array.isArray(m.attachments)) continue;
+            const own = byId.get(m.id);
+            const held = new Map((own && Array.isArray(own.attachments) ? own.attachments : []).filter(a => a && a.id && typeof a.text === 'string').map(a => [a.id, a.text]));
+            for (const a of m.attachments) {
+                if (!a || !a.id || !a.omitted || !(Number(a.long) >= 1) || !(Number(a.cut) > 0) || !held.has(a.id)) continue;
+                const text = held.get(a.id);
+                if (utf8Bytes(text) !== Number(a.cut)) continue;
+                const pieces = LT().split(text, LONG_ROW_BYTES);
+                if (pieces.length !== Number(a.long)) continue;
+                pieces.forEach((piece, i) => {
+                    out[longKey(chatId, m.id, i + 1, a.id)] = { id: chatId, x: m.id, a: a.id, part: [i + 1, pieces.length], of: Number(a.cut), text: piece };
+                });
+            }
+        }
         return out;
     }
 
@@ -228,11 +262,13 @@
             if (!k || !row || typeof row.text !== 'string' || !Array.isArray(row.part)) continue;
             const i = Number(row.part[0]);
             const n = Number(row.part[1]);
-            if (row.id !== k[0] || row.x !== k[1] || i !== k[2] || !(n > 1) || i < 1 || i > n) continue;
-            const id = k[0] + '\n' + k[1];
+            const att = k.length === 4 ? k[3] : null;
+            if (row.id !== k[0] || row.x !== k[1] || i !== k[2] || !(n > (att ? 0 : 1)) || i < 1 || i > n) continue;
+            if (att && row.a !== att) continue;
+            const id = k[0] + '\n' + k[1] + (att ? '\n' + att : '');
             let set = sets.get(id);
             if (!set) {
-                set = { chat: k[0], x: k[1], n, of: Number(row.of), parts: new Map() };
+                set = { chat: k[0], x: k[1], a: att, n, of: Number(row.of), parts: new Map() };
                 sets.set(id, set);
             }
             if (set.n !== n || set.of !== Number(row.of)) { set.bad = true; continue; }
@@ -245,20 +281,37 @@
             for (let i = 1; i <= set.n; i++) pieces.push(set.parts.get(i));
             const text = pieces.join('');
             if (utf8Bytes(text) !== set.of) continue;
-            joined.set(id, { chat: set.chat, x: set.x, n: set.n, of: set.of, text });
+            joined.set(id, { chat: set.chat, x: set.x, a: set.a, n: set.n, of: set.of, text });
         }
         return joined;
     }
 
-    function rejoined(chatId, msgs, joined, needLong = true) {
-        return msgs.map(m => {
-            if (!m || !m.id || !(Number(m.cut) > 0)) return m;
-            const got = joined.get(chatId + '\n' + m.id);
-            if (!got || got.of !== Number(m.cut) || (needLong && got.n !== Number(m.long))) return m;
-            const copy = Object.assign({}, m, { content: got.text });
+    function rejoinedFiles(chatId, m, joined) {
+        if (!m || !m.id || !Array.isArray(m.attachments)) return m;
+        let changed = false;
+        const attachments = m.attachments.map(a => {
+            if (!a || typeof a !== 'object' || typeof a.text === 'string') return a;
+            const got = joined.get(chatId + '\n' + m.id + '\n' + a.id);
+            if (!got || (Number(a.cut) > 0 && got.of !== Number(a.cut))) return a;
+            changed = true;
+            const copy = Object.assign({}, a, { text: got.text });
+            delete copy.omitted;
             delete copy.cut;
             delete copy.long;
             return copy;
+        });
+        return changed ? Object.assign({}, m, { attachments }) : m;
+    }
+
+    function rejoined(chatId, msgs, joined, needLong = true) {
+        return msgs.map(m => {
+            if (!m || !m.id || !(Number(m.cut) > 0)) return rejoinedFiles(chatId, m, joined);
+            const got = joined.get(chatId + '\n' + m.id);
+            if (!got || got.of !== Number(m.cut) || (needLong && got.n !== Number(m.long))) return rejoinedFiles(chatId, m, joined);
+            const copy = Object.assign({}, m, { content: got.text });
+            delete copy.cut;
+            delete copy.long;
+            return rejoinedFiles(chatId, copy, joined);
         });
     }
 
@@ -574,7 +627,7 @@
             if (!record || !record.id) continue;
             if (graves && graves[record.id]) continue;
             const held = out.get(record.id);
-            if (!held || (stamp(record) >= stamp(held) && !(record.cut && !held.cut))) out.set(record.id, record);
+            if (!held || (stamp(record) >= stamp(held) && !worse(record, held))) out.set(record.id, record);
         }
         return Array.from(out.values());
     }
@@ -893,7 +946,8 @@
                 const whole = keepLocal(mergeById(rejoined(entry.id, mine, joined, false), theirs, graves), mine)
                     .sort((a, b) => (a.ts || 0) - (b.ts || 0));
                 const wasCut = new Set(mine.filter(m => m && m.cut).map(m => m.id));
-                if (whole.length !== mine.length || whole.some(m => m && wasCut.has(m.id) && !m.cut)) {
+                const hadGaps = new Map(mine.filter(m => gaps(m) > 0).map(m => [m.id, gaps(m)]));
+                if (whole.length !== mine.length || whole.some(m => m && ((wasCut.has(m.id) && !m.cut) || (hadGaps.has(m.id) && gaps(m) < hadGaps.get(m.id))))) {
                     Store.saveMessages(entry.id, whole);
                     touched.push(key);
                 }
@@ -910,7 +964,9 @@
             for (const set of joined.values()) {
                 if (joinedChats.has(set.chat) || graves[set.chat] || Store.isGhost(set.chat)) continue;
                 const mine = Store.messages(set.chat);
-                if (!mine.some(m => m && m.id === set.x && m.cut)) continue;
+                if (!mine.some(m => m && m.id === set.x && (set.a
+                    ? Array.isArray(m.attachments) && m.attachments.some(a => a && a.id === set.a && typeof a.text !== 'string')
+                    : m.cut))) continue;
                 Store.saveMessages(set.chat, rejoined(set.chat, mine, joined, false));
                 if (!touched.includes('chat-' + set.chat)) touched.push('chat-' + set.chat);
             }
@@ -939,10 +995,28 @@
             return touched;
         },
 
+        async read(since) {
+            let head = null;
+            let after = null;
+            const categories = {};
+            for (let page = 0; page < PAGES_MAX; page++) {
+                const extra = { scope: 'nymbot', paged: true };
+                if (since != null) extra.since = since;
+                if (after) extra.after = after;
+                const data = await call('settings-get', extra);
+                if (!data || !data.categories || typeof data.categories !== 'object') return null;
+                if (!head) head = data;
+                Object.assign(categories, data.categories);
+                if (data.more !== true || typeof data.after !== 'string' || !data.after || data.after === after) break;
+                after = data.after;
+            }
+            return head ? Object.assign({}, head, { categories }) : null;
+        },
+
         async pull(opts) {
             this._load();
             const since = opts && opts.full ? null : this.since();
-            const data = await call('settings-get', since == null ? {} : { since });
+            const data = await this.read(since);
             if (!data || !data.categories || typeof data.categories !== 'object') return null;
             const full = data.full !== false;
             const out = {};
@@ -1078,9 +1152,10 @@
                     const graves = this.graves();
                     const drop = [];
                     for (const key of new Set(Object.keys(remote).concat([...this._names.values()]))) {
-                        if (key.indexOf('chat-') === 0 && !local[key]) local[key] = { id: '', messages: [] };
+                        if (key.indexOf('chat-') === 0 && !local[key] && graves[key.slice(5)]) local[key] = { id: '', messages: [] };
                         const lk = longKeyOf(key);
-                        if (lk && !local[key] && (graves[lk[0]] || !Store.messages(lk[0]).some(m => m && m.id === lk[1]))) drop.push(key);
+                        if (lk && !local[key] && (graves[lk[0]] || !Store.messages(lk[0]).some(m => m && m.id === lk[1]
+                            && (lk.length < 4 || (Array.isArray(m.attachments) && m.attachments.some(a => a && a.id === lk[3])))))) drop.push(key);
                     }
                     try {
                         for (const [dTag, value] of Object.entries(local)) {

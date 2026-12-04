@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 
+import '../services/chat_engine.dart' show ApprovalCost;
 import '../services/plan.dart';
 import 'i18n/i18n.dart';
 import 'nym_glyph.dart';
+import 'pending_tool_card.dart' show ApprovalCostLine;
 
 class PlanCard extends StatefulWidget {
-  const PlanCard({super.key, required this.plan, this.onDecide, this.onRevise});
+  const PlanCard({super.key, required this.plan, this.onDecide, this.onRevise, this.cost});
 
   final Map<String, dynamic> plan;
+  final ApprovalCost? cost;
   final void Function(Map<String, dynamic> raw)? onDecide;
   final void Function(String text)? onRevise;
 
@@ -349,6 +352,7 @@ class _PlanCardState extends State<PlanCard> {
                   child: Semantics(liveRegion: true, child: Text(status, key: const ValueKey('plan-status'), style: hint)),
                 ),
               if (live && (mode == 'reject' || mode == 'revise')) _reason(mode, hint),
+              if (live && mode.isEmpty && widget.cost != null) Padding(padding: const EdgeInsets.only(top: 6), child: ApprovalCostLine(cost: widget.cost!)),
               if (live && mode.isEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),

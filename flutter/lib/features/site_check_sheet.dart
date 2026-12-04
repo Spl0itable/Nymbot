@@ -74,7 +74,7 @@ class _SiteCheckSheetState extends State<SiteCheckSheet> {
         content: UiText(text),
         action: creditPurchasesDisabled
             ? null
-            : SnackBarAction(label: t('Buy'), onPressed: () => showCreditsSheet(context)),
+            : SnackBarAction(label: t('Add Pro credits'), onPressed: () => showCreditsSheet(context, tier: 'pro')),
       ));
       return;
     }

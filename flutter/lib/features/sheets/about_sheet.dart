@@ -13,7 +13,7 @@ import '../i18n/i18n.dart';
 import '../purchase_policy.dart';
 import 'sheet.dart';
 
-const String kAboutVersion = 'v1.0.9';
+const String kAboutVersion = 'v1.0.10';
 const String kLiveVersionUrl = 'https://nymbot.ai/app/version.json';
 const String kRepoUrl = 'https://github.com/Spl0itable/Nymbot';
 const String kDocsUrl = 'https://nymbot.ai/docs/';

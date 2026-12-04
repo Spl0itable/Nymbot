@@ -337,7 +337,8 @@
                     return;
                 case 'nocredits':
                     turn.outcome = 'paused';
-                    ui.runNote(turn, t('Paused in the background: you are out of credits. Top up, then ask it to carry on.'));
+                    ui.runNote(turn, t('Paused in the background: you are out of credits. Top up, then ask it to carry on.'), null,
+                        { offer: [ui.chatModel(Store().conversation(turn.convId) || ui.conv || {}).pro ? 'add-pro' : 'add-standard'] });
                     return;
                 case 'capexceeded':
                     turn.outcome = 'paused';

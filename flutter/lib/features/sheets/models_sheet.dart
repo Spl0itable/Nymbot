@@ -9,6 +9,7 @@ import '../../models/model_maker.dart';
 import '../i18n/i18n.dart';
 import '../purchase_policy.dart';
 import '../nym_glyph.dart';
+import 'credits_sheet.dart';
 import 'sheet.dart';
 
 Future<void> showModelsSheet(BuildContext context, {String filter = ''}) =>
@@ -153,8 +154,8 @@ class ModelPicker {
     final span = max > credits;
     final n = span ? '${figure(credits)}–${figure(max)}' : figure(credits);
     return (!span && credits == 1)
-        ? t('{n} credit', {'n': n})
-        : t('{n} credits', {'n': n});
+        ? t('{n} Pro credit', {'n': n})
+        : t('{n} Pro credits', {'n': n});
   }
 
   static String turnLabel(
@@ -167,10 +168,10 @@ class ModelPicker {
     final hi = creditFigure(high);
     if (lo == hi) {
       return lo == '1'
-          ? t('~{n} credit a reply', {'n': lo})
-          : t('~{n} credits a reply', {'n': lo});
+          ? t('~{n} Pro credit a reply', {'n': lo})
+          : t('~{n} Pro credits a reply', {'n': lo});
     }
-    return t('~{low}–{high} credits a reply', {'low': lo, 'high': hi});
+    return t('~{low}–{high} Pro credits a reply', {'low': lo, 'high': hi});
   }
 
   static String pairLabel(Map<String, dynamic> a, Map<String, dynamic> b,
@@ -180,8 +181,8 @@ class ModelPicker {
     final lo = creditFigure(aLow + bLow);
     final hi = creditFigure(aHigh + bHigh);
     return lo == hi
-        ? t('Both replies together: ~{n} credits', {'n': lo})
-        : t('Both replies together: ~{low}–{high} credits',
+        ? t('Both replies together: ~{n} Pro credits', {'n': lo})
+        : t('Both replies together: ~{low}–{high} Pro credits',
             {'low': lo, 'high': hi});
   }
 
@@ -869,18 +870,21 @@ class _ModelsSheetState extends State<_ModelsSheet> {
               slug: slug, catalog: _catalog, resolution: resolution);
       await app.setMediaModel(media);
       final name = media == null ? '' : AppController.mediaLabel(media);
-      messenger.showSnackBar(SnackBar(
-        content: UiText(pinned
-            ? t('Back to answering in words.')
-            : switch (m['kind']) {
-                'video' => t('{name} pinned. Every message now makes a video.',
-                    {'name': name}),
-                'speech' => t('{name} pinned. Every message now comes back as a voice clip.',
-                    {'name': name}),
-                _ => t('{name} pinned. Every message now makes a picture.',
-                    {'name': name}),
-              }),
-      ));
+      final held = media == null || app.activeMediaModel?['key'] == media['key'];
+      if (held) {
+        messenger.showSnackBar(SnackBar(
+          content: UiText(pinned
+              ? t('Back to answering in words.')
+              : switch (m['kind']) {
+                  'video' => t('{name} pinned. Every message now makes a video.',
+                      {'name': name}),
+                  'speech' => t('{name} pinned. Every message now comes back as a voice clip.',
+                      {'name': name}),
+                  _ => t('{name} pinned. Every message now makes a picture.',
+                      {'name': name}),
+                }),
+        ));
+      }
       if (mounted) Navigator.pop(context);
       return;
     }
@@ -892,6 +896,8 @@ class _ModelsSheetState extends State<_ModelsSheet> {
     });
     if (mounted) Navigator.pop(context);
   }
+
+  static const double _balanceFrom = 360;
 
   @override
   Widget build(BuildContext context) {
@@ -905,59 +911,84 @@ class _ModelsSheetState extends State<_ModelsSheet> {
       expand: false,
       initialChildSize: 0.75,
       maxChildSize: 0.95,
-      builder: (context, controller) => Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(t('Nymbot Pro model'),
-                style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 10),
-            Expanded(
-              child: ModelList(
-                catalog: _catalog,
-                loading: _loading,
-                initialTerm: widget.initialFilter,
-                selectedKeys: pinned,
-                scrollController: controller,
-                onPick: (m, group) => _pick(app, m, group),
-                resolutionOf: (m) => app.activeMediaModel?['key'] == m['key']
-                    ? app.activeMediaModel!['resolution'] as String?
-                    : null,
-                onPickResolution: (m, group, res) =>
-                    _pick(app, m, group, resolution: res),
-                footer: [
-                  const SizedBox(height: 8),
-                  Text(
-                    creditPurchasesDisabled
-                        ? t('An estimate for one reply: the low end is a '
-                            'short answer, the high end a long one. Whatever the model '
-                            'has to read pushes it up — web results, repository files, '
-                            'attachments, and a long chat behind you — and a task that '
-                            'takes several passes costs more again. Credits are spent on '
-                            'the tokens actually used, never a flat price per message.')
-                        : t('An estimate for one reply at these rates: the low end is a '
-                            'short answer, the high end a long one. Whatever the model '
-                            'has to read pushes it up — web results, repository files, '
-                            'attachments, and a long chat behind you — and a task that '
-                            'takes several passes costs more again. You pay for the '
-                            'tokens actually used, never a flat price per message.'),
-                    style: TextStyle(
-                        fontSize: 11, color: Theme.of(context).hintColor),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton(
-                    onPressed: () async {
-                      await app.dropProMedia();
-                      await app.setProModel(null);
-                      if (context.mounted) Navigator.pop(context);
-                    },
-                    child: Text(t('Auto-routed (Standard)')),
-                  ),
-                ],
+      builder: (context, controller) => LayoutBuilder(
+        builder: (context, box) => Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(t('Nymbot Pro model'),
+                  style: Theme.of(context).textTheme.titleMedium),
+              if (box.maxHeight >= _balanceFrom) ...[
+                const SizedBox(height: 6),
+                Row(
+                  key: const ValueKey('models-pro-balance'),
+                  children: [
+                    const NymGlyph('bolt', size: 14, color: NymbotColors.lightning),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        t('Pro balance: {n} credits', {'n': creditFigure(app.proBalance)}),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    if (!creditPurchasesDisabled)
+                      TextButton(
+                        key: const ValueKey('models-add-pro'),
+                        onPressed: () => showCreditsSheet(context, tier: 'pro'),
+                        child: Text(t('Add')),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+              ] else
+                const SizedBox(height: 10),
+              Expanded(
+                child: ModelList(
+                  catalog: _catalog,
+                  loading: _loading,
+                  initialTerm: widget.initialFilter,
+                  selectedKeys: pinned,
+                  scrollController: controller,
+                  onPick: (m, group) => _pick(app, m, group),
+                  resolutionOf: (m) => app.activeMediaModel?['key'] == m['key']
+                      ? app.activeMediaModel!['resolution'] as String?
+                      : null,
+                  onPickResolution: (m, group, res) =>
+                      _pick(app, m, group, resolution: res),
+                  footer: [
+                    const SizedBox(height: 8),
+                    Text(
+                      creditPurchasesDisabled
+                          ? t('An estimate for one reply: the low end is a '
+                              'short answer, the high end a long one. Whatever the model '
+                              'has to read pushes it up — web results, repository files, '
+                              'attachments, and a long chat behind you — and a task that '
+                              'takes several passes costs more again. Credits are spent on '
+                              'the tokens actually used, never a flat price per message.')
+                          : t('An estimate for one reply at these rates: the low end is a '
+                              'short answer, the high end a long one. Whatever the model '
+                              'has to read pushes it up — web results, repository files, '
+                              'attachments, and a long chat behind you — and a task that '
+                              'takes several passes costs more again. You pay for the '
+                              'tokens actually used, never a flat price per message.'),
+                      style: TextStyle(
+                          fontSize: 11, color: Theme.of(context).hintColor),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                      onPressed: () async {
+                        await app.dropProMedia();
+                        await app.setProModel(null);
+                        if (context.mounted) Navigator.pop(context);
+                      },
+                      child: Text(t('Use Standard (Nymbot picks the model)')),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

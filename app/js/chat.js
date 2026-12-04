@@ -106,9 +106,9 @@
         return ui && typeof ui.recoverReplies === 'function' ? ui.recoverReplies(conv, exclude) : null;
     }
 
-    function chanHistory(conv, exclude) {
+    function chanHistory(conv, exclude, room) {
         const CC = window.NymbotChanClient;
-        return CC.contextFor({ threaded: !!conv.rootId, seed: conv.seed || null, messages: CC.storeRows(Store.messages(conv.id), exclude || null) });
+        return CC.contextFor({ threaded: !!conv.rootId, seed: conv.seed || null, messages: CC.storeRows(Store.messages(conv.id), exclude || null), room: room || 0 });
     }
 
     const CHAN_DROP = ['wrap', 'wraps', 'parts', 'history', 'eventId', 'resume', 'pendingAnswer', 'pqAnnouncement', 'pqClassical',
@@ -123,6 +123,7 @@
     function chanFailText(code) {
         if (code === 'rate' || code === 'busy') return t('Too many requests just now. Try again in a moment.');
         if (code === 'credits') return t('You are out of credits.');
+        if (code === 'expired') return t('That continuation has expired or was already used. Ask again and Nymbot will start it fresh.');
         return t('Nymbot could not open a secure connection for this message. Try again.');
     }
 
@@ -133,8 +134,9 @@
         if (code === 'lost') return { status: 0, data: { lost: true } };
         const data = Object.assign({}, info, { error: info.message || chanFailText(code) });
         if (code === 'credits' && !data.runCap) data.noCredits = true;
+        if (code === 'expired') data.resumeExpired = true;
         if (code === 'failed' || code === 'tamper' || code === 'wrong-seal' || code === 'malformed') data.retryable = true;
-        return { status: code === 'credits' ? 402 : (code === 'rate' ? 429 : 500), data };
+        return { status: code === 'credits' ? 402 : (code === 'rate' ? 429 : (code === 'expired' ? 410 : 500)), data };
     }
 
     function splitThinking(text) {
@@ -582,6 +584,25 @@
         return Array.isArray(list) ? list : [];
     }
 
+    function historyRoom(conv, settings, cost, pricing) {
+        const catalog = pricing || (window.NymbotUI && window.NymbotUI.models) || null;
+        const row = catalogModel(pickedModel(conv, settings), catalog);
+        const own = !!(row && Number(row.context) > 0);
+        const context = own ? Number(row.context) : Number(catalog && catalog.standardContext) || 128000;
+        const out = own ? Number(row.outTokens) || 0 : Number(catalog && catalog.standardOut) || 8192;
+        return window.NymLongText.historyRoom(cost, context, out);
+    }
+
+    function historyFiles(conv, settings, cost, pricing) {
+        const CC = window.NymbotChanClient;
+        if (!conv || !CC || typeof CC.keptFiles !== 'function') return [];
+        return CC.keptFiles({ threaded: !!conv.rootId, seed: conv.seed || null, messages: CC.storeRows(estMessages(conv)), room: historyRoom(conv, settings, cost, pricing) });
+    }
+
+    function historyCost(conv, settings, cost, pricing) {
+        return historyFiles(conv, settings, cost, pricing).reduce(function (n, f) { return n + Wire.bodyCost(f); }, 0);
+    }
+
     function estHistory(conv) {
         return estMessages(conv).filter(function (m) {
             return m && (m.role === 'self' || m.role === 'bot');
@@ -662,7 +683,7 @@
         return { images: images, videos: videos };
     }
 
-    function estInput(wire, history, model, web, b) {
+    function estInput(wire, history, model, web, b, files) {
         const tier = model ? 'pro' : 'standard';
         const win = estWindow(history, b);
         const media = estMedia(wire, win.kept, model, b);
@@ -673,7 +694,7 @@
             ? Math.min(win.dropped, recall.indexMax || 0) * (recall.lineChars || 0) : 0;
         return {
             tokens: ((b.systemTokens && b.systemTokens[tier]) || 0) + (b.scaffoldTokens || 0)
-                + estTokens(wire.length + win.chars + index, b)
+                + estTokens(wire.length + win.chars + index + (Number(files) || 0), b)
                 + media.images * (b.imageTokens || 0)
                 + media.videos * (video.seconds || 0) * (video.tokensPerSecond || 0)
                 + estLinks(wire, b) * estTokens(links.chars || 0, b)
@@ -698,7 +719,7 @@
         const model = opts.model || null;
         const cached = !!(model && model.cachesLegs === true);
         const floor = Number(pricing.minChargeCredits) || 0;
-        const input = estInput(opts.wire, opts.history, model, opts.web, b);
+        const input = estInput(opts.wire, opts.history, model, opts.web, b, opts.files);
         const agent = b.agent || {};
         const typicalOf = function (reasons, ceiling) {
             return Math.min(ceiling, reasons ? (b.reasoningOutTokens || 0) : (b.typicalOutTokens || 0));
@@ -748,9 +769,10 @@
         const wire = wireTextFor(conv || {}, text || '', options || {});
         const web = !!((settings && settings.webSearch) || (options && options.web));
         const history = estHistory(conv);
+        const files = historyFiles(conv, settings, Wire.bodyCost(wire), pricing).join('').length;
         const unpriced = !!(pricing && pricing.priceUnavailable === true);
         if (!model) {
-            const std = unpriced ? null : estTurn({ wire: wire, history: history, model: null, web: web, pricing: pricing });
+            const std = unpriced ? null : estTurn({ wire: wire, history: history, files: files, model: null, web: web, pricing: pricing });
             if (std) {
                 return { tier: 'standard', low: std.low + extra, high: std.high + extra, max: std.max + extra,
                     parts: extra + 1, metered: true };
@@ -759,7 +781,7 @@
         }
         const repoTask = reposFor(conv || {}).length > 0 || connectorsFor(conv || {}).length > 0;
         const calls = repoTask ? 1 : effortCalls(conv);
-        const pro = unpriced ? null : estTurn({ wire: wire, history: history, model: model, web: web, pricing: pricing,
+        const pro = unpriced ? null : estTurn({ wire: wire, history: history, files: files, model: model, web: web, pricing: pricing,
             calls: calls, agent: repoTask });
         if (pro) {
             return { tier: 'pro', low: pro.low + extra, high: pro.high + extra, max: pro.max + extra,
@@ -892,7 +914,7 @@
             if (viaChan) {
                 const release = await Api.holdSlot(controller.signal, opts.onSlot, signer && signer.pubkey ? signer.pubkey : '');
                 try {
-                    if (release) ({ status, data } = await this.chanSend(conv, prepared, extra, opts, viaChan, controller));
+                    if (release) ({ status, data } = await this.chanSend(conv, prepared, extra, opts, viaChan, controller, settings));
                 } finally {
                     if (release) release();
                     if (ownsController && this.controller === controller) this.controller = null;
@@ -1099,7 +1121,7 @@
             }
         },
 
-        async chanSend(conv, prepared, extra, opts, key, controller) {
+        async chanSend(conv, prepared, extra, opts, key, controller, settings) {
             const cc = chan();
             const CC = window.NymbotChanClient;
             const token = CC.splitToken(opts.resume || '');
@@ -1116,7 +1138,8 @@
                     fin = await cc.resume(key, opts.resume, then, turnOpts, key.pq, { signal: controller.signal });
                 } else {
                     await CC.preTurn({ anon: !CC.pullAllowed(conv), fresh: prepared.isFresh, pull: pullFresh, fetch: () => recoverStored(conv, prepared.msgId), open: () => cc.channel(key), cap: CC.PULL_CAP_MS });
-                    const h = prepared.isFresh ? { history: [], fold: [], summary: null } : chanHistory(conv, prepared.msgId);
+                    const sent = prepared.text != null ? Wire.bodyCost(prepared.text) : (prepared.rumors || [prepared.rumor]).filter(Boolean).reduce((n, r) => n + Wire.bodyCost(String(r.content || '')), 0);
+                    const h = prepared.isFresh ? { history: [], fold: [], summary: null } : chanHistory(conv, prepared.msgId, historyRoom(conv, settings, sent, null));
                     fin = await cc.turn(key, {
                         rumor: prepared.rumor, rumors: prepared.rumors, history: h.history, summary: h.summary, fold: h.fold, attachments: [], pq: key.pq, opts: turnOpts
                     }, { signal: controller.signal });
@@ -1696,6 +1719,7 @@
         },
 
         estimateCredits,
+        historyCost,
         estimateLine,
         estTurn,
         effortOf,

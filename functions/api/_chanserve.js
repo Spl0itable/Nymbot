@@ -625,12 +625,13 @@ function chanSocket(o) {
   async function takeResume(ch, run, k) {
     if (!o.ledger) return { _noLedger: true };
     var took = null;
-    try { took = await o.ledger({ op: "resume-take", id: resumeId(k), owner: ch.u }); } catch (e) { took = null; }
+    try { took = await o.ledger({ op: "resume-take", id: resumeId(k), owner: ch.u }); } catch (e) { return { _err: true }; }
     if (took && took._noLedger) return took;
+    if (took && took.error) return { _err: true };
     if (!took || !took.ok || !took.state) return null;
     var opened = null;
     try { opened = JSON.parse(resumeOpen({ k: k, run: run, userPk: ch.u, blob: took.state })); } catch (e) { return null; }
-    if (opened && opened.pending) took.ttl = Math.floor(ASK_WAIT_MS / 1000);
+    if (opened && (opened.pending || opened.mcpQueue)) took.ttl = Math.floor(ASK_WAIT_MS / 1000);
     return took;
   }
 
@@ -655,9 +656,9 @@ function chanSocket(o) {
     }
     ch.pendingResume = null;
     var took = await takeResume(ch, b.run, pr.k);
-    if (!took) {
+    if (!took || took._err) {
       pr.k.fill(0);
-      out(ch, TYPES.ERROR, { run: b.run, code: "no-run" });
+      out(ch, TYPES.ERROR, { run: b.run, code: took ? "failed" : "no-run" });
       return null;
     }
     var ref = null;

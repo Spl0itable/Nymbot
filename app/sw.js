@@ -61,6 +61,7 @@ const SHELL = [
     '/app/js/apikeys.js',
     '/app/js/support.js',
     '/app/js/chat-model.js',
+    '/app/js/tooltip.js',
     '/app/js/ui.js',
     '/app/share.html',
     '/app/js/share-view.js',

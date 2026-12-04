@@ -26,6 +26,7 @@
     const NOTICE_MIN_GAP_MS = 60 * 1000;
     const NOTICE_KEEP = 200;
     const REPLY_PIN_MARGIN = 8;
+    const VIEW_HIGHLIGHT_MAX = 400000;
     const MD = window.NymbotMarkdown;
     const QR = window.NymbotQR;
     const Nip46 = window.NymbotNip46;
@@ -69,7 +70,8 @@
     const INVOICE_KEPT_MS = 24 * 60 * 60 * 1000;
     const POPULAR_MAKERS = ['anthropic', 'openai', 'google', 'xai', 'deepseek', 'meta', 'mistralai', 'qwen', 'moonshotai'];
 
-    const CREDIT_PRESETS = [5, 10, 25, 50, 75, 100, 150, 250, 500, 1000, 2500, 5000];
+    const CREDIT_PRESETS = { standard: [25, 50, 100, 250, 500], pro: [5, 10, 25, 50, 100] };
+    const CREDIT_DEFAULT = 50;
 
     const creditAmount = (v) => {
         const n = Number(v) || 0;
@@ -215,6 +217,7 @@
         // Boot
 
         async start() {
+            await Store.ready();
             // Nothing renders until the pack lands, or fails, which means English.
             await window.NymbotI18n.ready;
             this.favourites = Store.read('favouriteModels', []) || [];
@@ -504,7 +507,6 @@
             const close = box.querySelector('[data-act="notice-dismiss"]');
             const label = many ? t('Dismiss all') : t('Dismiss');
             close.setAttribute('aria-label', label);
-            close.title = label;
         },
 
         dismissNotice() {
@@ -802,7 +804,6 @@
                 li.appendChild(btn);
                 const more = el('button', 'conv-menu');
                 more.type = 'button';
-                more.title = t('Chat options');
                 more.setAttribute('aria-label', t('Chat options'));
                 more.appendChild(Icons.node('more', { size: 15, filled: true }));
                 more.addEventListener('click', (e) => {
@@ -1147,7 +1148,14 @@
             if (m.attachments && m.attachments.length) {
                 const tray = el('div', 'msg-attachments');
                 for (const a of m.attachments) {
-                    const chip = el('span', 'msg-attachment');
+                    const viewable = !!a && a.kind === 'text' && typeof a.text === 'string';
+                    const chip = el(viewable ? 'button' : 'span', 'msg-attachment');
+                    if (viewable) {
+                        chip.type = 'button';
+                        chip.dataset.attachmentId = String(a.id || '');
+                        chip.setAttribute('aria-label', t('Open {name}', { name: a.name || 'file' }));
+                        chip.addEventListener('click', () => this.openAttachment(a));
+                    }
                     if (a.kind === 'image') {
                         const src = a.dataUrl || (a.url ? MD.mediaSrc(a.url) : '');
                         const missing = () => {
@@ -1293,19 +1301,23 @@
             }
 
             if (m.role === 'note' && m.runCap) body.appendChild(this.capCard(m));
+            if (m.role === 'note' && Array.isArray(m.offer) && m.offer.length) body.appendChild(this.offerCard(m));
             if (m.role === 'self' && m.pending === 'offline') body.appendChild(this.pendingCard(m));
 
             const foot = el('span', 'bubble-foot');
             foot.appendChild(el('span', 'bubble-time-inner', this.timeLabel(m.ts)));
             const paid = window.NymbotServerRun ? window.NymbotServerRun.totalCost(m) : m.cost;
             if (paid) {
+                const pro = this.replyIsPro(m);
                 const cost = el('button', 'cost-chip');
                 cost.type = 'button';
                 cost.dataset.act = 'msg-cost';
                 cost.dataset.id = m.id;
-                cost.title = t('What this reply cost');
+                cost.setAttribute('aria-label', pro
+                    ? t('This reply cost {n} Pro credits.', { n: String(paid) })
+                    : t('This reply cost {n} Standard credits.', { n: String(paid) }));
                 cost.appendChild(Icons.node('bolt', { size: 10, filled: false }));
-                cost.appendChild(el('span', null, String(paid)));
+                cost.appendChild(el('span', null, pro ? t('{n} Pro', { n: String(paid) }) : t('{n} Std', { n: String(paid) })));
                 foot.appendChild(cost);
             }
             body.appendChild(foot);
@@ -1349,6 +1361,50 @@
             return card;
         },
 
+        offerCard(m) {
+            const card = el('div', 'credit-offer');
+            for (const key of m.offer) {
+                const label = this.offerLabel(key);
+                if (!label) continue;
+                const b = el('button', 'btn btn-small ' + (card.children.length ? 'btn-ghost' : 'btn-primary'), label);
+                b.type = 'button';
+                b.dataset.act = 'msg-offer-' + key;
+                b.dataset.id = m.id;
+                card.appendChild(b);
+            }
+            return card;
+        },
+
+        offerLabel(key) {
+            return ({
+                'add-standard': t('Add Standard credits'),
+                'add-pro': t('Add Pro credits'),
+                'use-standard': t('Use Standard instead'),
+                'get-credits': t('Get credits'),
+                'pick-pro': t('Pick a Pro model')
+            })[key] || '';
+        },
+
+        runOffer(key, conv) {
+            const c = conv || this.conv;
+            if (key === 'add-standard' || key === 'add-pro') {
+                if (c && c.anon) { this.openAnon(); return; }
+                this.openCredits({ tier: key === 'add-pro' ? 'pro' : 'standard' });
+                return;
+            }
+            if (key === 'get-credits') { this.openCredits(); return; }
+            if (key === 'pick-pro') { this.openModels(); return; }
+            if (key === 'use-standard') {
+                this.dropProMedia();
+                this.setModel(null);
+                this.toast(t('Back to Standard auto-routing.'));
+            }
+        },
+
+        replyIsPro(m) {
+            return m.pro != null ? !!m.pro : !!m.model;
+        },
+
         steerOfferCard(m) {
             const card = el('div', 'steer-offer');
             const b = el('button', 'btn btn-small btn-ghost', t('Send as a message'));
@@ -1387,8 +1443,6 @@
                 for (const [icon, title, act] of [['copy', t('Copy'), 'msg-copy'], ['close', t('Delete'), 'msg-delete']]) {
                     const b = el('button', 'msg-action');
                     b.type = 'button';
-                    b.title = title;
-                    b.dataset.tip = title;
                     b.setAttribute('aria-label', title);
                     b.dataset.act = act;
                     b.dataset.id = m.id;
@@ -1400,9 +1454,6 @@
             const add = (icon, title, act, extra) => {
                 const b = el('button', 'msg-action' + (extra && extra.cls ? ' ' + extra.cls : ''));
                 b.type = 'button';
-                // data-tip draws the label; title stays for screen readers.
-                b.title = title;
-                b.dataset.tip = title;
                 b.setAttribute('aria-label', title);
                 b.dataset.act = act;
                 b.dataset.id = m.id;
@@ -1485,6 +1536,13 @@
         },
 
         // Continuing a capped run
+
+        continueLine() {
+            const cap = Number(this.settings.autoContinue) || 0;
+            if (cap < 0) return t('If it runs out of room, it carries on by itself until your Pro balance runs out. You can change this in Settings.');
+            if (cap > 0) return t('If it runs out of room, it carries on by itself for up to {n} more Pro credits. You can change this in Settings.', { n: creditAmount(cap) });
+            return t('If it runs out of room, it stops and asks you. You can change this in Settings.');
+        },
 
         /// -1 means the user's whole balance, which is still a real ceiling.
         continueBudget(turn) {
@@ -1781,6 +1839,10 @@
                         : this.toolLabel(step.tool);
                 case 'thinking':
                     return step.text || '';
+                case 'check':
+                    return step.tool === 'nudge' && step.text
+                        ? t('Progress check: {note}', { note: step.text })
+                        : t('Progress check: on track');
                 default:
                     return '';
             }
@@ -1815,10 +1877,17 @@
                 case 'list_files': return t('Listing files');
                 case 'read_file': return t('Reading');
                 case 'search_code': return t('Searching the code');
+                case 'glob': return t('Finding files');
                 case 'write_file': return t('Writing');
                 case 'edit_file': return t('Editing');
+                case 'delete_file': return t('Deleting');
+                case 'move_file': return t('Moving');
+                case 'git_diff': return t('Reviewing the changes');
                 case 'commit': return t('Committing');
                 case 'ci_status': return t('Checking CI');
+                case 'ci_logs': return t('Reading CI logs');
+                case 'read_issue': return t('Reading the issue');
+                case 'read_pull_request': return t('Reading the pull request');
                 case 'explore': return t('Exploring');
                 case 'create_branch': return t('Creating a branch');
                 case 'open_pull_request': return t('Opening a pull request');
@@ -2114,7 +2183,8 @@
 
         async longTextGate(conv, wireText) {
             const LT = window.NymLongText;
-            const cost = LT.bodyCost(wireText);
+            const own = LT.bodyCost(wireText);
+            const cost = own + Chat.historyCost(conv, this.settings, own, this.models);
             if (cost <= LT.BODY_MAX) return { go: true };
             const model = this.longTextModel(conv);
             const got = LT.contextCheck(cost, model.context, model.out);
@@ -2198,8 +2268,8 @@
                 }
                 const wallet = conv.anon ? this.anonBalance : this.balance;
                 if (mention && mention.model && wallet.pro != null && !(wallet.pro > 0)) {
-                    this.note(t('@{name} answers from your Pro balance, which is empty. Type ?buy to top up, then send it again.',
-                        { name: mention.model.key }), conv.id);
+                    this.note(t('@{name} answers from your Pro balance, which is empty, so nothing was sent.',
+                        { name: mention.model.key }), conv.id, { offer: ['add-pro'] });
                     restore();
                     return;
                 }
@@ -2211,7 +2281,7 @@
 
             const research = bare ? null : Research.claim(this, runConv, asked ? text : typed);
             if (research && research.blocked) {
-                this.note(research.blocked, conv.id);
+                this.note(research.blocked, conv.id, research.pickPro ? { offer: ['pick-pro'] } : null);
                 restore();
                 return;
             }
@@ -2414,8 +2484,8 @@
                 } else if (e && e.noCredits && e.team) {
                     this.creditBalance(true, e.balanceCredits != null ? e.balanceCredits : e.balance);
                     this.renderBalance();
-                    this.runNote(turn, Team.refusal(e));
-                    if (here() && !live.anon) this.openCredits();
+                    this.runNote(turn, Team.refusal(e), null, { offer: ['add-pro'] });
+                    if (here() && !live.anon) this.openCredits({ tier: 'pro' });
                 } else if (e && e.noCredits) {
                     this.creditBalance(e.pro,
                         e.balanceCredits != null ? e.balanceCredits : e.balance);
@@ -2447,9 +2517,9 @@
                     } else if (topped) {
                         this.runNote(turn, t('Topped the throwaway key up. Send that again when you are ready.'));
                     } else {
-                        this.runNote(turn, e.message);
+                        const short = this.creditRefused(turn, e);
                         if (here()) {
-                            if (live.anon) this.openAnon(); else this.openCredits();
+                            if (live.anon) this.openAnon(); else this.openCredits({ tier: short.pro ? 'pro' : 'standard' });
                         }
                     }
                 } else {
@@ -2549,13 +2619,63 @@
             if (res.lowBalance) {
                 const topped = live.anon ? await this.runAutoTopUp({ conv: live }) : null;
                 if (!topped) {
+                    const left = creditAmount(res.balanceCredits != null ? res.balanceCredits : res.balance);
                     this.runNote(turn, res.pro
-                        ? t('Pro credits running low: {balance} left. Tap Buy to top up.', { balance: creditAmount(res.balanceCredits != null ? res.balanceCredits : res.balance) })
-                        : t('Credits running low: {balance} left. Tap Buy to top up.', { balance: creditAmount(res.balanceCredits != null ? res.balanceCredits : res.balance) }));
+                        ? t('Pro credits running low: {n} left.', { n: left })
+                        : t('Standard credits running low: {n} left.', { n: left }),
+                    null, { offer: [res.pro ? 'add-pro' : 'add-standard'] });
                 }
             }
             if (res.truncated || res.background) await this.continueRun(turn, res);
             return reply;
+        },
+
+        creditShortfall(e) {
+            const text = String((e && e.message) || '');
+            const pro = !!(e && e.pro) || /\bPro credits\b/.test(text);
+            let need = Number(e && e.required) || 0;
+            let have = e && e.balanceCredits != null ? Number(e.balanceCredits) : (e && e.balance != null ? Number(e.balance) : null);
+            const said = /(?:needs?|reserves?)(?: at least| up to)? (\d+(?:\.\d+)?) (?:Pro )?credits[\s\S]*?\byou have (\d+(?:\.\d+)?)/i.exec(text);
+            if (said) {
+                if (!(need > 0)) need = Number(said[1]) || 0;
+                if (!(have > 0)) have = Number(said[2]);
+            }
+            return { pro, need, have: Number.isFinite(have) ? have : null };
+        },
+
+        shortfallLine(s) {
+            const short = s.have != null && s.have > 0 && s.need > s.have;
+            const head = s.pro
+                ? (short ? t('You don\'t have enough Pro credits for this.') : t('You\'re out of Pro credits.'))
+                : (short ? t('You don\'t have enough Standard credits for this.') : t('You\'re out of Standard credits.'));
+            if (s.have == null || !(s.need > s.have)) return head;
+            return head + ' ' + t('This needs about {n}; you have {m}.', { n: creditAmount(s.need), m: creditAmount(s.have) });
+        },
+
+        withoutCommands(text) {
+            return String(text || '')
+                .replace(/,? or type \?buy\b[^.]*\./gi, '.')
+                .replace(/\s*Type \?buy\b[^.]*\./g, '')
+                .trim();
+        },
+
+        creditRefused(turn, e) {
+            const s = this.creditShortfall(e);
+            const text = String((e && e.message) || '').trim();
+            const ours = !text || /^You are out of (?:Pro )?credits\.?$/i.test(text)
+                || /^This \w+ query needs \d/i.test(text) || /\?model off\b/.test(text);
+            this.runNote(turn, ours ? this.shortfallLine(s) : (this.withoutCommands(text) || this.shortfallLine(s)), null,
+                { offer: s.pro ? ['add-pro', 'use-standard'] : ['add-standard'] });
+            return s;
+        },
+
+        freeCapLine(text) {
+            const said = String(text || '');
+            if (!/\?buy\b/i.test(said)) return said;
+            const most = /up to (\d+) requests/i.exec(said);
+            return most
+                ? t('A free reply is already being written. Wait for it to finish, or get credits to run up to {n} requests at once.', { n: most[1] })
+                : t('A free reply is already being written. Wait for it to finish, or get credits to run more at once.');
         },
 
         outcomeOf(reply, res) {
@@ -2588,9 +2708,9 @@
             return spent;
         },
 
-        runNote(turn, text, kind) {
+        runNote(turn, text, kind, extra) {
             if (turn && window.NymbotTranscripts) window.NymbotTranscripts.note(this, turn, text, kind);
-            const m = { id: Store.uid(), role: 'note', content: text, ts: Date.now() };
+            const m = Object.assign({ id: Store.uid(), role: 'note', content: text, ts: Date.now() }, extra || {});
             if (turn && turn.asked) m.askedBy = turn.asked;
             if (turn && turn.runId) m.replyTo = turn.runId;
             this.placeMessage(turn ? turn.convId : (this.conv && this.conv.id), m, turn);
@@ -2732,7 +2852,7 @@
         runCapRefused(turn, conv, mine, err, ctx) {
             const here = !!(this.conv && this.conv.id === conv.id);
             if (err.freeCap) {
-                this.runNote(turn, err.message);
+                this.runNote(turn, this.freeCapLine(err.message), null, { offer: ['get-credits'] });
                 if (here) this.openCredits();
                 return;
             }
@@ -2967,7 +3087,6 @@
             button.setAttribute('aria-pressed', state === 'recording' ? 'true' : 'false');
             const label = state === 'recording' ? t('Stop and transcribe') : t('Dictate a message');
             button.setAttribute('aria-label', label);
-            button.title = label;
             strip.hidden = state !== 'recording' && state !== 'sending';
             strip.classList.toggle('is-sending', state === 'sending');
             $('dictateDone').hidden = state !== 'recording';
@@ -3518,7 +3637,6 @@
             const stop = $('stopBtn');
             stop.hidden = !on;
             stop.setAttribute('aria-label', t('Stop every reply in this chat'));
-            stop.title = t('Stop every reply in this chat');
             this.status(turn ? turn.status : null);
         },
 
@@ -3833,10 +3951,10 @@
             } catch (_) { }
         },
 
-        note(text, convId) {
+        note(text, convId, extra) {
             const id = convId || (this.conv && this.conv.id);
             if (!id) return;
-            const m = { id: Store.uid(), role: 'note', content: text, ts: Date.now() };
+            const m = Object.assign({ id: Store.uid(), role: 'note', content: text, ts: Date.now() }, extra || {});
             Store.addMessage(id, m);
             this.showMessage(id, m);
         },
@@ -3848,6 +3966,10 @@
         messageAction(act, id) {
             const m = this.message(id);
             if (!m) return;
+            if (act.startsWith('msg-offer-')) {
+                this.runOffer(act.slice(10));
+                return;
+            }
             switch (act) {
                 case 'msg-cost':
                     this.openCost(m);
@@ -3923,6 +4045,7 @@
                     if (this.retryRun(m)) return;
                     if (m.retry) {
                         Store.deleteMessage(this.conv.id, m.id);
+                        Store.bury(m.id);
                         this.renderMessages();
                         this.send(m.retry, null, this.carriedFrom(m.retryAttachments, m.retryQuote));
                     }
@@ -3936,7 +4059,9 @@
                     Store.deleteMessage(conv.id, m.id);
                     if (m.role === 'self' || m.role === 'bot') this.reseed(conv);
                     this.renderMessages();
-                    this.toastUndo(t('Message deleted.'), () => this.restoreSnapshot(snap));
+                    this.toastUndo(t('Message deleted.'), () => this.restoreSnapshot(snap), () => {
+                        if (!Store.messages(conv.id).some(x => x && x.id === m.id)) Store.bury(m.id);
+                    });
                     return;
                 }
             }
@@ -3951,6 +4076,7 @@
             }
             if (!question) { this.toast(t('There is nothing to ask again.')); return; }
             Store.deleteMessage(this.conv.id, botMessage.id);
+            Store.bury(botMessage.id);
             this.renderMessages();
             await this.send(question.content, null, this.carriedFrom(question.attachments, question.quote));
         },
@@ -4188,10 +4314,12 @@
                 case 'balance':
                     await this.refreshBalance(true);
                     return true;
-                case 'buy':
-                    if (/^\d+$/.test(arg)) $('creditAmount').value = arg;
-                    this.openCredits();
+                case 'buy': {
+                    const asked = /^(?:(pro|standard|std)\b\s*)?(\d+)?$/i.exec(arg.trim());
+                    const tier = asked && asked[1] ? (/^pro$/i.test(asked[1]) ? 'pro' : 'standard') : null;
+                    this.openCredits({ tier, amount: asked && asked[2] ? parseInt(asked[2], 10) : null });
                     return true;
+                }
                 case 'model':
                     if (/^off$/i.test(arg)) {
                         this.setModel(null);
@@ -4257,7 +4385,7 @@
                     return true;
                 case 'persona':
                     if (/^off$/i.test(arg)) {
-                        this.conv = Store.updateConversation(this.conv.id, { personaId: null });
+                        this.conv = this.patchCurrent({ personaId: null });
                         this.refreshToolbar();
                         this.note(t('Persona cleared.'));
                         return true;
@@ -4265,7 +4393,7 @@
                     if (arg) {
                         const hit = Store.personas().find(p => p.name.toLowerCase().includes(arg.toLowerCase()));
                         if (hit) {
-                            this.conv = Store.updateConversation(this.conv.id, { personaId: hit.id });
+                            this.conv = this.patchCurrent({ personaId: hit.id });
                             this.refreshToolbar();
                             this.note(t('Persona set to {name}.', { name: hit.name }));
                             return true;
@@ -4275,7 +4403,7 @@
                     return true;
                 case 'system':
                     if (arg) {
-                        this.conv = Store.updateConversation(this.conv.id, { systemPrompt: arg });
+                        this.conv = this.patchCurrent({ systemPrompt: arg });
                         this.refreshToolbar();
                         this.note(t('Custom instructions saved for this chat.'));
                         return true;
@@ -4300,7 +4428,7 @@
                     return true;
                 case 'pin': {
                     const pinned = !this.conv.pinned;
-                    this.conv = Store.updateConversation(this.conv.id, { pinned });
+                    this.conv = this.patchCurrent({ pinned });
                     this.renderList();
                     this.note(pinned ? t('Pinned.') : t('Unpinned.'));
                     return true;
@@ -4311,7 +4439,7 @@
                 case 'tag':
                     if (arg) {
                         const tags = Array.from(new Set([...(this.conv.tags || []), ...arg.split(',').map(x => x.trim()).filter(Boolean)]));
-                        this.conv = Store.updateConversation(this.conv.id, { tags });
+                        this.conv = this.patchCurrent({ tags });
                         this.renderList();
                         this.note(t('Tagged.'));
                         return true;
@@ -4323,7 +4451,7 @@
                     return true;
                 case 'rename':
                     if (arg) {
-                        this.conv = Store.updateConversation(this.conv.id, { title: arg });
+                        this.conv = this.patchCurrent({ title: arg });
                         titled(arg, t('New chat'));
                         this.renderList();
                         return true;
@@ -4422,13 +4550,13 @@
                 return true;
             }
             if (/^disconnect|^none$/i.test(arg)) {
-                this.conv = Store.updateConversation(this.conv.id, { repoIds: [] });
+                this.conv = this.patchCurrent({ repoIds: [] });
                 this.refreshToolbar();
                 this.note(t('No repository is in scope for this chat.'));
                 return true;
             }
             if (/^all$/i.test(arg)) {
-                this.conv = Store.updateConversation(this.conv.id, { repoIds: repos.map(r => r.id) });
+                this.conv = this.patchCurrent({ repoIds: repos.map(r => r.id) });
                 this.refreshToolbar();
                 this.note(t('Every connected repository is in scope for this chat.'));
                 return true;
@@ -4441,7 +4569,7 @@
                 if (hit) {
                     const on = new Set(this.conv.repoIds || []);
                     if (on.has(hit.id)) on.delete(hit.id); else on.add(hit.id);
-                    this.conv = Store.updateConversation(this.conv.id, { repoIds: Array.from(on) });
+                    this.conv = this.patchCurrent({ repoIds: Array.from(on) });
                     this.refreshToolbar();
                     this.note(on.has(hit.id)
                         ? t('{repo} is now in scope for this chat.', { repo: hit.repo })
@@ -4589,6 +4717,8 @@
             const input = $('input');
             const text = input.value;
             const hint = $('costHint');
+            let pickPro = false;
+            $('costHintAct').hidden = true;
             if (this.conv && this.conv.support) {
                 input.setAttribute('placeholder', t('Write to the Nymbot developer'));
                 hint.textContent = t('Sent to the developer as an encrypted private message. Free.');
@@ -4603,6 +4733,7 @@
             const researchHint = Research.hint(this, text);
             if (researchHint) {
                 hint.textContent = researchHint;
+                pickPro = !this.chatModel().pro;
             } else if (mention && mention.model) {
                 hint.textContent = t('{name} answers this one from your Pro balance · {price}', {
                     name: mention.model.label,
@@ -4616,7 +4747,11 @@
                     price: this.modelPrice(this.mediaPriced(media))
                 });
             } else if (Chat.repoNeedsPro(this.conv, this.settings)) {
-                hint.textContent = t('Only a Pro model can read a repository — pick one with ?model, or this chat answers without it.');
+                hint.textContent = t('Only a Pro model can read a repository, so this chat answers without it.');
+                pickPro = true;
+            } else if (this.settings.showTokenEstimate && text.trim() && !/^\?/.test(text.trim()) && !this.proTier() && this.onFreeAllowance()) {
+                const left = this.freeLeft();
+                hint.textContent = left != null ? t('Free reply · {n} left today', { n: num(left) }) : t('Free reply');
             } else if (this.settings.showTokenEstimate && text.trim() && !/^\?/.test(text.trim())) {
                 if (!this.models && Date.now() - (this._pricingTriedAt || 0) > 60000) {
                     this._pricingTriedAt = Date.now();
@@ -4627,6 +4762,7 @@
             } else {
                 hint.textContent = '';
             }
+            $('costHintAct').hidden = !pickPro;
             const room = text.trim() ? Caps.roomLine(this.conv, this.models) : '';
             if (room) hint.textContent = hint.textContent ? hint.textContent + ' · ' + room : room;
             const len = $('lenHint');
@@ -4733,12 +4869,19 @@
                         : (a.label || (a.lines ? t('{n} lines', { n: a.lines }) : Attach.humanSize(a.size))));
                 if (a.error) item.classList.add('is-error');
                 if (a.uploading) item.classList.add('is-busy');
-                const label = el('span', null, `${a.name} · ${measure}`);
+                const viewable = a.kind === 'text' && typeof a.text === 'string';
+                const label = el(viewable ? 'button' : 'span', viewable ? 'attach-open' : null, `${a.name} · ${measure}`);
+                if (viewable) {
+                    label.type = 'button';
+                    label.dataset.attachmentId = String(a.id || '');
+                    label.setAttribute('aria-label', t('Open {name}', { name: a.name }));
+                    label.addEventListener('click', () => this.openAttachment(a));
+                }
                 if (a.error) label.title = a.error;
                 item.appendChild(label);
                 const x = el('button', null, '×');
                 x.type = 'button';
-                x.title = t('Remove');
+                x.setAttribute('aria-label', t('Remove'));
                 x.addEventListener('click', () => {
                     this.attachments = this.attachments.filter(y => y.id !== a.id);
                     this.renderAttachments();
@@ -4870,16 +5013,32 @@
             const value = wallet[pro ? 'pro' : 'standard'];
             // With no balance, show the free replies left rather than a zero.
             const free = this.freeLeft();
-            $('chipBuy').classList.toggle('is-anon', anon);
-            $('chipBuy').title = anon
-                ? t('This chat spends the throwaway key')
-                : t('Buy credits');
-            $('chipBuyLabel').textContent = (!pro && free != null && (this.freeOnly() || (!anon && !this.balance.standard)))
+            const onFree = !pro && free != null && (this.freeOnly() || (!anon && !this.balance.standard));
+            const chip = $('chipBuy');
+            chip.classList.toggle('is-anon', anon);
+            const label = onFree
+                ? t('Free replies left today: {n}.', { n: num(free) })
+                : value == null
+                    ? t('Credits')
+                    : (pro
+                        ? t('Pro credits: {n}. Tap to see or add credits.', { n: creditAmount(value) })
+                        : t('Standard credits: {n}. Tap to see or add credits.', { n: creditAmount(value) }));
+            chip.title = anon ? t('This chat spends the throwaway key') : label;
+            chip.setAttribute('aria-label', label);
+            $('chipBuyLabel').textContent = onFree
                 ? t('{n} free', { n: num(free) })
-                : (value == null ? t('Buy') : creditAmount(value));
-            $('whoBalance').textContent = this.balance.standard == null ? ''
+                : (value == null ? t('Buy') : (pro ? t('{n} Pro', { n: creditAmount(value) }) : t('{n} Std', { n: creditAmount(value) })));
+            const who = $('whoBalance');
+            who.hidden = this.balance.standard == null;
+            who.textContent = this.balance.standard == null ? ''
                 : t('{standard} Standard · {pro} Pro',
                     { standard: creditAmount(this.balance.standard), pro: creditAmount(this.balance.pro) });
+        },
+
+        onFreeAllowance() {
+            if (this.proTier() || this.spendingAnon()) return false;
+            if (this.freeOnly()) return true;
+            return this.freeLeft() != null && !this.balance.standard;
         },
 
         /// A paid balance is never gated by the device count.
@@ -4895,15 +5054,16 @@
                 ? new Date(this.free.resetsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
                 : null;
             // Whose allowance ran out matters.
+            const offer = { offer: ['get-credits'] };
             if (this.free && this.free.netSpent) {
                 this.note(when
-                    ? t('This address has used today\'s free replies — a new key does not get another set, because they are counted per address too. They come back at {time}, or tap Buy for credits.', { time: when })
-                    : t('This address has used today\'s free replies — a new key does not get another set, because they are counted per address too. Tap Buy for credits.'));
+                    ? t('This address has used today\'s free replies. A new key doesn\'t get another set, because they\'re counted per address too. They come back at {time}.', { time: when })
+                    : t('This address has used today\'s free replies. A new key doesn\'t get another set, because they\'re counted per address too.'), null, offer);
                 return;
             }
             this.note(when
-                ? t('That is today\'s free replies used. They come back at {time} — or tap Buy for credits, which also unlock the sharper models, repositories, images and web search.', { time: when })
-                : t('That is today\'s free replies used. Tap Buy for credits, which also unlock the sharper models, repositories, images and web search.'));
+                ? t('That\'s today\'s free replies used. They come back at {time}.', { time: when })
+                : t('That\'s today\'s free replies used.'), null, offer);
         },
 
         freeOnly() {
@@ -4928,11 +5088,10 @@
         },
 
         offerCredits(opts) {
-            this.openCredits();
-            if (!this.invoice) {
-                $('creditAnon').checked = !!(opts && opts.anon);
-                this.modalStatus('creditStatus', t('That needs credits. Free replies run one small model, without web search, tools or anon mode.'));
-            }
+            this.openCredits({
+                anon: !!(opts && opts.anon),
+                reason: t('That needs credits. Free replies run one small model, without web search, tools or anonymous mode.')
+            });
         },
 
         paidOnly(run, anon) {
@@ -5127,7 +5286,7 @@
             const next = to && order.indexOf(to) !== -1
                 ? to
                 : order[(at + 1) % order.length];
-            this.conv = Store.updateConversation(this.conv.id, { effort: next });
+            this.conv = this.patchCurrent({ effort: next });
             this.refreshToolbar();
             this.toast(next === 'normal'
                 ? t('Normal effort: one pass.')
@@ -5241,7 +5400,7 @@
                 if (own) {
                     chip.appendChild(Icons.node('close', { size: 11, cls: 'x' }));
                     chip.addEventListener('click', () => {
-                        this.conv = Store.updateConversation(this.conv.id, {
+                        this.conv = this.patchCurrent({
                             repoIds: (this.conv.repoIds || []).filter(id => id !== r.id)
                         });
                         this.refreshToolbar();
@@ -5272,7 +5431,7 @@
         pinChatModel(patch) {
             this._modelShown = null;
             if (!this.conv || !this.conv.id) return;
-            this.conv = Store.updateConversation(this.conv.id, Object.assign({ modelPin: true }, patch)) || this.conv;
+            this.conv = this.patchCurrent(Object.assign({ modelPin: true }, patch)) || this.conv;
             this.renderList();
         },
 
@@ -5348,6 +5507,51 @@
             return Object.assign({}, conv, { proModel: pick.pro || null, mediaModel: pick.media || null, modelPin: true, frozenModel: true });
         },
 
+        approvalCost(conv, m, extra) {
+            if (!conv) return null;
+            let est = null;
+            try {
+                const pick = m && m.pick ? m.pick : this.chatModel(conv);
+                est = Chat.estimateCredits(t('Continue.'), this.turnSettings(), this.withPick(conv, pick), {}, this.models);
+            } catch (_) {
+                est = null;
+            }
+            if (!est || est.unpriced) return null;
+            const add = Number(extra) > 0 ? Number(extra) : 0;
+            const pro = est.tier === 'pro';
+            const low = Number(est.low) || 0;
+            const top = Math.max(low, (Number(est.max != null ? est.max : est.high) || 0) + add);
+            const fmt = (v) => creditAmount(v >= 1 ? Math.ceil(v * 100) / 100 : v);
+            const box = el('div', 'pending-tool-cost');
+            const range = fmt(low) === fmt(top)
+                ? (pro ? t('Estimated cost: about {n} Pro credits', { n: fmt(low) }) : t('Estimated cost: about {n} Standard credits', { n: fmt(low) }))
+                : (pro ? t('Estimated cost: {low}–{max} Pro credits', { low: fmt(low), max: fmt(top) }) : t('Estimated cost: {low}–{max} Standard credits', { low: fmt(low), max: fmt(top) }));
+            box.appendChild(el('span', 'pending-tool-cost-range', range));
+            const wallet = conv.anon ? this.anonBalance : this.balance;
+            const have = wallet ? wallet[pro ? 'pro' : 'standard'] : null;
+            if (have != null) {
+                box.appendChild(el('span', 'pending-tool-cost-have', pro
+                    ? t('You have {n} Pro credits', { n: creditAmount(have) })
+                    : t('You have {n} Standard credits', { n: creditAmount(have) })));
+                if (have < low) {
+                    box.classList.add('is-short');
+                    box.appendChild(el('span', 'pending-tool-cost-warn', t('Not enough credits to carry on. Top up before you approve.')));
+                } else if (have < top) {
+                    box.classList.add('is-tight');
+                    box.appendChild(el('span', 'pending-tool-cost-warn', t('Your balance may run out before this finishes.')));
+                }
+                if (have < top && !conv.anon) {
+                    const buy = el('button', 'btn btn-small btn-ghost', pro ? t('Add Pro credits') : t('Add Standard credits'));
+                    buy.type = 'button';
+                    buy.dataset.role = 'buy';
+                    buy.addEventListener('click', () => this.openCredits({ tier: pro ? 'pro' : 'standard' }));
+                    box.appendChild(buy);
+                }
+            }
+            if (pro) box.appendChild(el('span', 'pending-tool-cost-budget', this.continueLine()));
+            return box;
+        },
+
         async runPick(conv, m) {
             if (m && m.pick) return m.pick;
             return this.sendPick(conv);
@@ -5400,9 +5604,8 @@
                 const mark = [conv.id, lost, pick.fallback.reason, name].join('|');
                 if (this._fallbackNoted === mark) return;
                 this._fallbackNoted = mark;
-                this.toast(pick.fallback.reason === 'credits'
-                    ? t('{model} needs Pro credits · using {fallback}', { model: lost, fallback: name })
-                    : t('{model} is not available · using {fallback}', { model: lost, fallback: name }));
+                if (pick.fallback.reason === 'credits') this.noProCredits(lost);
+                else this.toast(t('{model} is not available · using {fallback}', { model: lost, fallback: name }));
                 return;
             }
             if (was && was.name !== name) this.toast(t('{model} · this chat\'s model', { model: name }));
@@ -5553,6 +5756,7 @@
             $('modelsHint').hidden = !!own;
             $('modelsTitle').textContent = this.modelPick ? this.modelPick.title : t('Nymbot Pro model');
             $('modelOff').hidden = !!this.modelPick && !this.modelPick.none;
+            this.renderModelBalance();
             $('modelOff').classList.toggle('is-active', !!this.modelPick && !!this.modelPick.none && !this.modelPick.current);
             for (const b of document.querySelectorAll('#modelFilters .pill')) {
                 b.hidden = !!this.modelPick && !this.modelPick.media && MEDIA_FILTERS.includes(b.dataset.filter);
@@ -5591,6 +5795,14 @@
             if (this.modelPick && this.modelPick.over && !window.matchMedia('(pointer: coarse)').matches) {
                 $('modelSearch').focus();
             }
+        },
+
+        renderModelBalance() {
+            const box = $('modelBalance');
+            const wallet = this.spendingAnon() ? this.anonBalance : this.balance;
+            const have = wallet ? wallet.pro : null;
+            box.hidden = !!this.modelPick || have == null;
+            $('modelBalanceText').textContent = have == null ? '' : t('Pro balance: {n} credits', { n: creditAmount(have) });
         },
 
         pickFirstModel() {
@@ -5676,14 +5888,14 @@
                 const high = creditAmount(turn.high);
                 if (low === high) {
                     return low === '1'
-                        ? t('~{n} credit a reply', { n: low })
-                        : t('~{n} credits a reply', { n: low });
+                        ? t('~{n} Pro credit a reply', { n: low })
+                        : t('~{n} Pro credits a reply', { n: low });
                 }
-                return t('~{low}–{high} credits a reply', { low, high });
+                return t('~{low}–{high} Pro credits a reply', { low, high });
             }
             const span = m.max && m.max !== m.credits;
             const n = span ? `${num(m.credits)}–${num(m.max)}` : num(m.credits);
-            return (!span && m.credits === 1) ? t('{n} credit', { n }) : t('{n} credits', { n });
+            return (!span && m.credits === 1) ? t('{n} Pro credit', { n }) : t('{n} Pro credits', { n });
         },
 
         modelRates(m) {
@@ -5828,7 +6040,9 @@
                             slug: m.authorSlug || group.authorSlug || null
                         });
                         this.closeModals();
-                        this.toast(t('{name} pinned.', { name: m.label }));
+                        const fell = this.chatModel().fallback;
+                        if (fell && fell.reason === 'credits') this.noProCredits(m.label);
+                        else this.toast(t('{name} pinned.', { name: m.label }));
                     });
                     list.appendChild(row);
                 }
@@ -5857,10 +6071,12 @@
                 check.type = 'checkbox';
                 check.className = 'repo-check';
                 check.checked = on.has(r.id);
+                check.disabled = !this.conv;
                 check.addEventListener('change', () => {
-                    const next = new Set((this.conv.repoIds || []));
+                    if (!this.conv) return;
+                    const next = new Set((this.conv && this.conv.repoIds) || []);
                     if (check.checked) next.add(r.id); else next.delete(r.id);
-                    this.conv = Store.updateConversation(this.conv.id, { repoIds: Array.from(next) });
+                    this.conv = this.patchCurrent({ repoIds: Array.from(next) });
                     this.refreshToolbar();
                     this.renderRepos();
                     this.renderList();
@@ -6115,7 +6331,7 @@
             const jobBranches = $('gitJobBranches').checked;
             const whenDone = GitRun.whenDoneOf($('gitWhenDone').value);
             const prWatch = PrWatch ? PrWatch.repoChoice($('gitPrWatch').value) : '';
-            const next = new Set((this.conv.repoIds || []));
+            const next = new Set((this.conv && this.conv.repoIds) || []);
             for (const r of picked) {
                 const entry = Store.addRepo({
                     provider, host, token,
@@ -6131,7 +6347,7 @@
                 });
                 next.add(entry.id);
             }
-            this.conv = Store.updateConversation(this.conv.id, { repoIds: Array.from(next) });
+            this.conv = this.patchCurrent({ repoIds: Array.from(next) });
             this.closeRepoBrowse();
             this.resetRepoForm();
             this.renderRepos();
@@ -6240,9 +6456,9 @@
                 entry = Store.updateRepo(this.repoEditing, cfg);
             } else {
                 entry = Store.addRepo(cfg);
-                const next = new Set((this.conv.repoIds || []));
+                const next = new Set((this.conv && this.conv.repoIds) || []);
                 next.add(entry.id);
-                this.conv = Store.updateConversation(this.conv.id, { repoIds: Array.from(next) });
+                this.conv = this.patchCurrent({ repoIds: Array.from(next) });
             }
             this.resetRepoForm();
             this.renderRepos();
@@ -6272,7 +6488,7 @@
                 main.appendChild(el('span', 'persona-sub', (p.instructions || '').replace(/\s+/g, ' ').trim()));
                 main.style.cursor = 'pointer';
                 main.addEventListener('click', () => {
-                    this.conv = Store.updateConversation(this.conv.id, { personaId: p.id });
+                    this.conv = this.patchCurrent({ personaId: p.id });
                     this.refreshToolbar();
                     this.renderPersonas();
                     this.toast(t('Persona set to {name}.', { name: p.name }));
@@ -6282,7 +6498,7 @@
                 const use = el('button', 'row-btn', p.id === active ? t('In use') : t('Use'));
                 use.type = 'button';
                 use.addEventListener('click', () => {
-                    this.conv = Store.updateConversation(this.conv.id, {
+                    this.conv = this.patchCurrent({
                         personaId: p.id === active ? null : p.id
                     });
                     this.refreshToolbar();
@@ -6355,7 +6571,6 @@
                 const on = name === current;
                 const b = el('button', 'icon-choice' + (on ? ' is-active' : ''));
                 b.type = 'button';
-                b.title = this.iconName(name);
                 b.setAttribute('aria-label', this.iconName(name));
                 b.setAttribute('role', 'radio');
                 b.setAttribute('aria-checked', String(on));
@@ -7052,6 +7267,8 @@
         openArtifact(id) {
             const entry = Artifacts.get(this.conv.id, id);
             if (!entry) return;
+            this.artifactFrom = null;
+            this.artifactReadOnly(false);
             this.artifact = entry;
             $('artifactTitle').value = entry.title;
             $('artifactLang').textContent = entry.lang || 'text';
@@ -7064,18 +7281,54 @@
             this.renderArtifactStrip();
         },
 
+        openAttachment(a) {
+            if (!a || a.kind !== 'text' || typeof a.text !== 'string') return;
+            const active = document.activeElement;
+            const name = String(a.name || t('Pasted text'));
+            this.clearPreview('artifactFrame');
+            this.artifactFrom = { node: active && active !== document.body ? active : null, id: String(a.id || '') };
+            this.artifact = { id: 'attachment:' + String(a.id || ''), title: name, lang: a.lang || '', body: a.text, attachment: true };
+            this.artifactReadOnly(true);
+            $('artifactTitle').value = name;
+            $('artifactLang').textContent = a.lang || 'text';
+            $('artifactBody').value = a.text;
+            this.modalStatus('artifactStatus', '');
+            $('artifactPanel').hidden = false;
+            document.querySelector('.shell').classList.add('has-artifact');
+            this.setArtifactTab('preview');
+            const reader = $('artifactReader');
+            reader.tabIndex = -1;
+            reader.focus({ preventScroll: true });
+        },
+
+        artifactReadOnly(on) {
+            $('artifactTitle').readOnly = on;
+            $('artifactBody').readOnly = on;
+            $('artifactSave').hidden = true;
+            const tabs = document.querySelector('.artifact-tabs');
+            if (tabs) tabs.hidden = on;
+            for (const b of document.querySelectorAll('#artifactPanel [data-act="artifact-export"]')) b.hidden = on;
+        },
+
         closeArtifact() {
+            const from = this.artifactFrom;
+            this.artifactFrom = null;
             this.artifact = null;
+            this.artifactReadOnly(false);
             $('artifactPanel').hidden = true;
             this.clearPreview('artifactFrame');
             document.querySelector('.shell').classList.remove('has-artifact');
             this.renderArtifactStrip();
+            if (!from) return;
+            let back = from.node && from.node.isConnected ? from.node : null;
+            if (!back && from.id) back = document.querySelector('button[data-attachment-id="' + CSS.escape(from.id) + '"]');
+            if (back) back.focus();
         },
 
         setArtifactTab(tab) {
             const entry = this.artifact;
             if (!entry) return;
-            const canPreview = Artifacts.previewable(entry.lang);
+            const canPreview = !!entry.attachment || Artifacts.previewable(entry.lang);
             this.artifactTab = (tab === 'preview' && !canPreview) ? 'source' : tab;
             for (const b of document.querySelectorAll('.artifact-tabs .pill')) {
                 b.classList.toggle('is-active', b.dataset.tab === this.artifactTab);
@@ -7094,6 +7347,19 @@
             const lang = (entry.lang || '').toLowerCase();
             const frame = $('artifactFrame');
             const reader = $('artifactReader');
+            if (entry.attachment) {
+                frame.hidden = true;
+                reader.hidden = false;
+                reader.innerHTML = '';
+                const pre = el('pre', 'code attachment-view');
+                const code = document.createElement('code');
+                const HL = window.NymbotHighlight;
+                if (HL && entry.body.length <= VIEW_HIGHLIGHT_MAX) code.innerHTML = HL.highlight(entry.body, entry.lang);
+                else code.textContent = entry.body;
+                pre.appendChild(code);
+                reader.appendChild(pre);
+                return;
+            }
             if (lang === 'markdown' || lang === 'md') {
                 frame.hidden = true;
                 reader.hidden = false;
@@ -7181,7 +7447,7 @@
 
         saveArtifact() {
             const entry = this.artifact;
-            if (!entry) return;
+            if (!entry || entry.attachment) return;
             const updated = Artifacts.update(this.conv.id, entry.id, $('artifactBody').value);
             if (!updated) return;
             this.artifact = updated;
@@ -7917,13 +8183,14 @@
 
         /// What the worker charged and said it did, not a re-estimate.
         costRows(m) {
-            const pro = !!m.model;
+            const pro = this.replyIsPro(m);
             const sats = m.cost * C.satsPerCredit[pro ? 'pro' : 'standard'];
+            const charged = window.amount((m.costCredits != null ? m.costCredits : m.cost) + (Number(m.serverRunCredits) || 0), 3);
             const rows = [
-                [t('Charged'), t('{n} credits', { n: window.amount((m.costCredits != null ? m.costCredits : m.cost) + (Number(m.serverRunCredits) || 0), 3) })],
+                [t('Charged'), pro ? t('{n} Pro credits', { n: charged }) : t('{n} Standard credits', { n: charged })],
                 [t('Tier'), pro ? t('Pro') : t('Standard')],
                 [t('Model'), m.model || t('Auto-routed')],
-                [t('At today\'s price'), t('{n} sats', { n: num(sats) })]
+                [t('At today\'s price'), sats > 0 && sats < 1 ? t('under 1 sat') : t('{n} sats', { n: num(sats) })]
             ];
             if (m.calls && m.calls > 1) {
                 rows.push([t('Model calls'), String(m.calls)]);
@@ -7951,9 +8218,16 @@
                 row.appendChild(el('span', 'cost-value', value));
                 box.appendChild(row);
             }
-            $('costNote').textContent = m.model
+            const pro = this.replyIsPro(m);
+            const least = Number(this.models && this.models.minChargeCredits) || 0;
+            $('costNote').textContent = pro
                 ? t('A Pro reply costs the model\'s base and then scales with the length of the answer, up to that model\'s cap. The cap is held when you send and only the real cost is taken.')
-                : t('A Standard reply is one credit, whichever model the router picked for it.');
+                : (least > 0
+                    ? t('A Standard reply is metered on the tokens it used, at the rates of the model the router picked for it, with a minimum of {min} Standard credits.', { min: window.amount(least, 3) })
+                    : t('A Standard reply is metered on the tokens it used, at the rates of the model the router picked for it.'));
+            const add = $('costAdd');
+            add.textContent = pro ? t('Add Pro credits') : t('Add Standard credits');
+            add.dataset.tier = pro ? 'pro' : 'standard';
             this.openModal('modalCost');
         },
 
@@ -8663,9 +8937,9 @@
                 });
                 if (!go) return;
                 Store.makeGhost(this.conv.id);
-                this.conv = Store.updateConversation(this.conv.id, { ephemeral: true });
+                this.conv = this.patchCurrent({ ephemeral: true });
             } else {
-                this.conv = Store.updateConversation(this.conv.id, { ephemeral: false });
+                this.conv = this.patchCurrent({ ephemeral: false });
                 Store.unmakeGhost(this.conv.id);
             }
             this.refreshToolbar();
@@ -8867,7 +9141,7 @@
             } else if (botMedia) {
                 patch.mediaModel = null;
             }
-            this.conv = Store.updateConversation(this.conv.id, patch);
+            this.conv = this.patchCurrent(patch);
             this.renderBots();
             this.refreshToolbar();
             this.renderMessages();
@@ -9310,7 +9584,7 @@
 
         useWorkspace(id) {
             if (!this.conv) return;
-            this.conv = Store.updateConversation(this.conv.id, { workspaceId: id });
+            this.conv = this.patchCurrent({ workspaceId: id });
             this.renderWorkspaces();
             this.refreshToolbar();
             this.toast(id
@@ -9526,8 +9800,12 @@
             const price = (a.credits || 1) + (b.credits || 1);
             if (this.balance.pro != null && this.balance.pro < price) {
                 this.modalStatus('compareStatus',
-                    t('Comparing spends Pro credits — {n} for these two, and you have {have}. Type ?buy to top up.',
+                    t('Comparing spends Pro credits: {n} for these two, and you have {have}.',
                         { n: num(price), have: creditAmount(this.balance.pro) }), 'warn');
+                const add = el('button', 'btn btn-small btn-ghost status-act', t('Add Pro credits'));
+                add.type = 'button';
+                add.addEventListener('click', () => this.openCredits({ tier: 'pro' }));
+                $('compareStatus').appendChild(add);
                 return;
             }
             let maxCost = null;
@@ -9873,22 +10151,23 @@
 
         // Credits
 
-        openCredits() {
+        openCredits(opts) {
+            const o = opts || {};
             if (!this.invoice && !this._invoiceRestored) this.invoice = this.restoreInvoice();
             this._invoiceRestored = true;
             const live = this.invoice;
-            this.creditTier = live ? live.tier : (this.proTier() ? 'pro' : 'standard');
-            this.syncCreditTier();
-            const grid = $('amountGrid');
-            grid.innerHTML = '';
-            for (const n of CREDIT_PRESETS) {
-                const b = el('button', null, String(n));
-                b.type = 'button';
-                b.addEventListener('click', () => { $('creditAmount').value = n; this.creditSats(); });
-                grid.appendChild(b);
-            }
+            const anonChat = !!(this.conv && this.conv.anon);
+            $('creditReason').textContent = o.reason || '';
+            $('creditReason').hidden = !o.reason;
+            $('creditMore').hidden = anonChat;
+            $('creditAnonRow').hidden = anonChat;
+            $('creditAnon').checked = !!o.anon && !anonChat;
+            $('creditMore').open = !!o.anon && !anonChat;
+            const asked = o.tier === 'pro' || o.tier === 'standard' ? o.tier : null;
+            const amount = Number(o.amount) > 0 ? Math.floor(Number(o.amount)) : null;
             if (live) {
                 $('creditAmount').value = live.credits;
+                this.setCreditTier(live.tier);
                 this.showInvoice(live);
                 this.modalStatus('creditStatus', live.paid
                     ? t('Your payment arrived. Tap Add my credits to finish.')
@@ -9896,14 +10175,95 @@
             } else {
                 this.resetInvoice();
                 $('creditStatus').textContent = '';
+                this.creditTier = asked || (this.proTier() ? 'pro' : 'standard');
+                if (asked || amount) this.setCreditTier(this.creditTier, amount);
+                else this.showCreditStep1();
             }
-            $('creditAnon').checked = false;
-            $('creditAnonRow').hidden = !!live || !!(this.conv && this.conv.anon);
-            this.creditSats();
             this.renderCreditBalances();
             this.openModal('modalCredits');
             if (live && !live.paid && !live.polling) this.pollInvoice(live);
             this.resumeInvoices().catch(() => { });
+        },
+
+        showCreditStep1() {
+            $('creditStep1').hidden = false;
+            $('creditStep2').hidden = true;
+            $('creditBack').hidden = true;
+            $('creditsTitle').textContent = t('Credits');
+            this.renderCreditBalances();
+        },
+
+        setCreditTier(tier, amount) {
+            if (tier !== 'standard' && tier !== 'pro') return;
+            if (this.invoice && !this.invoice.paid && this.invoice.tier !== tier) this.resetInvoice();
+            this.creditTier = tier;
+            $('creditStep1').hidden = true;
+            $('creditStep2').hidden = false;
+            $('creditBack').hidden = false;
+            $('creditsTitle').textContent = tier === 'pro' ? t('Add Pro credits') : t('Add Standard credits');
+            if (!this.invoice) {
+                $('creditAmount').value = amount > 0 ? amount : CREDIT_DEFAULT;
+                $('creditStatus').textContent = '';
+            }
+            this.renderCreditHave();
+            this.renderCreditPresets();
+            this.creditSats();
+            if (!this.models) {
+                const loading = this.loadMentionModels();
+                if (loading) loading.then(() => {
+                    if ($('creditStep2').hidden || this.creditTier !== tier) return;
+                    this.renderCreditPresets();
+                    this.creditSats();
+                });
+            }
+        },
+
+        creditBack() {
+            if (this.invoice && !$('invoiceBox').hidden) {
+                this.resetInvoice();
+                $('creditStatus').textContent = '';
+                this.creditSats();
+                return;
+            }
+            this.showCreditStep1();
+        },
+
+        renderCreditHave() {
+            const tier = this.creditTier === 'pro' ? 'pro' : 'standard';
+            const value = this.balance[tier];
+            const price = t('{n} sats per credit', { n: num(C.satsPerCredit[tier]) });
+            const have = value == null ? '' : (tier === 'pro'
+                ? t('You have {n} Pro credits', { n: creditAmount(value) })
+                : t('You have {n} Standard credits', { n: creditAmount(value) }));
+            $('creditHave').textContent = have ? have + ' · ' + price : price;
+        },
+
+        renderCreditPresets() {
+            const grid = $('amountGrid');
+            grid.innerHTML = '';
+            const tier = this.creditTier === 'pro' ? 'pro' : 'standard';
+            for (const n of CREDIT_PRESETS[tier]) {
+                const sats = n * C.satsPerCredit[tier];
+                const extra = this.creditsWithBonus(n, sats) - n;
+                const b = el('button', 'credit-preset');
+                b.type = 'button';
+                b.dataset.credits = String(n);
+                b.appendChild(el('span', 'credit-preset-main',
+                    t('{credits} credits · {sats} sats', { credits: num(n), sats: num(sats) })));
+                if (extra > 0) b.appendChild(el('span', 'credit-preset-bonus', t('+{n} bonus', { n: num(extra) })));
+                b.addEventListener('click', () => { $('creditAmount').value = n; this.creditSats(); });
+                grid.appendChild(b);
+            }
+            this.markCreditPreset();
+        },
+
+        markCreditPreset() {
+            const credits = parseInt($('creditAmount').value, 10) || 0;
+            for (const b of document.querySelectorAll('#amountGrid .credit-preset')) {
+                const on = Number(b.dataset.credits) === credits;
+                b.classList.toggle('is-active', on);
+                b.setAttribute('aria-pressed', String(on));
+            }
         },
 
         keptInvoices() {
@@ -9979,7 +10339,7 @@
                         }
                         this.toast(tier === 'pro'
                             ? t('A payment from earlier arrived: {n} Pro credits added.', { n: num(kept.credits || 0) })
-                            : t('A payment from earlier arrived: {n} credits added.', { n: num(kept.credits || 0) }));
+                            : t('A payment from earlier arrived: {n} Standard credits added.', { n: num(kept.credits || 0) }));
                     } else if (data && /already claimed/i.test(data.error || '')) {
                         this.forgetInvoice(kept.invoiceId);
                     }
@@ -9990,46 +10350,21 @@
         },
 
         renderCreditBalances() {
-            const box = $('creditBalances');
-            if (!box) return;
-            box.innerHTML = '';
+            if (!$('creditBalances')) return;
+            for (const tier of ['standard', 'pro']) {
+                const value = this.balance[tier];
+                const pro = tier === 'pro';
+                $(pro ? 'creditHavePro' : 'creditHaveStandard').textContent =
+                    value == null ? '—' : t('{n} credits', { n: creditAmount(value) });
+                $(pro ? 'creditPricePro' : 'creditPriceStandard').textContent =
+                    t('{n} sats per credit', { n: num(C.satsPerCredit[tier]) });
+            }
+            const onFree = this.onFreeAllowance();
             const free = this.freeLeft();
-            const rows = [
-                ['standard', t('Standard'), this.balance.standard],
-                ['pro', t('Pro'), this.balance.pro]
-            ];
-            for (const [tier, label, value] of rows) {
-                const cell = el('button', 'credit-balance'
-                    + (this.creditTier === tier ? ' is-active' : ''));
-                cell.type = 'button';
-                cell.dataset.act = 'credit-tier';
-                cell.dataset.tier = tier;
-                cell.setAttribute('aria-pressed', String(this.creditTier === tier));
-                cell.title = tier === 'pro' ? t('Buy Pro credits') : t('Buy Standard credits');
-                cell.appendChild(el('span', 'credit-balance-label', label));
-                cell.appendChild(el('span', 'credit-balance-value',
-                    value == null ? '—' : t('{n} credits', { n: creditAmount(value) })));
-                if (tier === 'standard' && !value && free != null) {
-                    cell.appendChild(el('span', 'credit-balance-free',
-                        t('{n} free left today', { n: num(free) })));
-                }
-                box.appendChild(cell);
-            }
-        },
-
-        setCreditTier(tier) {
-            if (tier !== 'standard' && tier !== 'pro') return;
-            this.creditTier = tier;
-            this.syncCreditTier();
-            this.creditSats();
-        },
-
-        syncCreditTier() {
-            for (const b of document.querySelectorAll('#creditTier .tier-btn, #creditBalances .credit-balance')) {
-                const on = b.dataset.tier === this.creditTier;
-                b.classList.toggle('is-active', on);
-                b.setAttribute('aria-pressed', String(on));
-            }
+            $('creditFree').hidden = !onFree;
+            $('creditFree').textContent = !onFree ? ''
+                : (free != null ? t('Free replies left today: {n}.', { n: num(free) }) : t('You\'re on today\'s free replies.'));
+            if (!$('creditStep2').hidden) this.renderCreditHave();
         },
 
         showInvoice(invoice) {
@@ -10037,6 +10372,7 @@
             $('invoiceOpen').href = 'lightning:' + invoice.pr;
             try { QR.draw($('invoiceQr'), invoice.pr.toUpperCase(), { width: 240 }); } catch (_) { }
             $('invoiceBox').hidden = false;
+            $('creditPick').hidden = true;
             $('creditCheck').hidden = false;
             $('creditBuy').textContent = invoice.paid ? t('Add my credits') : t('New invoice');
         },
@@ -10044,6 +10380,7 @@
         resetInvoice() {
             this.invoice = null;
             $('invoiceBox').hidden = true;
+            $('creditPick').hidden = false;
             $('invoiceText').value = '';
             $('invoiceOpen').href = '#';
             const canvas = $('invoiceQr');
@@ -10081,6 +10418,11 @@
                 || t('Not paid yet. Finish paying in your wallet, then tap it again.'), 'warn');
         },
 
+        creditsWithBonus(credits, sats) {
+            const permille = Math.round((1 + this.bulkBonus(sats)) * 1000);
+            return Math.floor((credits * permille) / 1000);
+        },
+
         bulkBonus(sats) {
             const rows = (this.models && this.models.bulkBonus) || [];
             const key = this.creditTier === 'pro' ? 'proSats' : 'standardSats';
@@ -10102,12 +10444,13 @@
                     t('That invoice was for a different amount. Create a new one.'), 'warn');
             }
             this.renderCreditPricingNote();
+            this.markCreditPreset();
             if (!credits) { $('creditSats').textContent = ''; return; }
             const bonus = this.bulkBonus(sats);
-            const got = Math.floor(credits * (1 + bonus));
+            const got = this.creditsWithBonus(credits, sats);
             const line = this.creditTier === 'pro'
                 ? t('{credits} Pro credits = {sats} sats', { credits: num(credits), sats: num(sats) })
-                : t('{credits} credits = {sats} sats', { credits: num(credits), sats: num(sats) });
+                : t('{credits} Standard credits = {sats} sats', { credits: num(credits), sats: num(sats) });
             $('creditSats').textContent = got > credits
                 ? line + ' ' + t('— you get {n}, with the {pct}% bulk bonus',
                     { n: num(got), pct: num(Math.round(bonus * 100)) })
@@ -10194,10 +10537,16 @@
                 this.renderCreditBalances();
                 this.resetInvoice();
                 this.modalStatus('creditStatus', anonPk && !here
-                    ? t('Credited to the throwaway key: {balance}. Start an anonymous chat to spend them.',
-                        { balance: creditAmount(data.balance) })
-                    : t('Credited. Balance: {balance}. Create a new invoice to buy more.',
-                        { balance: creditAmount(data.balance) }), 'ok');
+                    ? (invoice.tier === 'pro'
+                        ? t('Credited to the throwaway key: {balance} Pro credits. Start an anonymous chat to spend them.',
+                            { balance: creditAmount(data.balance) })
+                        : t('Credited to the throwaway key: {balance} Standard credits. Start an anonymous chat to spend them.',
+                            { balance: creditAmount(data.balance) }))
+                    : (invoice.tier === 'pro'
+                        ? t('Credited. Pro balance: {balance}. Create a new invoice to buy more.',
+                            { balance: creditAmount(data.balance) })
+                        : t('Credited. Standard balance: {balance}. Create a new invoice to buy more.',
+                            { balance: creditAmount(data.balance) })), 'ok');
                 return true;
             }
             if (data && /already claimed/i.test(data.error || '')) {
@@ -10635,9 +10984,21 @@
 
         /// Keeps the on-screen copy in step when it is the same chat.
         patchChat(conv, patch) {
+            if (this.conv && conv && conv.id === this.conv.id) return this.patchCurrent(patch);
             const next = Store.updateConversation(conv.id, patch);
             if (this.conv && next && next.id === this.conv.id) this.conv = next;
             return next;
+        },
+
+        patchCurrent(patch) {
+            const conv = this.conv;
+            if (!conv) return null;
+            const change = Object.assign({}, patch);
+            const next = Store.updateConversation(conv.id, Object.assign({}, change));
+            if (next) return next;
+            delete change.silent;
+            const kept = Object.assign({}, conv, change, { updatedAt: Date.now() });
+            return Store.reviveConversation(kept) || kept;
         },
 
         async clearChat(target) {
@@ -10645,11 +11006,15 @@
             const snap = this.chatSnapshot(conv);
             // A fresh root id resets the model's context, since the worker scopes history to it.
             const rootId = window.NymbotHex.hex(crypto.getRandomValues(new Uint8Array(32)));
+            const cleared = Store.messages(conv.id).map(m => m && m.id).filter(Boolean);
             Store.saveMessages(conv.id, []);
             Store.setThread(conv.id, []);
             const next = this.patchChat(conv, { rootId, seed: null, stats: { messages: 0, credits: 0 } });
-            if (this.conv && next.id === this.conv.id) this.renderMessages();
-            this.toastUndo(t('Cleared.'), () => this.restoreSnapshot(snap));
+            if (this.conv && next && next.id === this.conv.id) this.renderMessages();
+            this.toastUndo(t('Cleared.'), () => this.restoreSnapshot(snap), () => {
+                const back = new Set(Store.messages(conv.id).map(m => m && m.id));
+                for (const id of cleared) if (!back.has(id)) Store.bury(id);
+            });
         },
 
         async renameChat(target) {
@@ -10737,7 +11102,7 @@
                 { label: t('Keyboard shortcuts'), hint: '', run: () => this.openShortcuts() },
                 { label: t('About Nymbot'), hint: '', run: () => this.openAbout() },
                 { label: t('API keys'), hint: '', run: () => this.openApi() },
-                { label: t('Buy credits'), hint: '', run: () => this.openCredits() },
+                { label: t('Credits'), hint: '', run: () => this.openCredits() },
                 { label: t('Anonymous chat'), hint: '', run: this.paidOnly(() => this.openAnon(), true) },
                 { label: t('Identity'), hint: '', run: () => this.openSettings() },
                 { label: t('Chat statistics'), hint: '', run: () => this.openStats() },
@@ -11147,6 +11512,29 @@
             this._toastTimer = setTimeout(() => { node.hidden = true; }, 4000);
         },
 
+        toastAction(text, label, run) {
+            this.commitToast();
+            const node = $('toast');
+            node.innerHTML = '';
+            node.appendChild(el('span', null, text));
+            const button = el('button', 'toast-undo', label);
+            button.type = 'button';
+            button.addEventListener('click', () => {
+                node.hidden = true;
+                clearTimeout(this._toastTimer);
+                try { run(); } catch (_) { }
+            });
+            node.appendChild(button);
+            node.hidden = false;
+            clearTimeout(this._toastTimer);
+            this._toastTimer = setTimeout(() => { node.hidden = true; }, 8000);
+        },
+
+        noProCredits(model) {
+            this.toastAction(t('{model} runs on Pro credits, and you have none yet.', { model }), t('Add Pro credits'),
+                () => this.runOffer('add-pro'));
+        },
+
         commitToast() {
             const commit = this._toastCommit;
             this._toastCommit = null;
@@ -11391,6 +11779,11 @@
                 'open-shortcuts': () => this.openShortcuts(),
                 'open-anon': () => this.openAnon(),
                 'open-credits': () => this.openCredits(),
+                'credit-add': (target) => this.setCreditTier(target.dataset.tier),
+                'credit-back': () => this.creditBack(),
+                'credit-redeem': () => { if (window.NymbotGift) window.NymbotGift.openRedeem(this, ''); },
+                'cost-add': (target) => this.openCredits({ tier: target.dataset.tier === 'pro' ? 'pro' : 'standard' }),
+                'model-add-pro': () => this.runOffer('add-pro'),
                 'toggle-research': () => Research.toggle(this),
                 'toggle-web': () => {
                     this.saveSettings({ webSearch: !this.settings.webSearch });
@@ -11426,13 +11819,13 @@
                 'repo-browse-close': () => this.closeRepoBrowse(),
                 'repo-reset': () => this.resetRepoForm(),
                 'repo-none': () => {
-                    this.conv = Store.updateConversation(this.conv.id, { repoIds: [] });
+                    this.conv = this.patchCurrent({ repoIds: [] });
                     this.renderRepos();
                     this.refreshToolbar();
                     this.renderList();
                 },
                 'repo-all': () => {
-                    this.conv = Store.updateConversation(this.conv.id, { repoIds: Store.repos().map(r => r.id) });
+                    this.conv = this.patchCurrent({ repoIds: Store.repos().map(r => r.id) });
                     this.renderRepos();
                     this.refreshToolbar();
                     this.renderList();
@@ -11440,7 +11833,7 @@
                 'persona-save': () => this.savePersona(),
                 'persona-reset': () => this.resetPersonaForm(),
                 'persona-off': () => {
-                    this.conv = Store.updateConversation(this.conv.id, { personaId: null });
+                    this.conv = this.patchCurrent({ personaId: null });
                     this.refreshToolbar();
                     this.renderPersonas();
                 },
@@ -11471,7 +11864,6 @@
                     await Anon.rotate(true);
                     this.openAnon();
                 },
-                'credit-tier': (target) => this.setCreditTier(target.dataset.tier),
                 'credit-buy': () => this.buyCredits(),
                 'credit-check': () => this.checkPaid(),
                 // The recovery code derives the PQ key, so it is covered like the nsec.
@@ -11704,6 +12096,10 @@
                 const pasted = data.getData('text/plain') || '';
                 if (!Attach.pasteIsLong(pasted)) return;
                 e.preventDefault();
+                if (window.NymLongText.bodyCost(pasted) > window.NymLongText.LONG_MAX) {
+                    this.toast(Chat.overLimitMessage(pasted));
+                    return;
+                }
                 this.attachments = this.attachments.concat([Attach.fromText(pasted)]);
                 this.renderAttachments();
                 this.updateHints();
@@ -11754,7 +12150,10 @@
                     }
                     const text = dt.getData('text/plain') || '';
                     if (!text.trim()) return;
-                    if (Attach.pasteIsLong(text)) {
+                    if (window.NymLongText.bodyCost(text) > window.NymLongText.LONG_MAX) {
+                        this.toast(Chat.overLimitMessage(text));
+                        return;
+                    } else if (Attach.pasteIsLong(text)) {
                         this.attachments = this.attachments.concat([Attach.fromText(text)]);
                         this.renderAttachments();
                     } else {
@@ -11788,11 +12187,11 @@
             });
 
             $('artifactBody').addEventListener('input', () => {
-                if (!this.artifact) return;
+                if (!this.artifact || this.artifact.attachment) return;
                 $('artifactSave').hidden = $('artifactBody').value === this.artifact.body;
             });
             $('artifactTitle').addEventListener('change', () => {
-                if (!this.artifact) return;
+                if (!this.artifact || this.artifact.attachment) return;
                 const updated = Artifacts.rename(this.conv.id, this.artifact.id,
                     $('artifactTitle').value.trim() || this.artifact.title);
                 if (updated) {

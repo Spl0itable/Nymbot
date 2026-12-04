@@ -8,6 +8,7 @@
     const WAIT_MS = 90000;
     const BYTES_PER_TOKEN = 4;
     const KEEP_DONE = 500;
+    const HISTORY_RESERVE = 65536;
 
     function isHigh(c) { return c >= 0xD800 && c <= 0xDBFF; }
     function isLow(c) { return c >= 0xDC00 && c <= 0xDFFF; }
@@ -98,6 +99,12 @@
         const out = Math.max(0, Math.floor(Number(maxOut) || 0));
         const limit = out > 0 && out < ctx ? ctx - out : Math.floor(ctx * 3 / 4);
         return { ok: tokens <= limit, tokens, limit, context: ctx };
+    }
+
+    function historyRoom(cost, context, maxOut) {
+        const limit = contextCheck(0, context, maxOut).limit;
+        if (!(limit > 0)) return 0;
+        return Math.max(0, Math.min(LONG_MAX, limit * BYTES_PER_TOKEN - HISTORY_RESERVE - Math.max(0, Number(cost) || 0)));
     }
 
     function chunksFor(text, limitTokens) {
@@ -192,7 +199,7 @@
     }
 
     root.NymLongText = {
-        BODY_MAX, LONG_MAX, PARTS_MAX, WAIT_MS, BYTES_PER_TOKEN, FOLD_SHOWN,
-        bodyCost, split, head, fold, check, tokensFor, contextCheck, chunksFor, partOf, assembler
+        BODY_MAX, LONG_MAX, PARTS_MAX, WAIT_MS, BYTES_PER_TOKEN, FOLD_SHOWN, HISTORY_RESERVE,
+        bodyCost, split, head, fold, check, tokensFor, contextCheck, historyRoom, chunksFor, partOf, assembler
     };
 })(typeof window !== 'undefined' ? window : globalThis);

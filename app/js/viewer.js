@@ -38,7 +38,6 @@
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'viewer-btn ' + cls;
-        b.title = label;
         b.setAttribute('aria-label', label);
         const Icons = window.NymbotIcons;
         if (Icons && Icons.node) b.appendChild(Icons.node(icon, { size: 20 }));

@@ -11,6 +11,7 @@ import '../../core/theme/theme.dart';
 import '../nym_glyph.dart';
 import '../nym_glyphs.dart';
 import 'models_sheet.dart';
+import 'personas_sheet.dart' show personaIconName;
 import 'sheet.dart';
 
 Future<void> showBotsSheet(BuildContext context) => showNymSheet<void>(
@@ -288,7 +289,9 @@ class _BotsSheetState extends State<_BotsSheet> {
               children: [
                 for (final name in kNymPersonaGlyphs)
                   ChoiceChip(
+                    key: ValueKey('bot-icon-$name'),
                     label: NymGlyph(name, size: 17),
+                    tooltip: personaIconName(name),
                     selected: _icon == name,
                     visualDensity: VisualDensity.compact,
                     onSelected: (_) => setState(() => _icon = name),

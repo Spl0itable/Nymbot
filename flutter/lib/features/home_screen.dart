@@ -25,6 +25,7 @@ import '../services/dev_contact.dart';
 import '../services/dictation.dart';
 import '../services/gifts.dart';
 import '../services/git_review.dart';
+import '../services/plan.dart';
 import '../services/pr_watch.dart';
 import '../services/incoming.dart';
 import '../services/mentions.dart';
@@ -39,6 +40,7 @@ import 'tasks_pane.dart';
 import 'transcript_sheet.dart';
 import 'caps_sheet.dart';
 import 'conv_badge.dart';
+import 'credit_notes.dart';
 import 'code_frame.dart';
 import 'dictation_wave.dart';
 import 'doc_tray.dart';
@@ -65,6 +67,7 @@ import 'command_palette.dart';
 import 'delete_account.dart';
 import 'desktop_layout.dart';
 import 'duo_rail.dart';
+import 'label_button.dart';
 import 'command_sheet.dart';
 import 'markdown_body.dart';
 import 'media_viewer.dart';
@@ -158,6 +161,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  static const double _titleRoom = 280;
+  static const double _tasksBadgeRoom = 36;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _drawerKey = GlobalKey<_ChatDrawerState>();
   bool _drawerOpen = false;
@@ -261,7 +266,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _sayModel() {
     final text = _app?.modelNote.value;
-    if (text != null) _say(text);
+    if (text == null) return;
+    final tier = _app?.modelNote.add;
+    if (tier == null || creditPurchasesDisabled) {
+      _say(text);
+      return;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        content: UiText(text),
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(
+          label: addCreditsLabel(tier),
+          onPressed: () => unawaited(showCreditsSheet(context, tier: tier)),
+        ),
+      ));
   }
 
   @override
@@ -793,7 +814,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     if (cmd == 'research') {
       if (app.activeModel == null) {
-        await app.note(Research.needsPro());
+        await app.note(Research.needsPro(), credit: const {'kind': 'pick'});
         return true;
       }
       if (arg.isNotEmpty) return false;
@@ -1369,8 +1390,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<({bool stop, List<String>? chunks})> _longTextGate(
       AppController app, Conversation conv, String text) async {
-    final cost = WireLimits.bodyCost(text);
+    final sent = WireLimits.bodyCost(text);
     final model = app.longTextModel(conv);
+    final cost = sent + app.heldCost(conv, sent, model.context, model.out);
     final got = WireLimits.contextCheck(cost, model.context, model.out);
     if (got.ok) return (stop: false, chunks: null);
     final fitting = [
@@ -2144,6 +2166,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     MediaQuery.paddingOf(context).top + kToolbarHeight),
                 regions) -
             MediaQuery.paddingOf(context).right;
+    final searchName = t('Search');
+    final barRoom = (desktop ? size.width - kSidebarWidth - 1 : size.width - kToolbarHeight) -
+        barClear -
+        2 * NavigationToolbar.kMiddleSpacing -
+        kMinInteractiveDimension -
+        LabelButton.widthOf(context, t('Tasks'), iconSize: 20) -
+        _tasksBadgeRoom -
+        LabelButton.widthOf(context, searchName, iconSize: 20);
+    final wideBar = barRoom >= _titleRoom;
     final heading = conv?.support ?? false
         ? t('Support')
         : conv == null || conv.title.isEmpty
@@ -2206,10 +2237,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
             actions: strip != null ? const [] : [
-              TasksButton(open: _tasksOpen, onPressed: () => _openTasks(context)),
-              IconButton(
+              TasksButton(
+                  open: _tasksOpen,
+                  labelled: wideBar,
+                  onPressed: () => _openTasks(context)),
+              LabelButton(
+                key: const ValueKey('header-search'),
                 icon: const NymGlyph('search', size: 20),
+                label: searchName,
                 tooltip: t('Search everything'),
+                labelled: wideBar,
+                plain: true,
                 onPressed: () => _openSearch(),
               ),
               IconButton(
@@ -2611,6 +2649,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               onPrWatch: m.checkpoint == null ? null : (job) => _prWatch(m, job),
               onPrFix: m.prWatch?['offer'] == true ? () => _prFix(m) : null,
               prFixCap: PrWatch.fixCap(app.settings.prFixCap),
+              approvalCost: (m.pendingTool != null && (m.pendingTool!['state'] ?? 'waiting') == 'waiting') ||
+                      (m.proposal != null && Plan.pending(m.proposal))
+                  ? app.approvalCost(m)
+                  : null,
               onAllowTool: m.pendingTool == null ? null : () => app.allowPendingTool(m),
               onDenyTool: m.pendingTool == null ? null : () => app.denyPendingTool(m),
               onAnswer: m.ask == null ? null : (raw) => app.answerQuestion(m, raw),
@@ -2637,13 +2679,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               reveal: _revealId == m.id ? _revealAt : null,
               hasTranscript: covered,
             );
+            final credit = CreditNote.of(m);
             final extra = m.pending != null
                 ? PendingActions(message: m, onEdit: _takePending)
                 : m.runCap != null
                     ? RunCapActions(message: m)
                     : m.role == ChatRole.bot && m.steerOffer != null
                         ? SteerOfferActions(message: m)
-                        : null;
+                        : credit != null
+                            ? CreditActions(message: m, note: credit)
+                            : null;
             final out = KeyedSubtree(
               key: key,
               child: extra == null
@@ -2856,23 +2901,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     },
                                     size: 15),
                         tooltip: a.uploadError,
-                        label: Text(
-                          a.uploading
-                              ? '${a.name} · ${t('uploading…')}'
-                              : (a.uploadError != null
-                                  ? '${a.name} · ${t('not uploaded')}'
-                                  : '${a.name} · ${a.measure}'),
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: a.uploadError != null
-                                ? Theme.of(context).colorScheme.error
-                                : null,
+                        label: Semantics(
+                          label: a.viewable ? t('Open {name}', {'name': a.name}) : null,
+                          excludeSemantics: a.viewable,
+                          child: Text(
+                            a.uploading
+                                ? '${a.name} · ${t('uploading…')}'
+                                : (a.uploadError != null
+                                    ? '${a.name} · ${t('not uploaded')}'
+                                    : '${a.name} · ${a.measure}'),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: a.uploadError != null
+                                  ? Theme.of(context).colorScheme.error
+                                  : null,
+                            ),
                           ),
                         ),
-                        onPressed: ViewerItem.attachment(a) == null
-                            ? null
-                            : () => MediaViewer.openAttachments(
-                                context, app.attachments, a),
+                        onPressed: ViewerItem.attachment(a) != null
+                            ? () => MediaViewer.openAttachments(
+                                context, app.attachments, a)
+                            : a.viewable
+                                ? () => showAttachmentText(context, a)
+                                : null,
+                        deleteButtonTooltipMessage: t('Remove'),
                         onDeleted: () => app.removeAttachment(a.id),
                       ),
                   ],
@@ -2945,12 +2997,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         final run = _insertedRun(_lastInput, v);
                         if (run != null && Attachments.pasteIsLong(run)) {
                           final rest = _input.markdown.replaceFirst(run, '');
-                          app.addAttachment(Attachments.fromText(run,
-                              id: bytesToHex(randomBytes(8))));
+                          final refused = Attachments.pasteRefused(run);
+                          if (refused == null) {
+                            app.addAttachment(Attachments.fromText(run,
+                                id: bytesToHex(randomBytes(8))));
+                          }
                           _input.setMarkdown(rest);
                           _lastInput = _input.text;
                           final conv = app.current;
                           if (conv != null) app.store.setDraft(conv.id, rest);
+                          if (refused != null) _say(refused);
                           return;
                         }
                         _lastInput = v;
@@ -3062,10 +3118,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             else if (app.repoNeedsPro)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 6,
+                  children: [
+                    Text(
+                      t('Only a Pro model can read a repository — pick one with ?model, or this chat answers without it.'),
+                      style:
+                          TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                    ),
+                    TextButton(
+                      key: const ValueKey('repo-pick-pro'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        textStyle: const TextStyle(fontSize: 12),
+                      ),
+                      onPressed: () => unawaited(showModelsSheet(context)),
+                      child: Text(t('Pick a Pro model')),
+                    ),
+                  ],
+                ),
+              )
+            else if (app.settings.showCostEstimate &&
+                _input.markdown.trim().isNotEmpty &&
+                app.onFreeReplies)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  t('Only a Pro model can read a repository — pick one with ?model, or this chat answers without it.'),
-                  style:
-                      TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                  app.freeLeft == null
+                      ? t('Free reply')
+                      : t('Free reply · {n} left today', {'n': figure(app.freeLeft)}),
+                  key: const ValueKey('free-hint'),
+                  style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
                 ),
               )
             else if (app.settings.showCostEstimate && _input.markdown.trim().isNotEmpty)
@@ -3273,6 +3357,11 @@ class _ChatDrawer extends StatefulWidget {
 
 class _ChatDrawerState extends State<_ChatDrawer> {
   static const _menuOpenKey = 'menuOpen';
+  static const double _headStart = 16;
+  static const double _headEnd = 24;
+  static const double _headGap = 16;
+  static const double _markSize = 26;
+  static const double _markGap = 6;
   bool _libraryOpen = true;
   int? _artifactCount;
 
@@ -3442,51 +3531,70 @@ class _ChatDrawerState extends State<_ChatDrawer> {
     }
 
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 3.0);
+    final brand = TextStyle(
+      fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback,
+      fontSize: 16,
+      fontWeight: FontWeight.w600,
+      height: 1,
+      color: Theme.of(context).colorScheme.primary,
+    );
     final head = <Widget>[
-      ListTile(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const NymbotMark(size: 26),
-            const SizedBox(width: 6),
-            // Nudged optically: the antennae push the drawn body below its box's center.
-            Flexible(
-              child: Transform.translate(
-                offset: const Offset(0, 1.5),
-                child: Text(
-                  'Nymbot',
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    height: 1,
-                    color: Theme.of(context).colorScheme.primary,
+      LayoutBuilder(builder: (context, box) {
+        final fresh = t('New');
+        final room = box.maxWidth -
+            _headStart -
+            _headEnd -
+            _headGap -
+            kMinInteractiveDimension -
+            _markSize -
+            _markGap -
+            LabelButton.textWidth(context, 'Nymbot', brand);
+        return ListTile(
+          contentPadding: const EdgeInsetsDirectional.only(
+              start: _headStart, end: _headEnd),
+          horizontalTitleGap: _headGap,
+          title: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const NymbotMark(size: _markSize),
+              const SizedBox(width: _markGap),
+              // Nudged optically: the antennae push the drawn body below its box's center.
+              Flexible(
+                child: Transform.translate(
+                  offset: const Offset(0, 1.5),
+                  child: Text(
+                    'Nymbot',
+                    key: const ValueKey('drawer-brand'),
+                    overflow: TextOverflow.ellipsis,
+                    style: brand,
                   ),
                 ),
               ),
-            ),
-          ],
-        ),
-        trailing: widget.railed ? null : Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              icon: const NymGlyph('info', size: 20),
-              tooltip: t('About Nymbot'),
-              onPressed: () => showAboutSheet(context),
-            ),
-            IconButton(
-              icon: const NymGlyph('plus', size: 20),
-              tooltip: t('New chat'),
-              onPressed: () async {
-                await app.newConversation();
-                _close();
-              },
-            ),
-          ],
-        ),
-      ),
+            ],
+          ),
+          trailing: widget.railed ? null : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                icon: const NymGlyph('info', size: 20),
+                tooltip: t('About Nymbot'),
+                onPressed: () => showAboutSheet(context),
+              ),
+              LabelButton(
+                key: const ValueKey('drawer-new-chat'),
+                icon: const NymGlyph('plus', size: 20),
+                label: fresh,
+                tooltip: t('New chat'),
+                labelled: LabelButton.widthOf(context, fresh, iconSize: 20) <= room,
+                onPressed: () async {
+                  await app.newConversation();
+                  _close();
+                },
+              ),
+            ],
+          ),
+        );
+      }),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: TextField(
@@ -3661,15 +3769,29 @@ class _ChatDrawerState extends State<_ChatDrawer> {
             ],
           );
         }),
-        subtitle: Text(
-          widget.railed || app.standardBalance == null
-              ? t('{n} relays', {'n': app.relaysUp})
-              : t('{standard} Standard · {pro} Pro', {
-                  'standard': creditFigure(app.standardBalance),
-                  'pro': creditFigure(app.proBalance),
-                }),
-          style: const TextStyle(fontSize: 11),
-        ),
+        subtitle: widget.railed || app.standardBalance == null
+            ? Text(t('{n} relays', {'n': app.relaysUp}), style: const TextStyle(fontSize: 11))
+            : Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Semantics(
+                  button: true,
+                  child: InkWell(
+                    key: const ValueKey('drawer-balance'),
+                    borderRadius: BorderRadius.circular(4),
+                    onTap: () => showCreditsSheet(context),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Text(
+                        t('{standard} Standard · {pro} Pro', {
+                          'standard': creditFigure(app.standardBalance),
+                          'pro': creditFigure(app.proBalance),
+                        }),
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
         onTap: () => showIdentitySheet(context),
       ),
     ];

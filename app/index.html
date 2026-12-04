@@ -243,16 +243,16 @@
             <div class="sidebar-head">
                 <span class="brand" id="brand" title="Nymbot" role="img" aria-label="Nymbot"></span>
                 <div class="sidebar-head-actions">
-                    <button class="icon-btn" type="button" data-act="open-about" title="About Nymbot" aria-label="About Nymbot">
+                    <button class="icon-btn" type="button" data-act="open-about" aria-label="About Nymbot">
                         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="11" x2="12" y2="16.5"></line><line x1="12" y1="7.5" x2="12.01" y2="7.5"></line></svg>
                     </button>
-                    <button class="icon-btn" type="button" data-act="open-palette" title="Command palette" aria-label="Command palette">
+                    <button class="icon-btn" type="button" data-act="open-palette" aria-label="Command palette">
                         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                     </button>
-                    <button class="icon-btn" type="button" data-act="new-chat" title="New chat" aria-label="New chat">
+                    <button class="icon-btn" type="button" data-act="new-chat" aria-label="New chat">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                     </button>
-                    <button class="icon-btn only-narrow" type="button" data-act="close-sidebar" title="Close" aria-label="Close chats">
+                    <button class="icon-btn only-narrow" type="button" data-act="close-sidebar" aria-label="Close chats">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>
                     </button>
                 </div>
@@ -336,13 +336,15 @@
                 </button>
             </div>
             <div class="sidebar-foot">
-                <button class="who" type="button" data-act="open-settings">
-                    <img class="who-avatar" id="whoAvatar" alt="" hidden>
-                    <span class="who-text">
-                        <span class="who-nym" id="whoNym" data-i18n-skip></span>
-                        <span class="who-balance" id="whoBalance"></span>
-                    </span>
-                </button>
+                <div class="who-box">
+                    <button class="who" type="button" data-act="open-settings">
+                        <img class="who-avatar" id="whoAvatar" alt="" hidden>
+                        <span class="who-text">
+                            <span class="who-nym" id="whoNym" data-i18n-skip></span>
+                        </span>
+                    </button>
+                    <button class="who-balance" type="button" data-act="open-credits" id="whoBalance" hidden></button>
+                </div>
                 <span class="relay-dot" id="relayDot" title="Not connected to any relay" role="img" aria-label="Not connected to any relay"></span>
             </div>
         </aside>
@@ -363,11 +365,11 @@
                     <button class="btn btn-small" type="button" data-act="notice-try" id="noticeTry" hidden>Try it</button>
                     <a class="btn btn-small btn-ghost" id="noticeLink" target="_blank" rel="noopener noreferrer" hidden>Learn more</a>
                     <div class="notice-pager" id="noticePager" hidden>
-                        <button class="icon-btn" type="button" data-act="notice-prev" aria-label="Previous announcement" title="Previous announcement"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg></button>
+                        <button class="icon-btn" type="button" data-act="notice-prev" aria-label="Previous announcement"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg></button>
                         <span class="notice-pos" id="noticePos"></span>
-                        <button class="icon-btn" type="button" data-act="notice-next" aria-label="Next announcement" title="Next announcement"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg></button>
+                        <button class="icon-btn" type="button" data-act="notice-next" aria-label="Next announcement"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg></button>
                     </div>
-                    <button class="icon-btn notice-close" type="button" data-act="notice-dismiss" aria-label="Dismiss" title="Dismiss">&times;</button>
+                    <button class="icon-btn notice-close" type="button" data-act="notice-dismiss" aria-label="Dismiss">&times;</button>
                 </div>
             </div>
             <header class="chat-head">
@@ -377,11 +379,11 @@
                 <h1 class="chat-title" id="chatTitle">New chat</h1>
                 <span class="chat-badge" id="chatPersona" hidden></span>
                 <button class="chat-badge chat-cap" type="button" id="chatCap" data-act="open-caps" title="Spending caps for this chat" hidden></button>
-                <button class="icon-btn tasks-btn" type="button" data-act="open-tasks" id="tasksBtn" title="Tasks" aria-label="Tasks" aria-controls="tasksPanel" aria-expanded="false">
+                <button class="icon-btn tasks-btn" type="button" data-act="open-tasks" id="tasksBtn" aria-label="Tasks" aria-controls="tasksPanel" aria-expanded="false">
                     <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3.5 6.5 5.2 8.2 8 5"></polyline><line x1="11" y1="6.5" x2="20.5" y2="6.5"></line><polyline points="3.5 12.5 5.2 14.2 8 11"></polyline><line x1="11" y1="12.5" x2="20.5" y2="12.5"></line><circle cx="5.6" cy="18.5" r="1.6"></circle><line x1="11" y1="18.5" x2="20.5" y2="18.5"></line></svg>
                     <span class="tasks-badge" hidden></span>
                 </button>
-                <button class="icon-btn" type="button" data-act="find-in-chat" title="Find in this chat" aria-label="Find in this chat">
+                <button class="icon-btn" type="button" data-act="find-in-chat" aria-label="Find in this chat">
                     <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                 </button>
                 <button class="icon-btn" type="button" data-act="chat-menu" aria-label="Chat options">
@@ -422,7 +424,7 @@
                     <button class="tier-btn is-active" type="button" data-act="tier" data-tier="standard" role="tab">Standard</button>
                     <button class="tier-btn" type="button" data-act="tier" data-tier="pro" role="tab">Pro</button>
                 </div>
-                <button class="chip chip-menu" type="button" data-act="open-chip-menu" id="chipMenu" title="All settings for this chat" aria-label="All settings for this chat">
+                <button class="chip chip-menu" type="button" data-act="open-chip-menu" id="chipMenu" aria-label="All settings for this chat">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
                     <span class="chip-count" id="chipMenuCount" hidden></span>
                 </button>
@@ -501,7 +503,7 @@
                     </button>
                     <span class="toolbar-split" id="toolbarSplit" hidden aria-hidden="true"></span>
                 </div>
-                <button class="chip chip-buy" type="button" data-act="open-credits" id="chipBuy" title="Buy credits">
+                <button class="chip chip-buy" type="button" data-act="open-credits" id="chipBuy" title="Credits">
                     <svg class="chip-buy-bolt" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
                     <svg class="chip-buy-anon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle><line x1="3" y1="21" x2="21" y2="3"></line></svg>
                     <span class="chip-label" id="chipBuyLabel">Buy</span>
@@ -583,12 +585,12 @@
                 </div>
                 <div class="suggest" id="suggest" role="listbox" aria-label="Suggestions" hidden></div>
                 <div class="composer-row">
-                    <button class="composer-btn" type="button" data-act="attach" id="attachBtn" title="Attach a file" aria-label="Attach a file">
+                    <button class="composer-btn" type="button" data-act="attach" id="attachBtn" aria-label="Attach a file">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.05 12.25 20.2a5.5 5.5 0 0 1-7.78-7.78l9.2-9.2a3.67 3.67 0 0 1 5.18 5.18l-9.2 9.2a1.83 1.83 0 1 1-2.6-2.6l8.5-8.48"></path></svg>
                     </button>
                     <div class="composer-field">
                         <div id="input" class="composer-input" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message" spellcheck="true" placeholder="Ask something, or type ? for commands" enterkeyhint="send"></div>
-                        <button class="composer-btn mic-btn" type="button" data-act="dictate" id="micBtn" title="Dictate a message" aria-label="Dictate a message" aria-pressed="false" hidden>
+                        <button class="composer-btn mic-btn" type="button" data-act="dictate" id="micBtn" aria-label="Dictate a message" aria-pressed="false" hidden>
                             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0"></path><line x1="12" y1="18" x2="12" y2="22"></line></svg>
                         </button>
                     </div>
@@ -601,6 +603,7 @@
                 </div>
                 <div class="composer-foot">
                     <span class="composer-hint" id="costHint"></span>
+                    <button class="composer-hint-act" type="button" data-act="open-models" id="costHintAct" hidden>Pick a Pro model</button>
                     <span class="composer-hint composer-hint-right" id="lenHint"></span>
                 </div>
                 <input type="file" id="filePicker" multiple hidden
@@ -626,9 +629,13 @@
     <div class="modal" id="modalModels" hidden>
         <div class="modal-card">
             <header><h2 id="modelsTitle">Nymbot Pro model</h2><button class="icon-btn" data-act="close-modal" aria-label="Close">&times;</button></header>
+            <div class="model-balance" id="modelBalance" hidden>
+                <span id="modelBalanceText"></span>
+                <button class="btn btn-small" type="button" data-act="model-add-pro">Add</button>
+            </div>
             <div class="search-box">
                 <input type="search" id="modelSearch" placeholder="Search names and descriptions" autocomplete="off" aria-label="Search names and descriptions">
-                <button class="icon-btn search-clear" type="button" id="modelSearchClear" data-act="model-search-clear" aria-label="Clear search" title="Clear search" hidden>&times;</button>
+                <button class="icon-btn search-clear" type="button" id="modelSearchClear" data-act="model-search-clear" aria-label="Clear search" hidden>&times;</button>
             </div>
             <div class="filter-row" id="modelFilters">
                 <button class="pill is-active" type="button" data-act="model-filter" data-filter="all">All</button>
@@ -653,7 +660,7 @@
             <div class="model-list" id="modelList"></div>
             <p class="hint" id="modelsHint">An estimate for one reply at the rates shown: the low end is a short answer, the high end a long one. Whatever the model has to read pushes it up &mdash; web results, repository files, attachments, and a long chat behind you &mdash; and a task that takes several passes costs more again. You pay for the tokens actually used, never a flat price per message. A full breakdown of every model and what it costs is in the <a href="https://nymbot.ai/docs/credits/" target="_blank" rel="noopener">pricing knowledge base</a>.</p>
             <footer>
-                <button class="btn" type="button" data-act="model-off" id="modelOff">Auto-routed (standard)</button>
+                <button class="btn" type="button" data-act="model-off" id="modelOff">Use Standard (Nymbot picks the model)</button>
             </footer>
         </div>
     </div>
@@ -665,7 +672,7 @@
             <p class="hint" id="costNote"></p>
             <footer>
                 <button class="btn" type="button" data-act="open-stats">This chat so far&hellip;</button>
-                <button class="btn btn-primary" type="button" data-act="open-credits">Buy credits</button>
+                <button class="btn btn-primary" type="button" data-act="cost-add" id="costAdd">Add Standard credits</button>
             </footer>
         </div>
     </div>
@@ -1860,35 +1867,63 @@
 
     <div class="modal" id="modalCredits" hidden>
         <div class="modal-card">
-            <header><h2>Buy credits</h2><button class="icon-btn" data-act="close-modal" aria-label="Close">&times;</button></header>
-            <div class="credit-balances" id="creditBalances"></div>
-            <p class="modal-lede">Standard picks a model for you, per question. Pro answers with the one frontier model you choose. Separate balances, and neither converts into the other.</p>
-            <div class="tier-switch wide" id="creditTier">
-                <button class="tier-btn is-active" type="button" data-act="credit-tier" data-tier="standard" aria-pressed="true">Standard &middot; 10 sats</button>
-                <button class="tier-btn" type="button" data-act="credit-tier" data-tier="pro" aria-pressed="false">Pro &middot; 100 sats</button>
-            </div>
-            <div class="amount-grid" id="amountGrid"></div>
-            <label for="creditAmount">Credits</label>
-            <input type="number" id="creditAmount" min="1" value="50">
-            <div id="creditAnonRow">
-                <label class="check"><input type="checkbox" id="creditAnon"> Put them on a throwaway key, not your nym</label>
-                <p class="hint">Your nym never touches the payment. Spend them from an anonymous chat.</p>
-            </div>
-            <p class="modal-status" id="creditSats"></p>
-            <p class="hint" id="creditPricingNote"></p>
-            <div class="invoice" id="invoiceBox" hidden>
-                <canvas id="invoiceQr" width="240" height="240"></canvas>
-                <textarea id="invoiceText" readonly rows="3"></textarea>
-                <div class="gate-actions">
-                    <button class="btn btn-small" type="button" data-act="copy" data-target="invoiceText">Copy invoice</button>
-                    <a class="btn btn-small" id="invoiceOpen" href="#">Open in wallet</a>
+            <header>
+                <button class="btn btn-ghost btn-small credit-back" type="button" data-act="credit-back" id="creditBack" hidden>Back</button>
+                <h2 id="creditsTitle">Credits</h2>
+                <button class="icon-btn" data-act="close-modal" aria-label="Close">&times;</button>
+            </header>
+            <div class="credit-step" id="creditStep1">
+                <p class="modal-lede" id="creditReason" hidden></p>
+                <p class="credit-free" id="creditFree" hidden></p>
+                <div class="credit-cards" id="creditBalances">
+                    <section class="credit-card" data-tier="standard">
+                        <h3 class="credit-card-name">Standard</h3>
+                        <p class="credit-card-amount" id="creditHaveStandard"></p>
+                        <p class="credit-card-what">Everyday answers. Nymbot picks a fast model for each question.</p>
+                        <p class="credit-card-price" id="creditPriceStandard"></p>
+                        <button class="btn btn-primary" type="button" data-act="credit-add" data-tier="standard">Add Standard credits</button>
+                    </section>
+                    <section class="credit-card is-pro" data-tier="pro">
+                        <h3 class="credit-card-name">Pro</h3>
+                        <p class="credit-card-amount" id="creditHavePro"></p>
+                        <p class="credit-card-what">The model you choose, like Claude, GPT or Gemini, plus repositories, deep research, video and frontier image models.</p>
+                        <p class="credit-card-price" id="creditPricePro"></p>
+                        <button class="btn btn-primary" type="button" data-act="credit-add" data-tier="pro">Add Pro credits</button>
+                    </section>
                 </div>
+                <p class="hint">The two balances are separate: Standard credits pay for Standard replies, Pro credits for Pro.</p>
+                <button class="credit-redeem" type="button" data-act="credit-redeem">Redeem a gift code</button>
             </div>
-            <p class="modal-status" id="creditStatus"></p>
-            <footer>
-                <button class="btn" type="button" data-act="credit-check" id="creditCheck" hidden>I&rsquo;ve paid</button>
-                <button class="btn btn-primary" type="button" data-act="credit-buy" id="creditBuy">Create invoice</button>
-            </footer>
+            <div class="credit-step" id="creditStep2" hidden>
+                <div id="creditPick">
+                    <p class="hint" id="creditHave"></p>
+                    <div class="credit-presets" id="amountGrid"></div>
+                    <label for="creditAmount">Other amount</label>
+                    <input type="number" id="creditAmount" min="1" value="50">
+                    <p class="modal-status" id="creditSats"></p>
+                    <details class="credit-more" id="creditMore">
+                        <summary>More options</summary>
+                        <div id="creditAnonRow">
+                            <label class="check"><input type="checkbox" id="creditAnon"> Put them on a throwaway key, not your nym</label>
+                            <p class="hint">Your nym never touches the payment. Spend them from an anonymous chat.</p>
+                        </div>
+                    </details>
+                </div>
+                <div class="invoice" id="invoiceBox" hidden>
+                    <canvas id="invoiceQr" width="240" height="240"></canvas>
+                    <textarea id="invoiceText" readonly rows="3"></textarea>
+                    <div class="gate-actions">
+                        <button class="btn btn-small" type="button" data-act="copy" data-target="invoiceText">Copy invoice</button>
+                        <a class="btn btn-small" id="invoiceOpen" href="#">Open in wallet</a>
+                    </div>
+                </div>
+                <p class="modal-status" id="creditStatus"></p>
+                <footer>
+                    <button class="btn" type="button" data-act="credit-check" id="creditCheck" hidden>I&rsquo;ve paid</button>
+                    <button class="btn btn-primary" type="button" data-act="credit-buy" id="creditBuy">Create invoice</button>
+                </footer>
+                <p class="hint" id="creditPricingNote"></p>
+            </div>
         </div>
     </div>
 
@@ -2216,6 +2251,7 @@
     <script src="/app/js/apikeys.js"></script>
     <script src="/app/js/support.js"></script>
     <script src="/app/js/chat-model.js"></script>
+    <script src="/app/js/tooltip.js"></script>
     <script src="/app/js/ui.js"></script>
     <script src="/app/js/sw-register.js"></script>
 </body>

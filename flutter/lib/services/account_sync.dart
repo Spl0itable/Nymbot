@@ -206,8 +206,14 @@ class AccountSync {
       final sha = hashOfUrl(out['url']);
       if (sha != null) out['sha256'] = sha;
     }
-    if (out['text'] is String) out.remove('omitted');
+    if (out['text'] is String) _unmark(out);
     return out;
+  }
+
+  static void _unmark(Map<String, dynamic> a) {
+    a.remove('omitted');
+    a.remove('cut');
+    a.remove('long');
   }
 
   static Map<String, dynamic> syncMessage(Map<String, dynamic> m) {
@@ -233,6 +239,8 @@ class AccountSync {
               for (final e in a.entries)
                 if (e.key != 'text') '${e.key}': e.value,
               'omitted': true,
+              'cut': utf8.encode(a['text'] as String).length,
+              'long': WireLimits.split(a['text'] as String, longRowBytes).length,
             }
           else
             a,
@@ -272,7 +280,7 @@ class AccountSync {
           final back = <String, dynamic>{
             for (final key in localOnly)
               if (own[key] != null && a[key] == null) key: own[key],
-            if (a['omitted'] == true && own['text'] is String)
+            if (a['text'] == null && own['text'] is String)
               'text': own['text'],
           };
           if (back.isEmpty) return a;
@@ -281,7 +289,7 @@ class AccountSync {
             for (final e in a.entries) '${e.key}': e.value,
             ...back,
           };
-          if (copy['text'] is String) copy.remove('omitted');
+          if (copy['text'] is String) _unmark(copy);
           return copy;
         }(),
     ];
@@ -307,14 +315,26 @@ class AccountSync {
   static String longKey(String chatId, String msgId, int index) =>
       '$_longPrefix${jsonEncode([chatId, msgId, index])}';
 
+  static String attachmentKey(String chatId, String msgId, String attachmentId, int index) =>
+      '$_longPrefix${jsonEncode([chatId, msgId, index, attachmentId])}';
+
   static List<Object?>? _longKeyOf(String key) {
     if (!key.startsWith(_longPrefix)) return null;
     try {
       final v = jsonDecode(key.substring(_longPrefix.length));
-      if (v is List && v.length == 3 && v[0] is String && v[1] is String && v[2] is int) return v;
+      if (v is List &&
+          (v.length == 3 || (v.length == 4 && v[3] is String)) &&
+          v[0] is String &&
+          v[1] is String &&
+          v[2] is int) {
+        return v;
+      }
     } catch (_) {}
     return null;
   }
+
+  static bool _holds(List<ChatMessage> msgs, List<Object?> k) =>
+      msgs.any((m) => m.id == k[1] && (k.length < 4 || m.attachments.any((a) => a.id == k[3])));
 
   static Map<String, dynamic> _longRows(
       String chatId, List<ChatMessage> full, List<Map<String, dynamic>> sent) {
@@ -339,6 +359,31 @@ class AccountSync {
         };
       }
     }
+    for (final m in sent) {
+      final id = m['id'];
+      final list = m['attachments'];
+      final own = byId[id];
+      if (id is! String || list is! List || own == null) continue;
+      for (final a in list) {
+        if (a is! Map || a['omitted'] != true || a['id'] is! String) continue;
+        final n = a['long'] is num ? (a['long'] as num).toInt() : 0;
+        final cut = a['cut'] is num ? (a['cut'] as num).toInt() : 0;
+        final text = own.attachments.where((x) => x.id == a['id']).firstOrNull?.text;
+        if (n < 1 || cut <= 0 || text == null) continue;
+        final pieces = WireLimits.split(text, longRowBytes);
+        if (pieces.length != n) continue;
+        for (var i = 0; i < pieces.length; i++) {
+          out[attachmentKey(chatId, id, a['id'] as String, i + 1)] = {
+            'id': chatId,
+            'x': id,
+            'a': a['id'],
+            'part': [i + 1, n],
+            'of': cut,
+            'text': pieces[i],
+          };
+        }
+      }
+    }
     return out;
   }
 
@@ -353,9 +398,11 @@ class AccountSync {
       final i = (part[0] as num).toInt();
       final n = (part[1] as num).toInt();
       final of = row['of'] is num ? (row['of'] as num).toInt() : -1;
-      if (row['id'] != k[0] || row['x'] != k[1] || i != k[2] || n < 2 || i < 1 || i > n) continue;
-      final set = sets.putIfAbsent(
-          '${k[0]}\n${k[1]}', () => _LongJoin(k[0] as String, k[1] as String, n, of));
+      final att = k.length == 4 ? k[3] as String : null;
+      if (row['id'] != k[0] || row['x'] != k[1] || i != k[2] || n < (att == null ? 2 : 1) || i < 1 || i > n) continue;
+      if (att != null && row['a'] != att) continue;
+      final set = sets.putIfAbsent(att == null ? '${k[0]}\n${k[1]}' : '${k[0]}\n${k[1]}\n$att',
+          () => _LongJoin(k[0] as String, k[1] as String, n, of, att));
       if (set.n != n || set.of != of) {
         set.bad = true;
         continue;
@@ -383,7 +430,7 @@ class AccountSync {
     if (joined.isEmpty) return msgs;
     return [
       for (final m in msgs)
-        () {
+        _attachmentsBack(chatId, () {
           final cut = m['cut'] is num ? (m['cut'] as num).toInt() : 0;
           final n = m['long'] is num ? (m['long'] as num).toInt() : 0;
           final got = joined['$chatId\n${m['id']}'];
@@ -392,8 +439,29 @@ class AccountSync {
           copy.remove('cut');
           copy.remove('long');
           return copy;
+        }(), joined),
+    ];
+  }
+
+  static Map<String, dynamic> _attachmentsBack(
+      String chatId, Map<String, dynamic> m, Map<String, _LongJoin> joined) {
+    final list = m['attachments'];
+    if (list is! List) return m;
+    var changed = false;
+    final back = [
+      for (final a in list)
+        () {
+          if (a is! Map || a['text'] is String) return a;
+          final got = joined['$chatId\n${m['id']}\n${a['id']}'];
+          final cut = a['cut'] is num ? (a['cut'] as num).toInt() : 0;
+          if (got == null || (cut > 0 && got.of != cut)) return a;
+          changed = true;
+          final copy = <String, dynamic>{for (final e in a.entries) '${e.key}': e.value, 'text': got.text};
+          _unmark(copy);
+          return copy;
         }(),
     ];
+    return changed ? {...m, 'attachments': back} : m;
   }
 
   static List<Map<String, dynamic>> fitMessages(
@@ -1198,7 +1266,10 @@ class AccountSync {
         continue;
       }
       final mine = _store.messages(set.chat);
-      if (!mine.any((m) => m.id == set.x && m.cut > 0)) continue;
+      final wants = set.a == null
+          ? mine.any((m) => m.id == set.x && m.cut > 0)
+          : mine.any((m) => m.id == set.x && m.attachments.any((x) => x.id == set.a && x.text == null));
+      if (!wants) continue;
       await _store.saveMessages(set.chat, [
         for (final m in _rejoined(set.chat, [for (final m in mine) _msgToWire(m, null)], joined,
             needLong: false))
@@ -1363,8 +1434,8 @@ class AccountSync {
   Future<Map<String, dynamic>?> _pull({bool full = false, int? gen}) async {
     bool stale() => gen != null && !_live(gen);
     _load();
-    final data = await _storage.settingsGet(_identity.signer,
-        since: full ? null : since());
+    final data = await _storage.settingsRead(_identity.signer,
+        since: full ? null : since(), onPage: _beat, stop: stale);
     if (stale()) return null;
     _beat();
     final categories = data == null ? null : data['categories'];
@@ -1648,15 +1719,18 @@ class AccountSync {
 
       final known = {...remote.keys, ..._names.values};
       final drop = <String>{};
+      final buried = _store.syncGraves();
       void emptied(Map<String, dynamic> into) {
         for (final key in known) {
-          if (key.startsWith('chat-') && !into.containsKey(key)) {
+          if (key.startsWith('chat-') &&
+              !into.containsKey(key) &&
+              buried.containsKey(key.substring(5))) {
             into[key] = {'id': '', 'messages': const []};
           }
           final lk = _longKeyOf(key);
           if (lk != null &&
               !into.containsKey(key) &&
-              !_store.messages(lk[0] as String).any((m) => m.id == lk[1])) {
+              !_holds(_store.messages(lk[0] as String), lk)) {
             drop.add(key);
           }
         }
@@ -1805,11 +1879,12 @@ class SyncRound {
 }
 
 class _LongJoin {
-  _LongJoin(this.chat, this.x, this.n, this.of);
+  _LongJoin(this.chat, this.x, this.n, this.of, [this.a]);
   final String chat;
   final String x;
   final int n;
   final int of;
+  final String? a;
   final Map<int, String> parts = {};
   bool bad = false;
   String text = '';

@@ -9,6 +9,7 @@ import '../models/artifact.dart';
 import '../models/conversation.dart';
 import '../models/model_maker.dart';
 import '../models/workspace.dart';
+import '../services/chat_engine.dart' show ApprovalCost;
 import '../services/wire_limits.dart';
 import '../services/server_runs.dart';
 import '../services/git_review.dart';
@@ -16,6 +17,7 @@ import '../services/pr_watch.dart';
 import 'artifact_screen.dart';
 import 'branch_chip.dart';
 import 'brand_tile.dart';
+import 'credit_notes.dart';
 import 'citation_cards.dart';
 import 'desktop_layout.dart';
 import 'doc_tray.dart';
@@ -79,6 +81,7 @@ class MessageBubble extends StatefulWidget {
     this.onPrWatch,
     this.onPrFix,
     this.prFixCap = PrWatch.capDefault,
+    this.approvalCost,
     this.onAllowTool,
     this.onDenyTool,
     this.onAlwaysAllowTool,
@@ -109,6 +112,7 @@ class MessageBubble extends StatefulWidget {
   final Future<void> Function(Map<String, dynamic> job)? onPrWatch;
   final Future<void> Function()? onPrFix;
   final int prFixCap;
+  final ApprovalCost? approvalCost;
   final VoidCallback? onAllowTool;
   final VoidCallback? onDenyTool;
   final VoidCallback? onAlwaysAllowTool;
@@ -389,29 +393,44 @@ class _MessageBubbleState extends State<MessageBubble> {
   }
 
   /// Shown in the footer beside the time.
-  Widget _cost(BuildContext context, ChatMessage m) => InkWell(
-        borderRadius: BorderRadius.circular(4),
+  Widget _cost(BuildContext context, ChatMessage m) {
+    final n = ServerRuns.credits(ServerRuns.totalCost(m.cost, m.serverRunCredits));
+    final pro = chargedPro(m);
+    final tip = pro
+        ? t('This reply cost {n} Pro credits.', {'n': n})
+        : t('This reply cost {n} Standard credits.', {'n': n});
+    return Tooltip(
+      message: tip,
+      excludeFromSemantics: true,
+      child: Semantics(
+        label: tip,
+        button: true,
+        excludeSemantics: true,
         onTap: () => showCostSheet(context, m, catalog: widget.modelCatalog),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-          decoration: BoxDecoration(
-            border: Border.all(
-                color: NymbotColors.lightning.withValues(alpha: 0.4)),
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const NymGlyph('bolt', size: 11, color: NymbotColors.lightning),
-              Text(
-                  ServerRuns.credits(
-                      ServerRuns.totalCost(m.cost, m.serverRunCredits)),
-                  style: const TextStyle(
-                      fontSize: 10, color: NymbotColors.lightning)),
-            ],
+        child: InkWell(
+          borderRadius: BorderRadius.circular(4),
+          onTap: () => showCostSheet(context, m, catalog: widget.modelCatalog),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            decoration: BoxDecoration(
+              border: Border.all(
+                  color: NymbotColors.lightning.withValues(alpha: 0.4)),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const NymGlyph('bolt', size: 11, color: NymbotColors.lightning),
+                Text(pro ? t('{n} Pro', {'n': n}) : t('{n} Std', {'n': n}),
+                    style: const TextStyle(
+                        fontSize: 10, color: NymbotColors.lightning)),
+              ],
+            ),
           ),
         ),
-      );
+      ),
+    );
+  }
 
   Widget _serverRunList(BuildContext context, ChatMessage m) {
     final hint = TextStyle(fontSize: 11, color: Theme.of(context).hintColor);
@@ -545,11 +564,12 @@ class _MessageBubbleState extends State<MessageBubble> {
                 onAllow: widget.onAllowTool,
                 onDeny: widget.onDenyTool,
                 onAlwaysAllow: widget.onAlwaysAllowTool,
+                cost: widget.approvalCost,
               ),
             if (m.ask != null && Ask.questionsOf(m.ask!['questions']).isNotEmpty)
               AskCard(ask: m.ask!, onAnswer: widget.onAnswer),
             if (m.proposal != null && Plan.itemsOf(m.proposal!['items']).isNotEmpty)
-              PlanCard(plan: m.proposal!, onDecide: widget.onPlan, onRevise: widget.onRevisePlan),
+              PlanCard(plan: m.proposal!, onDecide: widget.onPlan, onRevise: widget.onRevisePlan, cost: widget.approvalCost),
             if (m.serverRuns.isNotEmpty) _serverRunList(context, m),
             if (m.role == ChatRole.bot && m.team != null)
               TeamSummary(
@@ -641,8 +661,18 @@ class _MessageBubbleState extends State<MessageBubble> {
         ],
       ),
     );
-    if (item == null) return chip;
-    return ViewableImage(item: item, child: chip);
+    if (item != null) return ViewableImage(item: item, child: chip);
+    if (!a.viewable) return chip;
+    return Semantics(
+      container: true,
+      button: true,
+      label: t('Open {name}', {'name': a.name}),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: () => showAttachmentText(context, a),
+        child: ExcludeSemantics(child: chip),
+      ),
+    );
   }
 
   Widget _quoted(BuildContext context, String quote) => Container(
@@ -795,7 +825,7 @@ class _MessageBubbleState extends State<MessageBubble> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SelectableText(
-            shownContent(m),
+            noteText(m),
             style: TextStyle(
               fontSize: 13,
               color: error ? NymbotColors.danger : theme.hintColor,

@@ -386,13 +386,7 @@
             U.openAnon();
             return;
         }
-        U.openCredits();
-        if (U.invoice) return;
-        U.creditTier = 'pro';
-        for (const b of document.querySelectorAll('#creditTier .tier-btn')) {
-            b.classList.toggle('is-active', b.dataset.tier === 'pro');
-        }
-        if (typeof U.creditSats === 'function') U.creditSats();
+        U.openCredits({ tier: 'pro' });
         if (typeof U.renderCreditBalances === 'function') U.renderCreditBalances();
     }
 
@@ -832,6 +826,12 @@
             card.appendChild(el('div', 'pending-tool-note', t('Declined. Nothing was run.')));
             return card;
         }
+        if (p.state === 'expired') {
+            card.appendChild(el('div', 'pending-tool-note', t('Expired. Nothing was run.')));
+            return card;
+        }
+        const cost = typeof U.approvalCost === 'function' ? U.approvalCost(U.conv, m, Number(p.maxCredits) || 0) : null;
+        if (cost) card.appendChild(cost);
         const row = el('div', 'pending-tool-actions');
         const allow = el('button', 'btn btn-small btn-primary', t('Allow once'));
         allow.type = 'button';
@@ -927,9 +927,10 @@
                 U.runNote(turn, t('Stopped: carrying on could go past this chat\'s spending cap.'));
             } else if (e && e.noCredits) {
                 K.settle(U, conv.id, m, 'waiting');
-                U.runNote(turn, e.message);
+                U.creditRefused(turn, e);
                 outOfPro(U, conv, { balance: e.balance, balanceCredits: e.balanceCredits });
             } else {
+                K.settle(U, conv.id, m, e && e.resumeExpired ? 'expired' : 'waiting');
                 U.runNote(turn, (e && e.message) || t('Could not carry on from there.'));
             }
         } finally {

@@ -19,9 +19,15 @@ Future<void> showTeamSheet(BuildContext context) async {
           ? Team.wrongTask()
           : null;
   if (reason != null) {
+    final pick = app.teamLeadOf(conv) == null;
     messenger
       ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: UiText(reason)));
+      ..showSnackBar(SnackBar(
+        content: UiText(reason),
+        action: pick && context.mounted
+            ? SnackBarAction(label: t('Pick a Pro model'), onPressed: () => showModelsSheet(context))
+            : null,
+      ));
     return;
   }
   final said = await showNymSheet<String>(context, (_) => const _TeamSheet());

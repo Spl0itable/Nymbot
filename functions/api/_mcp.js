@@ -625,6 +625,13 @@ var MCP_ACTION_ARGS_CHARS = 200;
 
 var MCP_FAILED_NOTE = "I stopped here because the model call for the next step failed. Everything so far is saved, so carrying on picks up from exactly this point, and you were only charged for the steps that ran.";
 
+export var TOOL_CALLS_SEEN_MAX = 48;
+
+export function toolsDroppedText(asked, ran) {
+  return "Error: not run. At most " + ran + " tool calls run in one step, and this step asked for " + asked +
+    ", so the last " + (asked - ran) + " (this one included) were dropped. Call the ones you still need again in your next step.";
+}
+
 export async function runMcpToolLoop(ctx) {
   var d = ctx.deps;
   var progress = typeof ctx.progress === "function" ? ctx.progress : function () { };
@@ -714,6 +721,11 @@ export async function runMcpToolLoop(ctx) {
   async function drain() {
     while (queue.length) {
       var item = queue[0];
+      if (item.kind === "dropped") {
+        queue.shift();
+        convo.push({ role: "tool", tool_call_id: item.id, content: String(item.text || toolsDroppedText(perTurn + 1, perTurn)) });
+        continue;
+      }
       if (item.kind === "ask") {
         if (answer && answer.id === item.id) {
           queue.shift();
@@ -845,6 +857,8 @@ export async function runMcpToolLoop(ctx) {
       capNextUsage(convo, calls + 1 >= budget ? null : tools, ctx.outCeiling || ctx.proModel.maxTokens, lastUsage))) {
       return done({ reply: capStoppedReply(sofar), truncated: true, capStopped: true, convo: convo });
     }
+    if (ctx.monitor && typeof ctx.monitor.tick === "function") convo = await ctx.monitor.tick(convo);
+    if (git && typeof git.compact === "function") convo = git.compact(convo);
     calls++;
     var lastTurn = calls >= budget;
     progress({ kind: "model", call: priorCalls + calls, of: priorCalls + budget,
@@ -873,7 +887,8 @@ export async function runMcpToolLoop(ctx) {
     d.botUsageAdd(usage, r.usage);
     var thought = d.proMessageReasoning(msg);
     if (thought) progress({ kind: "thinking", text: String(thought).slice(0, 600) });
-    var toolCalls = msg && Array.isArray(msg.tool_calls) ? msg.tool_calls.slice(0, perTurn) : [];
+    var askedCalls = msg && Array.isArray(msg.tool_calls) ? msg.tool_calls.slice(0, TOOL_CALLS_SEEN_MAX) : [];
+    var toolCalls = askedCalls.slice(0, perTurn);
     if (!toolCalls.length || lastTurn) {
       return done({
         reply: d.proMessageWithThinking(msg),
@@ -896,6 +911,13 @@ export async function runMcpToolLoop(ctx) {
       if (!fnArgs || typeof fnArgs !== "object" || Array.isArray(fnArgs)) fnArgs = {};
       queue.push({ id: tc.id, name: String(fnName || ""), args: fnArgs,
         kind: planOn && fnName === "plan_update" ? "plan" : (filesOn && fnName === ctx.files.name ? "file" : (askOn && fnName === ASK_TOOL_NAME ? "ask" : (gateOn && fnName === PLAN_TOOL_NAME ? "proposal" : (gitNames[fnName] ? "git" : "mcp")))) });
+    }
+    for (var x = toolCalls.length; x < askedCalls.length; x++) {
+      var extra = Object.assign({}, askedCalls[x]);
+      if (!extra.id) extra.id = "call_" + calls + "_" + x;
+      fixed.push(extra);
+      queue.push({ id: extra.id, name: String((extra.function && extra.function.name) || ""), args: {}, kind: "dropped",
+        text: toolsDroppedText(askedCalls.length, toolCalls.length) });
     }
     convo.push({ role: "assistant", content: msg.content || null, tool_calls: fixed });
     var stop = await drain();

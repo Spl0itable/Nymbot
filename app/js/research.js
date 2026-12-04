@@ -40,7 +40,7 @@
     }
 
     function needsPro() {
-        return t('Deep research needs a Pro model: it runs many searches and model calls. Pick one with ?model first.');
+        return t('Deep research needs a Pro model: it runs many searches and model calls.');
     }
 
     function priceLine(model, est) {
@@ -69,7 +69,7 @@
 
     function toggle(ui) {
         if (!armed && !pinned(ui)) {
-            ui.toast(needsPro());
+            ui.toastAction(needsPro(), t('Pick a Pro model'), () => ui.openModels());
             return;
         }
         armed = !armed;
@@ -82,7 +82,7 @@
 
     function handle(ui, arg) {
         if (!pinned(ui)) {
-            ui.note(needsPro());
+            ui.note(needsPro(), null, { offer: ['pick-pro'] });
             return true;
         }
         if (arg) return false;
@@ -98,7 +98,7 @@
             armed = false;
             ui.refreshToolbar();
         }
-        if (!pinned(ui, conv)) return { blocked: needsPro() };
+        if (!pinned(ui, conv)) return { blocked: needsPro(), pickPro: true };
         if (!question) return { blocked: t('Say what to research after ?research.') };
         return { question, payload: payload(ui, conv) };
     }

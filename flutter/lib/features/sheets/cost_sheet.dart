@@ -5,6 +5,7 @@ import '../../models/conversation.dart';
 import '../../services/server_runs.dart';
 import '../../services/team.dart';
 import '../i18n/i18n.dart';
+import '../credit_notes.dart';
 import '../purchase_policy.dart';
 import 'credits_sheet.dart';
 import 'sheet.dart';
@@ -12,16 +13,15 @@ import 'sheet.dart';
 /// What the worker actually charged for one reply, not a re-run estimate.
 List<(String, String)> costRows(BuildContext context, ChatMessage m,
     {Map<String, dynamic>? catalog}) {
-  final pro = m.model != null;
+  final pro = chargedPro(m);
   final sats = m.cost * (NymbotConfig.satsPerCredit[pro ? 'pro' : 'standard'] ?? 1);
+  final charged = {'n': ServerRuns.credits(ServerRuns.totalCost(m.cost, m.serverRunCredits))};
   final rows = <(String, String)>[
-    (t('Charged'), t('{n} credits', {
-      'n': ServerRuns.credits(ServerRuns.totalCost(m.cost, m.serverRunCredits)),
-    })),
+    (t('Charged'), pro ? t('{n} Pro credits', charged) : t('{n} Standard credits', charged)),
     (t('Tier'), pro ? t('Pro') : t('Standard')),
     (t('Model'), m.model ?? t('Auto-routed')),
-    if (!creditPurchasesDisabled)
-      (t("At today's price"), t('{n} sats', {'n': figure(sats)})),
+    if (!creditPurchasesDisabled && sats > 0)
+      (t("At today's price"), sats < 1 ? t('under 1 sat') : t('{n} sats', {'n': figure(sats)})),
   ];
   if (m.calls > 1) rows.add((t('Model calls'), '${m.calls}'));
   if (m.task != null) rows.add((t('Routed as'), m.task!));
@@ -105,12 +105,12 @@ class _CostSheet extends StatelessWidget {
               ),
             const SizedBox(height: 10),
             Text(
-              message.model != null
+              chargedPro(message)
                   ? t("A Pro reply costs the model's base and then scales with the "
                       'length of the answer, up to that model\'s cap. The cap is '
                       'held when you send and only the real cost is taken.')
-                  : t('A Standard reply is one credit, whichever model the router '
-                      'picked for it.'),
+                  : t('A Standard reply is metered on the tokens it used, at the rates '
+                      'of the model the router picked for it.'),
               style: TextStyle(fontSize: 11.5, color: theme.hintColor),
             ),
             if (!creditPurchasesDisabled) ...[
@@ -118,9 +118,9 @@ class _CostSheet extends StatelessWidget {
               FilledButton(
                 onPressed: () {
                   Navigator.of(context).pop();
-                  showCreditsSheet(context);
+                  showCreditsSheet(context, tier: chargedPro(message) ? 'pro' : 'standard');
                 },
-                child: Text(t('Buy credits')),
+                child: Text(addCreditsLabel(chargedPro(message) ? 'pro' : 'standard')),
               ),
             ],
           ],
