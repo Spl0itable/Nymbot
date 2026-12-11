@@ -85,11 +85,12 @@ export function squareOff(art) {
     .join("\n");
 }
 
-// A monospace cell is 0.6em, so the cap is 0.92 * 100vw / (columns * 0.6), less 5% for rounding.
+// 8px, shrinking on screens too narrow to fit the art at that size.
+// A monospace cell is 0.6em, so the fit is 0.92 * 100vw / (columns * 0.6), less 5% for rounding.
 export function codeFontSize(art) {
   const columns = Math.max(...art.split("\n").map((line) => line.length));
   const vw = Math.floor((0.92 * 100 / (columns * 0.6)) * 0.95 * 10) / 10;
-  return `min(${vw}vw, 15px)`;
+  return `min(${vw}vw, 8px)`;
 }
 
 // Matches the 404 window's inner width.
