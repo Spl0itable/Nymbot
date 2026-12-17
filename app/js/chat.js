@@ -1217,6 +1217,7 @@
             if (opts.pendingAnswer && typeof opts.pendingAnswer === 'object') extra.pendingAnswer = opts.pendingAnswer;
             if (!anon && opts.background && typeof opts.background === 'object') extra.background = opts.background;
             if (Number(opts.maxCost) > 0) extra.maxCost = Number(opts.maxCost);
+            if (Number(opts.budget) > 0 && Number.isFinite(Number(opts.budget))) extra.budget = Number(opts.budget);
             const proTurn = !!(model || (media && media.proKey));
             const connectors = window.NymbotConnectors && !conv.anon && proTurn && (!opts.research || opts.team)
                 ? window.NymbotConnectors.payloadFor(conv) : [];

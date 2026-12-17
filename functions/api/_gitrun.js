@@ -9,7 +9,11 @@ export var GIT_SEARCH_MAX_MATCHES = 30;
 export var GIT_SEARCH_MAX_CHARS = 9000;
 export var GIT_SEARCH_PER_FILE = 5;
 export var GIT_SEARCH_CONTEXT = 2;
-export var GIT_ARCHIVE_DEFAULT_MB = 20;
+export var GIT_ARCHIVE_DEFAULT_MB = 256;
+export var GIT_ARCHIVE_STREAM_MAX_BYTES = 1024 * 1024 * 1024;
+export var GIT_ARCHIVE_BULK_FILE_BYTES = 64 * 1024;
+export var GIT_ARCHIVE_BULK_BYTES = 8 * 1024 * 1024;
+export var GIT_ARCHIVE_META_BYTES = 64 * 1024;
 export var GIT_ARCHIVE_MAX_FILE_BYTES = 1024 * 1024;
 export var GIT_ARCHIVE_MAX_TOTAL_BYTES = 48 * 1024 * 1024;
 export var GIT_UNPACK_MAX_BYTES = 32 * 1024 * 1024;
@@ -641,7 +645,7 @@ export function gitScopeSnapshot(cfg, snap) {
   };
   return {
     files: pick(snap.files), sizes: pick(snap.sizes), big: pick(snap.big), binary: pick(snap.binary),
-    paths: snap.paths.filter(keep), partial: snap.partial
+    paths: snap.paths.filter(keep), partial: snap.partial, cut: !!snap.cut, after: snap.after || ""
   };
 }
 
@@ -850,37 +854,182 @@ function gitLooksBinary(data) {
   return false;
 }
 
-export function gitSnapshotFromTar(bytes, options) {
+var GIT_BULK_EXT = /\.(?:json|jsonl|ndjson|geojson|lock|map|svg|csv|tsv|xml|arb|po|pot|strings|xliff|xlf|snap|log|sql|ipynb)$|\.min\.(?:js|css)$|\.bundle\.js$/i;
+
+export function gitBulkFile(path, size) {
+  return Number(size) > GIT_ARCHIVE_BULK_FILE_BYTES && GIT_BULK_EXT.test(str(path));
+}
+
+export function gitSnapshotBuilder(options) {
   var opts = options || {};
   var maxFile = Number(opts.maxFileBytes) > 0 ? Number(opts.maxFileBytes) : GIT_ARCHIVE_MAX_FILE_BYTES;
   var maxTotal = Number(opts.maxTotalBytes) > 0 ? Number(opts.maxTotalBytes) : GIT_ARCHIVE_MAX_TOTAL_BYTES;
-  var entries = tarEntries(bytes);
+  var bulkMax = Number(opts.bulkBytes) > 0 ? Number(opts.bulkBytes) : GIT_ARCHIVE_BULK_BYTES;
+  var bulkOf = typeof opts.bulk === "function" ? opts.bulk : null;
+  var decoder = new TextDecoder("utf-8");
+  var head = new Uint8Array(512);
+  var headAt = 0;
+  var entry = null;
+  var longName = null;
+  var paxPath = null;
+  var rows = [];
+  var seen = 0;
+  var total = 0;
+  var bulk = 0;
+  var partial = false;
+  var ended = false;
+  var broken = false;
   var top = null;
-  var shared = entries.length > 0;
-  for (var i = 0; i < entries.length && shared; i++) {
-    var first = entries[i].path.split("/")[0];
+  var shared = true;
+  var any = false;
+
+  function inner(path) {
+    var slash = path.indexOf("/");
+    return slash === -1 ? path : path.slice(slash + 1);
+  }
+
+  function close() {
+    var e = entry;
+    entry = null;
+    if (e.meta) {
+      if (!e.buf) return;
+      if (e.type === "L") longName = tarString(e.buf, 0, e.buf.length);
+      else paxPath = tarPax(e.buf).path || null;
+      return;
+    }
+    if (e.type === "g") return;
+    any = true;
+    var first = e.path.split("/")[0];
     if (top == null) top = first;
     else if (first !== top) shared = false;
-    if (entries[i].path.indexOf("/") === -1 && entries[i].type !== "5") shared = false;
+    if (e.path.indexOf("/") === -1 && e.type !== "5") shared = false;
+    if (!e.file) return;
+    var row = { raw: e.path, size: e.size, text: null, big: false, binary: false };
+    rows.push(row);
+    if (!e.buf) {
+      row.big = true;
+      if (e.size <= maxFile) partial = true;
+      return;
+    }
+    if (gitLooksBinary(e.buf)) {
+      row.binary = true;
+      return;
+    }
+    var text = decoder.decode(e.buf);
+    var cost = text.length === e.size ? e.size : text.length * 2;
+    total += cost;
+    if (e.bulk) bulk += cost;
+    row.text = text;
   }
-  var decoder = new TextDecoder("utf-8");
-  var snap = { files: Object.create(null), sizes: Object.create(null), paths: [], big: Object.create(null), binary: Object.create(null), partial: false };
-  var total = 0;
-  entries.forEach(function (e) {
-    if (e.type !== "0" && e.type !== "7") return;
-    var p = shared ? e.path.split("/").slice(1).join("/") : e.path;
-    p = p.replace(/^\.\//, "");
-    if (!p) return;
-    snap.paths.push(p);
-    snap.sizes[p] = e.size;
-    if (e.size > maxFile) { snap.big[p] = true; return; }
-    if (gitLooksBinary(e.data)) { snap.binary[p] = true; return; }
-    if (total + e.size > maxTotal) { snap.partial = true; snap.big[p] = true; return; }
-    total += e.size;
-    snap.files[p] = decoder.decode(e.data);
-  });
-  snap.paths.sort();
-  return snap;
+
+  function open() {
+    if (tarBlank(head, 0)) {
+      ended = true;
+      return;
+    }
+    if (++seen > TAR_MAX_ENTRIES) {
+      ended = true;
+      broken = true;
+      return;
+    }
+    var size = tarSize(head, 124, 12);
+    if (!(size >= 0) || !Number.isFinite(size)) {
+      ended = true;
+      broken = true;
+      return;
+    }
+    var name = tarString(head, 0, 100);
+    var flag = head[156];
+    var type = flag === 0 ? "0" : String.fromCharCode(flag);
+    var magic = tarString(head, 257, 6);
+    var prefix = magic.indexOf("ustar") === 0 ? tarString(head, 345, 155) : "";
+    var meta = type === "L" || type === "x";
+    var file = type === "0" || type === "7";
+    var path = "";
+    if (!meta && type !== "g") {
+      path = longName || paxPath || (prefix ? prefix + "/" + name : name);
+      longName = null;
+      paxPath = null;
+    }
+    var isBulk = false;
+    var hold = false;
+    if (meta) hold = size <= GIT_ARCHIVE_META_BYTES;
+    else if (file && size <= maxFile) {
+      isBulk = !!(bulkOf && bulkOf(inner(path), size));
+      hold = total + size <= maxTotal && (!isBulk || bulk + size <= bulkMax);
+    }
+    entry = {
+      path: path, type: type, size: size, file: file, meta: meta, bulk: isBulk,
+      left: size, pad: (512 - (size % 512)) % 512, buf: hold ? new Uint8Array(size) : null, at: 0
+    };
+    if (!size) close();
+  }
+
+  return {
+    push: function (chunk) {
+      var at = 0;
+      while (at < chunk.length && !ended) {
+        if (!entry) {
+          var n = Math.min(512 - headAt, chunk.length - at);
+          head.set(chunk.subarray(at, at + n), headAt);
+          headAt += n;
+          at += n;
+          if (headAt < 512) break;
+          headAt = 0;
+          open();
+          continue;
+        }
+        if (entry.left > 0) {
+          var take = Math.min(entry.left, chunk.length - at);
+          if (entry.buf) {
+            entry.buf.set(chunk.subarray(at, at + take), entry.at);
+            entry.at += take;
+          }
+          entry.left -= take;
+          at += take;
+          if (entry.left > 0) break;
+        }
+        if (entry.pad > 0) {
+          var skip = Math.min(entry.pad, chunk.length - at);
+          entry.pad -= skip;
+          at += skip;
+          if (entry.pad > 0) break;
+        }
+        close();
+      }
+      return ended;
+    },
+    finish: function (how) {
+      var cut = !!(how && how.cut) || broken;
+      if (entry && entry.left > 0) cut = true;
+      else if (entry) close();
+      entry = null;
+      var strip = shared && any;
+      var snap = {
+        files: Object.create(null), sizes: Object.create(null), paths: [], big: Object.create(null), binary: Object.create(null),
+        partial: partial, cut: cut, after: ""
+      };
+      rows.forEach(function (r) {
+        var p = (strip ? r.raw.split("/").slice(1).join("/") : r.raw).replace(/^\.\//, "");
+        if (!p) return;
+        snap.paths.push(p);
+        snap.sizes[p] = r.size;
+        snap.after = p;
+        if (r.big) snap.big[p] = true;
+        else if (r.binary) snap.binary[p] = true;
+        else snap.files[p] = r.text;
+      });
+      rows = [];
+      snap.paths.sort();
+      return snap;
+    }
+  };
+}
+
+export function gitSnapshotFromTar(bytes, options) {
+  var builder = gitSnapshotBuilder(options);
+  builder.push(bytes);
+  return builder.finish();
 }
 
 export async function gitGunzip(bytes, maxBytes) {
@@ -1510,6 +1659,77 @@ async function gitFetchArchiveIn(url, headers, capBytes, fetchImpl, signal) {
   var at = 0;
   parts.forEach(function (p) { bytes.set(p, at); at += p.length; });
   return { ok: true, bytes: bytes };
+}
+
+export async function gitFetchSnapshot(url, headers, options) {
+  var opts = options || {};
+  var cap = Number(opts.capBytes) > 0 ? Number(opts.capBytes) : GIT_ARCHIVE_DEFAULT_MB * 1024 * 1024;
+  var unpackCap = Number(opts.unpackBytes) > 0 ? Number(opts.unpackBytes) : GIT_ARCHIVE_STREAM_MAX_BYTES;
+  var ms = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : GIT_ARCHIVE_MS;
+  var ctl = typeof AbortController === "function" ? new AbortController() : null;
+  var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) { } }, ms) : null;
+  var timedOut = function () { return !!(ctl && ctl.signal.aborted); };
+  try {
+    var hopped = await gitFollow(url, headers, opts.fetchImpl, ctl ? ctl.signal : null);
+    if (hopped.fail) return hopped.fail;
+    var res = hopped.res;
+    if (!res.ok || !res.body) return { ok: false, status: res.status };
+    var builder = gitSnapshotBuilder(opts);
+    var packed = 0;
+    var unpacked = 0;
+    var over = false;
+    var counted = res.body.pipeThrough(new TransformStream({
+      transform: function (chunk, out) {
+        packed += chunk.length;
+        if (packed > cap) {
+          over = true;
+          out.terminate();
+          return;
+        }
+        out.enqueue(chunk);
+      }
+    }));
+    var reader = counted.pipeThrough(new DecompressionStream("gzip")).getReader();
+    var cut = "";
+    try {
+      while (true) {
+        var r = await reader.read();
+        if (r.done) break;
+        unpacked += r.value.length;
+        if (builder.push(r.value)) break;
+        if (unpacked > unpackCap) {
+          cut = "size";
+          break;
+        }
+      }
+      if (over && !cut) cut = "size";
+    } catch (e) {
+      cut = over ? "size" : (timedOut() ? "time" : "broken");
+    }
+    try { await reader.cancel(); } catch (e) { }
+    var snap = builder.finish({ cut: !!cut });
+    if (snap.cut && !snap.paths.length) return { ok: false, tooBig: cut === "size", timedOut: cut === "time", status: cut === "time" ? 504 : 502 };
+    if (snap.cut) snap.why = cut || "broken";
+    return { ok: true, snap: snap, bytes: packed, unpacked: unpacked };
+  } catch (e) {
+    if (timedOut()) return { ok: false, status: 504, timedOut: true };
+    return { ok: false, status: 502 };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export function gitSnapshotNote(snap) {
+  if (!snap) return "";
+  var notes = [];
+  if (snap.cut) {
+    notes.push("The repository archive is too large to read to the end" + (snap.after ? ", so files that sort after '" + snap.after + "' were not searched" : "") + ".");
+  }
+  if (snap.partial) {
+    var left = Object.keys(snap.big).length;
+    notes.push(left + " large or generated file" + (left === 1 ? " was" : "s were") + " not searched (lockfiles, data and build output past the size held in memory); read one directly if it matters.");
+  }
+  return notes.length ? "\n\n[" + notes.join(" ") + "]" : "";
 }
 
 export var GIT_LOG_TAIL_CHARS = 8000;

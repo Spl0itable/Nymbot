@@ -96,9 +96,50 @@ export function capGuard(limitMilli, priceOf, firstCallMilli, reason) {
   };
 }
 
+export function capBudgetMilli(body) {
+  const v = body ? Number(body.budget) : NaN;
+  return Number.isFinite(v) && v > 0 ? Math.floor(v * MILLI_PER_CREDIT) : null;
+}
+
+export function capBudget(guard, budgetMilli, priceOf) {
+  const base = guard || null;
+  let extra = 0;
+  let hit = false;
+  const spentOf = function (usage) {
+    const v = Number(priceOf(usage));
+    return (Number.isFinite(v) && v > 0 ? v : 0) + extra;
+  };
+  return {
+    limit: base ? base.limit : null,
+    budget: budgetMilli,
+    get reason() {
+      return hit || !base ? "budget" : base.reason;
+    },
+    room: function (usage, calls, next) {
+      hit = spentOf(usage) >= budgetMilli;
+      if (hit) return false;
+      return base ? base.room(usage, calls, next) : true;
+    },
+    left: function (usage, next) {
+      const soft = Math.max(0, budgetMilli - spentOf(usage));
+      return base ? Math.min(base.left(usage, next), soft) : soft;
+    },
+    spend: function (milli) {
+      const v = Number(milli);
+      if (Number.isFinite(v) && v > 0) extra += v;
+      if (base) base.spend(milli);
+    },
+    spent: function () {
+      return base ? base.spent() : extra;
+    }
+  };
+}
+
 export function capStoppedReply(sofar, reason) {
   const note = reason === "balance"
     ? "I stopped here because the next step could have cost more than your balance had room for. Everything so far is saved, so carrying on picks up from exactly this point, and you were only charged for the steps that ran."
+    : reason === "budget"
+    ? "I stopped here because this task has used the credits you let it carry on with. Everything so far is saved, so carrying on picks up from exactly this point, and you were only charged for the steps that ran."
     : "I stopped here to stay inside the spending cap this chat sets for one reply: the next step could have gone past it. Everything so far is saved, so carrying on picks up from exactly this point, and you were only charged for the steps that ran.";
   const text = String(sofar || "").trim();
   return text ? text + "\n\n_" + note + "_" : note;

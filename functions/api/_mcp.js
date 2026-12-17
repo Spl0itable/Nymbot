@@ -2,6 +2,30 @@ import { capStoppedReply, capNextUsage } from "./_caps.js";
 import { ASK_TOOL, ASK_TOOL_NAME, askParse, askErrorText, askPauseReply, pendingQuestion, PLAN_TOOL, PLAN_TOOL_NAME, PLAN_GATE_TEXT, PLAN_REJECTED_TEXT,
   PLAN_HELD_TEXT, planParse, planErrorText, planPauseReply, pendingPlan, planGate, planMode } from "./_ask.js";
 
+export function toolCallsUnique(convo, toolCalls, step) {
+  var used = Object.create(null);
+  var list = Array.isArray(convo) ? convo : [];
+  for (var i = 0; i < list.length; i++) {
+    var m = list[i];
+    if (!m || m.role !== "assistant" || !Array.isArray(m.tool_calls)) continue;
+    for (var c = 0; c < m.tool_calls.length; c++) {
+      var had = m.tool_calls[c];
+      if (had && had.id != null && had.id !== "") used[String(had.id)] = true;
+    }
+  }
+  return (Array.isArray(toolCalls) ? toolCalls : []).map(function (tc, at) {
+    var id = tc && tc.id != null ? String(tc.id) : "";
+    if (id && !used[id]) {
+      used[id] = true;
+      return tc;
+    }
+    var fresh = "call_" + step + "_" + at;
+    for (var n = 1; used[fresh]; n++) fresh = "call_" + step + "_" + at + "_" + n;
+    used[fresh] = true;
+    return Object.assign({}, tc, { id: fresh });
+  });
+}
+
 export var MCP_MAX_SERVERS = 3;
 export var MCP_MAX_TOOLS = 40;
 export var MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -855,7 +879,7 @@ export async function runMcpToolLoop(ctx) {
     if (calls > 0 && stopped()) return done({ reply: "", cancelled: true });
     if (calls > 0 && guard && !guard.room(usage, 1,
       capNextUsage(convo, calls + 1 >= budget ? null : tools, ctx.outCeiling || ctx.proModel.maxTokens, lastUsage))) {
-      return done({ reply: capStoppedReply(sofar), truncated: true, capStopped: true, convo: convo });
+      return done({ reply: capStoppedReply(sofar, guard.reason), truncated: true, capStopped: true, convo: convo });
     }
     if (ctx.monitor && typeof ctx.monitor.tick === "function") convo = await ctx.monitor.tick(convo);
     if (git && typeof git.compact === "function") convo = git.compact(convo);
@@ -887,7 +911,7 @@ export async function runMcpToolLoop(ctx) {
     d.botUsageAdd(usage, r.usage);
     var thought = d.proMessageReasoning(msg);
     if (thought) progress({ kind: "thinking", text: String(thought).slice(0, 600) });
-    var askedCalls = msg && Array.isArray(msg.tool_calls) ? msg.tool_calls.slice(0, TOOL_CALLS_SEEN_MAX) : [];
+    var askedCalls = toolCallsUnique(convo, msg && Array.isArray(msg.tool_calls) ? msg.tool_calls.slice(0, TOOL_CALLS_SEEN_MAX) : [], calls);
     var toolCalls = askedCalls.slice(0, perTurn);
     if (!toolCalls.length || lastTurn) {
       return done({
@@ -902,8 +926,7 @@ export async function runMcpToolLoop(ctx) {
     if (git) for (var g = 0; g < git.tools.length; g++) gitNames[git.tools[g].function.name] = true;
     var fixed = [];
     for (var i = 0; i < toolCalls.length; i++) {
-      var tc = Object.assign({}, toolCalls[i]);
-      if (!tc.id) tc.id = "call_" + calls + "_" + i;
+      var tc = toolCalls[i];
       fixed.push(tc);
       var fnName = tc.function && tc.function.name;
       var fnArgs = {};
@@ -913,8 +936,7 @@ export async function runMcpToolLoop(ctx) {
         kind: planOn && fnName === "plan_update" ? "plan" : (filesOn && fnName === ctx.files.name ? "file" : (askOn && fnName === ASK_TOOL_NAME ? "ask" : (gateOn && fnName === PLAN_TOOL_NAME ? "proposal" : (gitNames[fnName] ? "git" : "mcp")))) });
     }
     for (var x = toolCalls.length; x < askedCalls.length; x++) {
-      var extra = Object.assign({}, askedCalls[x]);
-      if (!extra.id) extra.id = "call_" + calls + "_" + x;
+      var extra = askedCalls[x];
       fixed.push(extra);
       queue.push({ id: extra.id, name: String((extra.function && extra.function.name) || ""), args: {}, kind: "dropped",
         text: toolsDroppedText(askedCalls.length, toolCalls.length) });

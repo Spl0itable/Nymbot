@@ -5,6 +5,14 @@ All notable changes to the Nymbot mobile app. The format is
 the section whose heading matches the version read out of the APK, so every
 release needs a block here and a matching `version:` in `pubspec.yaml`.
 
+## [1.0.11] - 2026-12-17
+
+Fixed
+- A repository task no longer stops after its first few reads with a pricier
+  model. Carrying on used to need a whole turn's worst-case reserve to fit inside
+  the carry-on budget, which a top model's reserve never did; now the budget is
+  what the task may actually spend, and it stops once that is used.
+
 ## [1.0.10] - 2026-12-03
 
 Added

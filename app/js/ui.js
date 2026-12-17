@@ -1556,6 +1556,11 @@
             return Math.max(0, cap - spent);
         },
 
+        legBudget(left) {
+            if (!((Number(this.settings.autoContinue) || 0) > 0) || !Number.isFinite(left)) return null;
+            return Math.max(0.001, Math.floor(left * 1000) / 1000);
+        },
+
         async legPause(turn, ms) {
             const until = Date.now() + ms;
             while (!turn.stopped) {
@@ -1569,7 +1574,6 @@
         async continueRun(turn, res) {
             const convId = turn.convId;
             let token = res.resumeToken;
-            let reserve = res.nextReserve || 0;
             const research = res.research ? (turn.research || true) : null;
             if (res.background && Background) {
                 await Background.follow(this, turn, res);
@@ -1590,12 +1594,6 @@
                 this.runNote(turn, t('That answer stopped early — the task needs more steps than one turn holds. Set “When a repo task runs out of room” in Settings and Nymbot will carry on by itself.'));
                 return;
             }
-            if (stall == null && reserve && reserve > left) {
-                this.runNote(turn, t('That answer stopped early. Carrying on reserves {n} more credits than the budget left.',
-                    { n: num(reserve - left) }));
-                return;
-            }
-
             if (stall == null && Background && !turn.bgOff) {
                 const startConv = Store.conversation(convId);
                 if (startConv) await Background.askOnce(this, startConv, turn, { research: !!research, team: !!turn.team });
@@ -1634,6 +1632,7 @@
                     next = await Chat.send(conv, t('Continue.'), this.turnSettings(), {
                         resume: token,
                         maxCost: Caps.maxCost(conv, true, this.models),
+                        budget: research ? null : this.legBudget(left),
                         background,
                         research,
                         controller: turn.controller,
@@ -1693,7 +1692,6 @@
                 this.placeLeg(turn, conv, next);
                 left = research ? Infinity : this.continueBudget(turn);
                 token = next.truncated ? next.resumeToken : null;
-                reserve = next.nextReserve || 0;
                 if (next.background && Background) {
                     await Background.follow(this, turn, next);
                     return;
@@ -1703,11 +1701,6 @@
 
                 if (token && !research && !(Number(this.settings.autoContinue) || 0)) {
                     this.runNote(turn, t('That answer stopped early — the task needs more steps than one turn holds. Set “When a repo task runs out of room” in Settings and Nymbot will carry on by itself.'));
-                    return;
-                }
-                if (token && reserve && reserve > left) {
-                    this.runNote(turn, t('Stopped: carrying on again needs {n} credits and {left} are left in the budget.',
-                        { n: num(reserve), left: num(left) }));
                     return;
                 }
                 if (token && left <= 0) {

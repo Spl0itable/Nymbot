@@ -1814,6 +1814,14 @@ class AppController extends ChangeNotifier {
     return left < 0 ? 0 : left;
   }
 
+  double? legBudget(ChatTurn turn) {
+    if (turn.research != null || settings.autoContinue <= 0) return null;
+    final left = continueBudgetAfter(turn.continuedSpend);
+    if (left <= 0) return null;
+    final whole = (left * 1000).floorToDouble() / 1000;
+    return whole < 0.001 ? 0.001 : whole;
+  }
+
   Future<void> setWhenDone(String choice) async {
     final picked = whenDoneOf(choice);
     settings.whenDone =
@@ -7887,6 +7895,7 @@ class AppController extends ChangeNotifier {
         text: t('Continue.'),
         maxCost: SpendCaps.maxCost(conv, botOf(conv), _messagesOf(conv),
             pro: true),
+        budget: legBudget(turn),
         proModel: model,
         repos: reposOf(conv),
         connectors: connectorsOf(conv),
@@ -7950,7 +7959,6 @@ class AppController extends ChangeNotifier {
     final conv = turn.conv;
     final research = turn.research;
     var token = first.resumeToken;
-    var reserve = first.nextReserve;
     var stall = stallWait(
         stalled: first.stalled,
         truncated: first.truncated,
@@ -7975,11 +7983,6 @@ class AppController extends ChangeNotifier {
       await note(t('That answer stopped early — the task needs more steps than one '
           'turn holds. Set “When a repo task runs out of room” in Settings and '
           'Nymbot will carry on by itself.'), conv: conv, replyTo: _linkOf(turn));
-      return;
-    }
-    if (stall == null && reserve > left) {
-      await note(t('That answer stopped early. Carrying on reserves {n} more credits than the budget left.',
-          {'n': creditFigure(reserve - left)}), conv: conv, replyTo: _linkOf(turn));
       return;
     }
 
@@ -8125,7 +8128,6 @@ class AppController extends ChangeNotifier {
           ? double.infinity
           : continueBudgetAfter(turn.continuedSpend);
       token = next.truncated ? next.resumeToken : null;
-      reserve = next.nextReserve;
       stall = stallWait(
           stalled: next.stalled,
           truncated: next.truncated,
@@ -8140,11 +8142,6 @@ class AppController extends ChangeNotifier {
         await note(t('That answer stopped early — the task needs more steps than one '
             'turn holds. Set “When a repo task runs out of room” in Settings and '
             'Nymbot will carry on by itself.'), conv: conv, replyTo: _linkOf(turn));
-        return;
-      }
-      if (token != null && token.isNotEmpty && reserve > left) {
-        await note(t('Stopped: carrying on again needs {n} credits and {left} are left in the budget.',
-            {'n': creditFigure(reserve), 'left': creditFigure(left)}), conv: conv, replyTo: _linkOf(turn));
         return;
       }
       if (token != null && token.isNotEmpty && left <= 0) {

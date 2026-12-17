@@ -89,7 +89,7 @@ import {
 import { isNymchatClient, isStandaloneNymbot } from "./_client.js";
 import { noteUsage, denied } from "./_usage.js";
 import { liveNotices } from "./_notices.js";
-import { capMaxCost, capMilli, capRefusal, capClampCharge, capGuard, capStoppedReply, capNextUsage } from "./_caps.js";
+import { capMaxCost, capMilli, capRefusal, capClampCharge, capGuard, capStoppedReply, capNextUsage, capBudget, capBudgetMilli } from "./_caps.js";
 import { bgConfigured, bgDriverReady, bgSealReady, bgSeal, bgOpen, bgResumeSeal, bgResumeOpen, bgVerify, bgLegIds, bgSchedIds,
   bgRequestOf, bgParseGrant, bgParsePush, bgPushSend, bgDriver, schedParse, sha256Hex, BG_MAX_MS, BG_KEEP_AFTER_MS, BG_LEG_GAP_MS,
   SCHED_FAIL_MAX } from "./_background.js";
@@ -99,13 +99,13 @@ import { teamParse, teamModeOf, teamEstimate, teamRoomMilli, runTeamResearch, ru
   TEAM_NEEDS_PRO, TEAM_WRONG_TASK, TEAM_LIMITS } from "./_team.js";
 import { mcpParseServers, mcpParseServer, mcpProbe, mcpPrepare, mcpContextBlock, mcpRedact, runMcpToolLoop, mcpHostBlocked,
   mcpFormatResult, mcpArgsPreview, mcpArgsLength, mcpPauseReply, mcpInert, mcpSpec, mcpArgsTooLong,
-  mcpArgsTooLongReply, MCP_MAX_RESULT_CHARS, toolsDroppedText, TOOL_CALLS_SEEN_MAX } from "./_mcp.js";
+  mcpArgsTooLongReply, MCP_MAX_RESULT_CHARS, toolsDroppedText, TOOL_CALLS_SEEN_MAX, toolCallsUnique } from "./_mcp.js";
 import { paceProviderOf, paceTpmFor, paceEstimateTokens, paceUsageTokens, paceBucketTake,
   paceBucketSettle, paceRetryAfterMs } from "./_pace.js";
 import { gitCompactConvo, gitReadRange, gitApplyEdits, gitStageEntry, gitStagePut, gitStageFiles,
   gitStageBranches, gitCommitMessage, gitStagedPayload, gitParseStaged, gitTextHash,
   gitSnapshotFromTar, gitGunzip, gitSnapshotList, gitSearchTexts, gitFormatMatches,
-  gitCommitFiles, gitArchiveUrl, gitFetchArchive, gitCiStatus, GIT_ARCHIVE_DEFAULT_MB,
+  gitCommitFiles, gitArchiveUrl, gitFetchArchive, gitFetchSnapshot, gitSnapshotNote, gitBulkFile, gitCiStatus, GIT_ARCHIVE_DEFAULT_MB,
   gitSafePath, gitNeedsReview, gitBranchNeedsReview, gitRefValid, gitRefNorm, gitSameBranch,
   gitStageNew, gitStageBranch, gitStageRestore, gitReservedKey, gitParsePaths, gitPathInScope, gitDirInScope,
   gitScopeRefusal, gitScopeListing, gitScopeSnapshot, gitUntrusted,
@@ -4803,41 +4803,64 @@ async function gitKeepRunFiles(git, cfg, branch, files) {
   return out;
 }
 
-async function gitSnapshotFor(cfg) {
-  if (cfg._snapTried) {
-    if (cfg._snapWait) await cfg._snapWait;
-    return cfg._snap || null;
-  }
+var GIT_SNAPSHOT_GRACE_MS = 1500;
+var GIT_SNAPSHOT_LIST_MS = 5000;
+var GIT_READ_CACHE_FILE_CHARS = 2 * 1024 * 1024;
+var GIT_READ_CACHE_CHARS = 12 * 1024 * 1024;
+
+function gitSnapshotLoad(cfg) {
+  if (cfg._snapTried) return cfg._snapWait || Promise.resolve(cfg._snap || null);
   cfg._snapTried = true;
   cfg._snap = null;
   var cap = Number(cfg.archiveBytes) || 0;
-  if (cap <= 0 || !cfg.resolvedBranch) return null;
+  if (cap <= 0 || !cfg.resolvedBranch) return Promise.resolve(null);
   var from = cfg.jobState && cfg.jobState.made && cfg.jobState.branch ? cfg.jobState.branch : cfg.resolvedBranch;
   var url = gitArchiveUrl(cfg, gitApiBase(cfg), from);
-  if (!url) return null;
+  if (!url) return Promise.resolve(null);
   cfg._snapWait = (async function () {
+    var snap = null;
     try {
-      var got = await gitFetchArchive(url, gitHeaders(cfg, cfg.provider === "github" ? "application/vnd.github+json" : "*/*"), cap);
-      if (!got.ok) return;
-      cfg._snap = gitScopeSnapshot(cfg, gitSnapshotFromTar(await gitGunzip(got.bytes)));
+      var got = await gitFetchSnapshot(url, gitHeaders(cfg, cfg.provider === "github" ? "application/vnd.github+json" : "*/*"), {
+        capBytes: cap,
+        bulk: function (p, size) { return gitSkipPath(p) || gitBulkFile(p, size); }
+      });
+      if (got.ok) snap = gitScopeSnapshot(cfg, got.snap);
     } catch (e) {
-      cfg._snap = null;
+      snap = null;
     }
+    cfg._snap = snap;
+    cfg._snapWait = null;
+    var edits = cfg._snapEdits;
+    if (snap && edits) Object.keys(edits).forEach(function (p) { gitSnapshotPut(snap, p, edits[p]); });
+    return snap;
   })();
-  await cfg._snapWait;
-  cfg._snapWait = null;
-  return cfg._snap;
+  return cfg._snapWait;
 }
 
-function gitSnapshotSet(cfg, path, content) {
-  var snap = cfg._snap;
-  if (!snap) return;
+async function gitSnapshotFor(cfg) {
+  return await gitSnapshotLoad(cfg);
+}
+
+async function gitSnapshotSoon(cfg, ms) {
+  var loading = gitSnapshotLoad(cfg);
+  if (!cfg._snapWait) return cfg._snap || null;
+  var timer = null;
+  var late = new Promise(function (done) { timer = setTimeout(function () { done(null); }, ms); });
+  try {
+    return await Promise.race([loading, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function gitSnapshotPut(snap, path, content) {
   var known = snap.sizes[path] != null;
   if (content == null) {
     delete snap.files[path];
     delete snap.sizes[path];
     delete snap.big[path];
-    snap.paths = snap.paths.filter(function (p) { return p !== path; });
+    delete snap.binary[path];
+    if (known) snap.paths = snap.paths.filter(function (p) { return p !== path; });
     return;
   }
   snap.files[path] = content;
@@ -4850,20 +4873,54 @@ function gitSnapshotSet(cfg, path, content) {
   }
 }
 
+function gitSnapshotSet(cfg, path, content) {
+  if (!cfg._snapEdits) cfg._snapEdits = Object.create(null);
+  cfg._snapEdits[path] = content == null ? null : content;
+  if (cfg._snap) gitSnapshotPut(cfg._snap, path, content);
+}
+
+function gitReadForget(cfg, path) {
+  var held = cfg._reads;
+  if (!held) return;
+  var tail = "\n" + path;
+  Object.keys(held.map).forEach(function (k) {
+    if (k.slice(-tail.length) !== tail) return;
+    held.chars -= held.map[k].length;
+    delete held.map[k];
+  });
+}
+
+function gitReadKeep(cfg, key, text) {
+  if (text.length > GIT_READ_CACHE_FILE_CHARS) return;
+  if (!cfg._reads) cfg._reads = { map: Object.create(null), chars: 0 };
+  var held = cfg._reads;
+  if (held.map[key] != null) held.chars -= held.map[key].length;
+  if (held.chars + text.length > GIT_READ_CACHE_CHARS) {
+    held.map = Object.create(null);
+    held.chars = 0;
+  }
+  held.map[key] = text;
+  held.chars += text.length;
+}
+
 async function gitReadRaw(cfg, record, branch, path) {
   var staged = record && record.stage ? gitStageEntry(record.stage, branch, path) : null;
   if (staged) return staged.content == null ? { missing: true } : { text: staged.content };
   if (branch === cfg.resolvedBranch) {
-    var snap = await gitSnapshotFor(cfg);
+    var snap = await gitSnapshotSoon(cfg, GIT_SNAPSHOT_GRACE_MS);
     if (snap) {
       if (typeof snap.files[path] === "string") return { text: snap.files[path] };
       if (snap.binary[path]) return { error: "Error: '" + path + "' is a binary file." };
-      if (snap.sizes[path] == null && !snap.big[path]) return { missing: true };
+      if (snap.sizes[path] == null && !snap.big[path] && !snap.cut) return { missing: true };
     }
   }
-  var raw = String(await GIT_PROVIDERS[cfg.provider].readFile(cfg, gitJobRead(cfg, record, branch), path));
+  var ref = gitJobRead(cfg, record, branch);
+  var key = ref + "\n" + path;
+  if (cfg._reads && typeof cfg._reads.map[key] === "string") return { text: cfg._reads.map[key] };
+  var raw = String(await GIT_PROVIDERS[cfg.provider].readFile(cfg, ref, path));
   if (/^Error: HTTP 404/.test(raw)) return { missing: true };
   if (/^Error:/.test(raw)) return { error: raw };
+  gitReadKeep(cfg, key, raw);
   return { text: raw };
 }
 
@@ -4923,6 +4980,7 @@ async function gitFlushRecord(cfg, record, onlyBranch, message) {
     for (var d = 0; d < done.length; d++) {
       var entry = gitStageEntry(record.stage, br, done[d]);
       gitCommittedNote(record, br, done[d], entry);
+      gitReadForget(cfg, done[d]);
       if (br === cfg.resolvedBranch) {
         gitSnapshotSet(cfg, done[d], entry ? entry.content : null);
         if (dest === br && record.paths.indexOf(done[d]) === -1) record.paths.push(done[d]);
@@ -5138,8 +5196,8 @@ async function execGitTool(cfg, name, args, record, scope, limits) {
   if (name === "list_files") {
     var dir = cleanPath(args.path);
     if (!gitDirInScope(cfg, dir)) return gitScopeRefusal(cfg, dir);
-    var listed = await gitSnapshotFor(cfg);
-    if (listed) return gitUntrusted(cfg.repo + " " + (dir || "/"), gitScopeListing(cfg, gitSnapshotList(listed, dir, gitStageBranch(record.stage, branch))));
+    var listed = await gitSnapshotSoon(cfg, GIT_SNAPSHOT_LIST_MS);
+    if (listed && !listed.cut) return gitUntrusted(cfg.repo + " " + (dir || "/"), gitScopeListing(cfg, gitSnapshotList(listed, dir, gitStageBranch(record.stage, branch))));
     return gitUntrusted(cfg.repo + " " + (dir || "/"), gitScopeListing(cfg, await provider.listDir(cfg, gitJobRead(cfg, record, branch), dir)));
   }
 
@@ -5159,14 +5217,19 @@ async function execGitTool(cfg, name, args, record, scope, limits) {
     if (!pat) return "Error: pattern is required";
     var gbase = cleanPath(args.path);
     if (gbase && !gitDirInScope(cfg, gbase)) return gitScopeRefusal(cfg, gbase);
-    var gsnap = await gitSnapshotFor(cfg);
-    var pool = (gsnap ? gsnap.paths : (cfg.treePaths || [])).slice();
+    var gsnap = await gitSnapshotSoon(cfg, GIT_SNAPSHOT_GRACE_MS);
+    var pool = gsnap && !gsnap.cut ? gsnap.paths.slice() : (cfg.treePaths || []).concat(gsnap ? gsnap.paths : []);
     var gover = gitStageBranch(record.stage, branch) || Object.create(null);
     var gone = Object.create(null);
     Object.keys(gover).forEach(function (p) {
       if (gover[p].content == null) gone[p] = true; else pool.push(p);
     });
-    pool = pool.filter(function (p) { return !gone[p] && gitPathInScope(cfg, p); });
+    var pooled = Object.create(null);
+    pool = pool.filter(function (p) {
+      if (pooled[p] || gone[p] || !gitPathInScope(cfg, p)) return false;
+      pooled[p] = true;
+      return true;
+    });
     var globbed = gitGlobList(pool, pat, gbase, { skip: function (p) { return gitSkipPath(p) && !gitSkipNamed(p, pat); } });
     if (globbed.error) return globbed.error;
     if (!globbed.list.length) return "No files match '" + pat.slice(0, 200) + "'" + (gbase ? " under '" + gbase + "'" : "") + " on '" + branch + "'.";
@@ -5195,7 +5258,7 @@ async function execGitTool(cfg, name, args, record, scope, limits) {
           maxChars: gopt.limit > GIT_SEARCH_MAX_MATCHES ? Math.max(GIT_SEARCH_MAX_CHARS, resultRoom - 1000) : GIT_SEARCH_MAX_CHARS
         });
         if (found.error) return found.error;
-        var partNote = snap.partial ? "\n\n[This repository is too large to hold in full, so files beyond the first " + Math.round(GIT_ARCHIVE_MAX_TOTAL_BYTES / 1048576) + " MB were not searched.]" : "";
+        var partNote = gitSnapshotNote(snap);
         if (!found.text) {
           return "No matches for " + (gopt.regex ? "the pattern /" + q.slice(0, 120) + "/" : "'" + q.slice(0, 120) + "'") +
             (gdir ? " under '" + gdir + "'" : "") + (gopt.glob ? " in files matching '" + gopt.glob.slice(0, 120) + "'" : "") +
@@ -5209,7 +5272,7 @@ async function execGitTool(cfg, name, args, record, scope, limits) {
       }
       apiNote = "\n\n[The repository archive is not available here, so this used the forge's own search, which ignores path, glob, case_sensitive, context, output_mode, offset and limit.]";
     }
-    if (snap && !snap.partial) {
+    if (snap) {
       var texts = gitSearchPool(cfg, record, branch, snap);
       var needle = q.toLowerCase();
       var byName = Object.keys(texts).concat(snap.paths).filter(function (p, i, arr) {
@@ -5219,8 +5282,11 @@ async function execGitTool(cfg, name, args, record, scope, limits) {
       var found = [];
       if (byName.length) found.push("Files whose path matches '" + q + "':\n" + byName.join("\n"));
       if (inside.count) found.push((byName.length ? "Matches inside files:\n" : "") + inside.text);
-      if (found.length) return gitUntrusted(cfg.repo + " search", found.join("\n\n"));
-      return "No matches — no path contains '" + q + "', and no file on '" + branch + "' does either (the whole branch was searched).";
+      if (found.length) return gitUntrusted(cfg.repo + " search", found.join("\n\n") + gitSnapshotNote(snap));
+      if (!snap.partial && !snap.cut) {
+        return "No matches — no path contains '" + q + "', and no file on '" + branch + "' does either (the whole branch was searched).";
+      }
+      apiNote = gitSnapshotNote(snap) + apiNote;
     }
     var byPath = gitPathMatches(cfg, q);
     var byContent = await provider.searchCode(cfg, q);
@@ -5563,7 +5629,7 @@ async function gitRunExplore(env, all, records, args, state, progress) {
       var last = step === BOT_GIT_EXPLORE_STEPS - 1;
       var r = await proGatewayChat(env, model, gitCompactConvo(convo, { keepSteps: 1 }), model.maxTokens, last ? null : tools);
       botUsageAdd(state.usage, r.usage);
-      var calls = r.msg && Array.isArray(r.msg.tool_calls) ? r.msg.tool_calls.slice(0, 6) : [];
+      var calls = toolCallsUnique(convo, r.msg && Array.isArray(r.msg.tool_calls) ? r.msg.tool_calls.slice(0, 6) : [], step + 1);
       if (!calls.length || last) {
         var text = proMessageText(r.msg).replace(/<think>[\s\S]*?<\/think>/g, "").trim();
         return "Explorer (" + model.label + ") reports:\n" + (text || "(no answer)").slice(0, BOT_GIT_EXPLORE_RESULT_CHARS);
@@ -5782,7 +5848,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
     botUsageAdd(usage, r.usage);
     var thought = proMessageReasoning(msg);
     if (thought) progress({ kind: "thinking", text: truncateText(thought, 600) });
-    var askedCalls = msg && Array.isArray(msg.tool_calls) ? msg.tool_calls.slice(0, TOOL_CALLS_SEEN_MAX) : [];
+    var askedCalls = toolCallsUnique(convo, msg && Array.isArray(msg.tool_calls) ? msg.tool_calls.slice(0, TOOL_CALLS_SEEN_MAX) : [], calls);
     var toolCalls = askedCalls.slice(0, BOT_GIT_MAX_TOOLS_PER_TURN);
     var droppedCalls = askedCalls.slice(BOT_GIT_MAX_TOOLS_PER_TURN);
     if (!toolCalls.length || lastTurn) {
@@ -10058,6 +10124,18 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
           }, capFirst, capped ? "cap" : "balance");
         };
       }
+      var carryBudget = researchAsked || teamAsked ? null : capBudgetMilli(body);
+      if (carryBudget != null) {
+        var budgetBase = capGuardFor;
+        var budgetModel = proModel;
+        capGuardFor = function () {
+          return capBudget(budgetBase ? budgetBase() : null, carryBudget, function (u) {
+            if (!botUsageBilled(u)) return 0;
+            var m = botMeteredCharge(budgetModel, u, capBtc, BOT_PRO_SATS_PER_CREDIT);
+            return m == null ? 0 : m;
+          });
+        };
+      }
       var recallAffordable = false;
       if (!researchAsked && !teamAsked && (proRecord.balance || 0) < proRequired) {
         return json(botProShort(proModel, proRequired, proRecord.balance || 0, agentTask, !!ghConfig, proSized.start));
@@ -11557,7 +11635,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
           bgPark = await botBackgroundStart(env, userPubkey, {
             runId: runRoot, thread: threadKey, req: bgRequestOf(body), resume: chatResult.resumeState,
             chan: chanCtx ? { pq: chanCtx.pq || null, c: chanCtx.ctl ? chanCtx.ctl() || undefined : undefined } : undefined,
-            spent: bgSpent, next: bgNextReserve, grant: bgAsk, retryAfter: bgRetry
+            spent: continuing && !body.pendingAnswer ? bgSpent : 0, next: bgNextReserve, grant: bgAsk, retryAfter: bgRetry
           });
         }
         if (bgPark && runCtl) runCtl.bg = bgPark.until;
@@ -11743,7 +11821,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     var capWhy = null;
     if (bgN > Number(bgEnv.maxLegs)) capWhy = "legs";
     else if (bgNow >= Number(bgEnv.until)) capWhy = "time";
-    else if (bgLeft != null && (bgLeft <= 0 || (Number(bgEnv.next) > 0 && Number(bgEnv.next) * BOT_MILLI_PER_CREDIT > bgLeft))) capWhy = "credits";
+    else if (bgLeft != null && bgLeft <= 0) capWhy = "credits";
     if (capWhy) {
       replyLink = [bgRun, bgIds.msgId];
       var capPair = await wrapReplyPair(botBgCapText(capWhy, bgEnv), bgEnv.thread || null);
@@ -11765,11 +11843,8 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       return await bgEnd({ ok: true, end: "paused", reason: capWhy }, "paused");
     }
     var legBody = Object.assign({}, bgEnv.req || {}, { action: "pm", pubkey: bgPk, eventId: bgIds.eventId });
-    if (bgLeft != null) {
-      var legCap = Math.floor(bgLeft) / BOT_MILLI_PER_CREDIT;
-      var legUserCap = capMaxCost(legBody);
-      legBody.maxCost = legUserCap != null ? Math.min(legUserCap, legCap) : legCap;
-    }
+    if (bgLeft != null) legBody.budget = Math.floor(bgLeft) / BOT_MILLI_PER_CREDIT;
+    else delete legBody.budget;
     var legRun = {
       bg: true, runId: bgRun, n: bgN, until: Number(bgEnv.until), legIds: bgLegList, resumeState: bgEnv.resume,
       answer: bgEnv.answer && typeof bgEnv.answer === "object" ? bgEnv.answer : null,

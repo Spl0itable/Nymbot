@@ -1883,6 +1883,7 @@ class ChatEngine {
     List<Memory> memories = const [],
     String? resume,
     double? maxCost,
+    double? budget,
     void Function(String eventId)? onTurn,
     void Function(Map<String, dynamic> step)? onStep,
     List<Attachment> attachments = const [],
@@ -2029,6 +2030,7 @@ class ChatEngine {
       if (resume != null && resume.isNotEmpty) 'resume': resume,
       'pendingAnswer': ?pendingAnswer,
       if (maxCost != null && maxCost > 0) 'maxCost': maxCost,
+      if (budget != null && budget > 0 && budget.isFinite) 'budget': budget,
       if (announcement != null) 'pqAnnouncement': announcement.toJson(),
       if (announcement == null &&
           !anonymous &&
