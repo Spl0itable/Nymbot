@@ -1591,7 +1591,7 @@
         /// Advisory: a failure returns nothing rather than disturbing the turn.
         async progress(eventId, after, opts) {
             const options = opts || {};
-            const cc = chan();
+            const cc = options.run ? null : chan();
             const held = cc ? cc.progress(eventId) : null;
             if (held || (cc && cc.holds(eventId))) {
                 const got = held || { steps: [], draft: null, plan: null };
@@ -1601,9 +1601,13 @@
                 return got.steps.filter(x => x && x.n > (after || 0));
             }
             try {
-                const { data } = await Api.call('pm-progress',
-                    { eventId, after: after || 0, draftAfter: options.draftAfter || 0 },
-                    { timeout: 8000, signer: options.signer || null });
+                const ask = options.run
+                    ? { run: eventId, leg: options.leg || undefined, after: after || 0, draftAfter: options.draftAfter || 0 }
+                    : { eventId, after: after || 0, draftAfter: options.draftAfter || 0 };
+                const { data } = await Api.call('pm-progress', ask, { timeout: 8000, signer: options.signer || null });
+                if (options.run && typeof options.onLeg === 'function') {
+                    options.onLeg(data && HEX64.test(String(data.leg || '')) ? String(data.leg).toLowerCase() : null);
+                }
                 const draft = data && data.draft;
                 if (typeof options.onDraft === 'function' && draft && typeof draft.text === 'string'
                     && Number(draft.seq) > 0) {

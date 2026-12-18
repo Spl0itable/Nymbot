@@ -7187,6 +7187,12 @@ function botTurnKey(pubkey, eventId) {
   return "pm:" + String(pubkey).toLowerCase() + ":" + String(eventId).toLowerCase();
 }
 
+var BOT_LEG_POINTER_TTL_S = 1800;
+
+function botLegPointerKey(pubkey, runId) {
+  return "bgleg:" + String(pubkey).toLowerCase() + ":" + String(runId).toLowerCase();
+}
+
 // Keyed by the rumor's `x` id, since re-wrapping the same rumor mints a new wrap id.
 function botTurnMsgKey(pubkey, msgId) {
   return "pm:" + String(pubkey).toLowerCase() + ":x:" + String(msgId).toLowerCase();
@@ -7368,6 +7374,7 @@ async function botBackgroundStart(env, userPubkey, o) {
   var until = now + BG_MAX_MS;
   var envelope = {
     v: 1, run: o.runId, thread: o.thread || "", req: o.req, resume: o.resume, legs: 1, ids: [], chan: o.chan || undefined,
+    fresh: o.fresh === true || undefined,
     spent: Math.max(0, Number(o.spent) || 0), next: Math.max(0, Number(o.next) || 0),
     maxLegs: o.grant.maxLegs, maxCredits: o.grant.maxCredits, notify: o.grant.notify || null,
     until: until, start: now
@@ -9359,6 +9366,7 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
         truncated: !!ghResult.truncated,
         capStopped: !!ghResult.capStopped,
         pendingTool: ghResult.pendingTool || null,
+        handedOff: ghResult.handedOff === true || undefined,
         resumeState: (ghResult.truncated || ghResult.pendingTool) && ghResult.convo
           ? gitResumeState(ghResult, (runOpts.resume ? (runOpts.resume.calls || 0) : 0) + ghResult.modelCalls)
           : null
@@ -9839,15 +9847,26 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
 
   // Scoped to the key that asked, so watching reveals nothing the message didn't.
   if (body.action === "pm-progress") {
-    if (!isHex64(body.eventId)) return json({ error: "Missing message event id" }, 400);
+    var progOfRun = isHex64(body.run);
+    if (!progOfRun && !isHex64(body.eventId)) return json({ error: "Missing message event id" }, 400);
+    var progId = body.eventId;
+    var progSame = true;
+    if (progOfRun) {
+      var progPointer = null;
+      try { progPointer = await ledgerCall(env, { op: "side-get", key: botLegPointerKey(userPubkey, body.run) }); } catch (e) { progPointer = null; }
+      progId = progPointer && progPointer.side && isHex64(progPointer.side.leg) ? String(progPointer.side.leg).toLowerCase() : null;
+      if (!progId) return json({ steps: [], leg: null });
+      progSame = String(body.leg || "").toLowerCase() === progId;
+    }
     var progRead = await ledgerCall(env, {
       op: "progress-read",
-      key: botTurnKey(userPubkey, body.eventId),
-      after: Number(body.after) || 0,
-      draftAfter: Number(body.draftAfter) || 0
+      key: botTurnKey(userPubkey, progId),
+      after: progSame ? Number(body.after) || 0 : 0,
+      draftAfter: progSame ? Number(body.draftAfter) || 0 : 0
     });
-    if (!progRead || progRead._noLedger) return json({ steps: [] });
+    if (!progRead || progRead._noLedger) return json(progOfRun ? { steps: [], leg: progId } : { steps: [] });
     var progOut = { steps: Array.isArray(progRead.steps) ? progRead.steps : [] };
+    if (progOfRun) progOut.leg = progId;
     for (var pgi = progOut.steps.length - 1; pgi >= 0; pgi--) {
       var pgs = progOut.steps[pgi];
       if (pgs && pgs.kind === "plan" && Array.isArray(pgs.items)) { progOut.plan = pgs.items; break; }
@@ -11727,7 +11746,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     }
 
     pushProgress({ kind: "routing", task: taskType, model: proModel ? (proModel.label || proModelKey) : "auto",
-      repos: ghConfig ? ghConfig.length : 0, resumed: !!resumeState,
+      repos: ghConfig ? ghConfig.length : 0, resumed: !!resumeState && !(leg && leg.fresh),
       team: teamRun ? teamRun.workers : undefined, workerModel: teamRun ? teamRun.workerKey : undefined });
 
 
@@ -12033,7 +12052,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
           bgPark = await botBackgroundStart(env, userPubkey, {
             runId: runRoot, thread: threadKey, req: bgRequestOf(body), resume: chatResult.resumeState,
             chan: chanCtx ? { pq: chanCtx.pq || null, c: chanCtx.ctl ? chanCtx.ctl() || undefined : undefined } : undefined,
-            spent: continuing && !body.pendingAnswer ? bgSpent : 0, next: bgNextReserve, grant: bgAsk, retryAfter: bgRetry
+            spent: continuing && !body.pendingAnswer ? bgSpent : 0, next: bgNextReserve, grant: bgAsk, retryAfter: bgRetry, fresh: chatResult.handedOff === true
           });
         }
         if (bgPark && runCtl) runCtl.bg = bgPark.until;
@@ -12248,10 +12267,14 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     else delete legBody.budget;
     var legRun = {
       bg: true, runId: bgRun, n: bgN, until: Number(bgEnv.until), legIds: bgLegList, resumeState: bgEnv.resume,
+      fresh: bgEnv.fresh === true && bgN === 2,
       answer: bgEnv.answer && typeof bgEnv.answer === "object" ? bgEnv.answer : null,
       resumeToken: bytesToHex(crypto.getRandomValues(new Uint8Array(16))), message: "Continue.", msgId: bgIds.msgId,
       threadRoot: bgEnv.thread || null, keepAt: bgKeepAt
     };
+    try {
+      await ledgerCall(env, { op: "side-put", keys: [botLegPointerKey(bgPk, bgRun)], side: { leg: bgIds.eventId }, ttl: BOT_LEG_POINTER_TTL_S });
+    } catch (e) { }
     var legOut = await botLegResult(await botRunLeg(legBody, legRun));
     var legObj = legOut.obj;
     if (legObj && (legObj.event || legObj.selfEvent)) await botBgPublish(legObj);

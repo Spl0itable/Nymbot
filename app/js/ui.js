@@ -2052,25 +2052,45 @@
             let alive = true;
             let wake = null;
             let missed = false;
-            const off = Chat.onProgress(eventId, () => { if (wake) wake(60); else missed = true; });
+            const ofRun = !!(opts && opts.run);
+            let leg = null;
+            const off = ofRun ? () => { } : Chat.onProgress(eventId, () => { if (wake) wake(60); else missed = true; });
             turn.watch = () => { alive = false; off(); if (wake) wake(0); };
             const remote = !signer && Identity.isRemote;
+            const read = (o) => (opts && typeof opts.via === 'function'
+                ? opts.via(() => Chat.progress(eventId, after, o))
+                : Chat.progress(eventId, after, o));
             const tick = async () => {
                 while (alive) {
                     let draft = null;
                     missed = false;
-                    const steps = await Chat.progress(eventId, after, {
-                        signer, draftAfter,
+                    const steps = (await read({
+                        signer, draftAfter, run: ofRun, leg,
+                        onLeg: (now) => {
+                            if (!alive || now === leg) return;
+                            leg = now;
+                            after = 0;
+                            draftAfter = 0;
+                            turn.legWatch = now;
+                            if (opts && typeof opts.onMove === 'function') opts.onMove();
+                            turn.steps = [];
+                            turn.draft = null;
+                            this.dropDraft(turn);
+                            this.renderProgress(turn);
+                            if (window.NymbotTasks) window.NymbotTasks.refresh(this);
+                        },
                         onDraft: (d) => { draft = d; },
                         onPlan: (plan) => {
                             turn.plan = plan;
                             this.renderCard(turn);
                             if (window.NymbotTasks) window.NymbotTasks.refresh(this);
                         }
-                    });
+                    })) || [];
                     if (!alive) return;
                     if (steps.length) {
                         after = steps[steps.length - 1].n || after;
+                        if (ofRun && opts && typeof opts.onMove === 'function'
+                            && steps.some(x => x && x.kind === 'stage' && x.stage === 'sealing')) opts.onMove();
                         for (const s of steps) {
                             if (s && s.kind === 'branch') {
                                 this.noteBranch(turn, s);

@@ -388,6 +388,7 @@ class AppController extends ChangeNotifier {
       final w = m.wire;
       if (m.role != ChatRole.self || m.pending != null || w == null || w.isEmpty || w == exclude || m.id == exclude) continue;
       if (now.difference(m.at) > const Duration(hours: 24) || _holdsAsk(m) || stopped.contains(w)) continue;
+      if (backgroundRuns.any((r) => r.runId == w)) continue;
       if (i + 1 < list.length && (list[i + 1].role == ChatRole.bot || list[i + 1].role == ChatRole.error)) continue;
       if (list.any((x) => (x.role == ChatRole.bot || x.role == ChatRole.error) && x.replyTo == w)) continue;
       open.add(m);
@@ -7171,7 +7172,7 @@ class AppController extends ChangeNotifier {
     _bgKicks.clear();
   }
 
-  void _unwatchLeg(ChatTurn card) {
+  void _unwatchRun(ChatTurn card) {
     if (!card.watching && card.steps.isEmpty && card.draft == null && card.legId == null) return;
     card.watching = false;
     card.watchGen++;
@@ -7181,17 +7182,19 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _watchLeg(BackgroundRun run, String leg) {
+  void _legLanded(ChatTurn card) {
+    if (card.steps.isEmpty && card.draft == null) return;
+    card.steps = [];
+    card.draft = null;
+    notifyListeners();
+  }
+
+  void _watchRun(BackgroundRun run) {
     final card = _cardOf(run);
-    if (card == null || card.stopped) return;
-    if (card.watching && card.legId == leg) return;
+    if (card == null || card.stopped || card.watching) return;
     final showSteps = settings.showProgress || card.research != null || card.team != null;
-    card.legId = leg;
     card.watching = true;
     final gen = ++card.watchGen;
-    card.draft = null;
-    card.steps = [];
-    notifyListeners();
     () async {
       var after = 0;
       var draftAfter = 0;
@@ -7201,10 +7204,22 @@ class AppController extends ChangeNotifier {
           continue;
         }
         String? draft;
+        var moved = false;
         runGate.stamp(false);
-        final raw = await chat.progressRaw(identity.signer, leg,
+        final raw = await chat.progressRaw(identity.signer, run.runId,
+            run: true,
+            leg: card.legId,
             after: after,
             draftAfter: draftAfter,
+            onLeg: (leg) {
+              if (!card.watching || card.watchGen != gen || leg == card.legId) return;
+              card.legId = leg;
+              after = 0;
+              draftAfter = 0;
+              card.steps = [];
+              card.draft = null;
+              moved = true;
+            },
             onDraft: (text, seq) {
               draft = text;
               draftAfter = seq;
@@ -7225,15 +7240,14 @@ class AppController extends ChangeNotifier {
           card.draft = draft;
           card.drafted = true;
         }
-        if ((steps.isNotEmpty && showSteps) || draft != null || card.plan.isNotEmpty) {
+        if (moved || (steps.isNotEmpty && showSteps) || draft != null || card.plan.isNotEmpty) {
           notifyListeners();
         }
-        if (raw.any((s) => s['kind'] == 'stage' && s['stage'] == 'sealing')) {
+        if (moved || raw.any((s) => s['kind'] == 'stage' && s['stage'] == 'sealing')) {
           _kickBackground([legIdle]);
         }
         final fast = card.draft != null && card.research == null;
-        await chat.progressIdle(
-            leg, fast ? const Duration(milliseconds: 600) : legIdle);
+        await Future<void>.delayed(fast ? const Duration(milliseconds: 600) : legIdle);
       }
     }()
         .catchError((_) {});
@@ -7302,6 +7316,7 @@ class AppController extends ChangeNotifier {
     }
     await _saveBackground();
     _watchBackground();
+    _watchRun(run);
     _kickBackground();
     notifyListeners();
   }
@@ -7379,6 +7394,8 @@ class AppController extends ChangeNotifier {
       if (kind == 'team' && card.team == null) card.team = <String, dynamic>{};
       if (kind == 'research' && card.research == null) card.research = true;
     }
+    final live = r['state'];
+    if (live is! String || !BackgroundJobs.ended.contains(live)) _watchRun(run);
     var landed = false;
     for (final leg in legs) {
       if (run.claimed.contains(leg)) continue;
@@ -7386,13 +7403,10 @@ class AppController extends ChangeNotifier {
       runGate.stamp(false);
       final got = await api.claimRun(identity.signer, leg);
       runGate.stamp(false);
-      if (got.status == 202 || got.data['pending'] == true) {
-        _watchLeg(run, leg);
-        break;
-      }
+      if (got.status == 202 || got.data['pending'] == true) break;
       if (got.status <= 0) break;
       if (got.status >= 500 || got.status == 429) break;
-      if (card != null) _unwatchLeg(card);
+      if (card != null) _legLanded(card);
       if (got.status != 404) {
         await _landLeg(conv, run, leg, got.status, got.data);
         landed = true;
@@ -7441,7 +7455,7 @@ class AppController extends ChangeNotifier {
     if (_checksWanted) await DoneSince.markSeen(store, [run.runId]);
     final shown = _bgCards[run.runId];
     if (shown != null) {
-      _unwatchLeg(shown);
+      _unwatchRun(shown);
       await _keepTasks(shown);
     }
     await _dropBackground(run);

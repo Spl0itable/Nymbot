@@ -2831,8 +2831,11 @@ class ChatEngine {
     int draftAfter = 0,
     void Function(String text, int seq)? onDraft,
     void Function(List<Map<String, dynamic>> plan)? onPlan,
+    bool run = false,
+    String? leg,
+    void Function(String? leg)? onLeg,
   }) async {
-    final view = _chanViews[eventId];
+    final view = run ? null : _chanViews[eventId];
     if (view != null) {
       final d = view.draft;
       if (onDraft != null && d != null && view.seq > draftAfter) onDraft(d, view.seq);
@@ -2843,9 +2846,15 @@ class ChatEngine {
       final res = await api.call(
         'pm-progress',
         signer,
-        extra: {'eventId': eventId, 'after': after, 'draftAfter': draftAfter},
+        extra: run
+            ? {'run': eventId, 'leg': ?leg, 'after': after, 'draftAfter': draftAfter}
+            : {'eventId': eventId, 'after': after, 'draftAfter': draftAfter},
         timeout: const Duration(seconds: 8),
       );
+      if (run && onLeg != null && res.status == 200) {
+        final now = res.data['leg'];
+        onLeg(now is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(now.toLowerCase()) ? now.toLowerCase() : null);
+      }
       final draft = res.data['draft'];
       if (onDraft != null && draft is Map && draft['text'] is String) {
         final seq = (draft['seq'] as num?)?.toInt() ?? 0;
