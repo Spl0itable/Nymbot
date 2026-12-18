@@ -25,6 +25,7 @@ class Schedule {
     this.serverOff = false,
     this.serverSeenAt = 0,
     this.runChanges = false,
+    this.updatedAt = 0,
   })  : nextAt = nextAt ?? DateTime.now(),
         createdAt = createdAt ?? DateTime.now();
 
@@ -48,6 +49,9 @@ class Schedule {
   bool serverOff;
   int serverSeenAt;
   bool runChanges;
+  int updatedAt;
+
+  void touch() => updatedAt = DateTime.now().millisecondsSinceEpoch;
 
   bool get due => enabled && !nextAt.isAfter(DateTime.now());
 
@@ -96,6 +100,7 @@ class Schedule {
         if (serverOff) 'serverOff': true,
         if (serverSeenAt > 0) 'serverSeenAt': serverSeenAt,
         if (runChanges) 'runChanges': true,
+        if (updatedAt > 0) 'updatedAt': updatedAt,
       };
 
   static Schedule fromJson(Map<String, dynamic> j) => Schedule(
@@ -132,6 +137,7 @@ class Schedule {
         serverOff: j['serverOff'] == true,
         serverSeenAt: (j['serverSeenAt'] as num?)?.toInt() ?? 0,
         runChanges: j['runChanges'] == true,
+        updatedAt: j['updatedAt'] is num ? (j['updatedAt'] as num).toInt() : 0,
       );
 
   static String encodeList(List<Schedule> list) =>

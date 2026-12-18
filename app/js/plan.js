@@ -177,6 +177,7 @@
     const Store = () => window.NymbotStore;
 
     const drafts = new Map();
+    const bootAt = Date.now();
 
     const Plan = {
         drafts,
@@ -209,7 +210,7 @@
             const card = el('section', 'plan-card');
             card.dataset.id = m.id;
             card.setAttribute('aria-label', t('Nymbot\'s plan'));
-            this.draw(ui, m, card);
+            this.draw(ui, this.revived(ui, m), card);
             return card;
         },
 
@@ -462,9 +463,18 @@
             const body = { id: p.id, decision: got.decision };
             if (got.decision === 'approve' && got.edited) body.edits = { items: got.items, note: got.note };
             else if (got.note) body.edits = { note: got.note };
-            const sending = this.patch(ui, conv.id, fresh, { state: 'sending', error: '' });
+            const sending = this.patch(ui, conv.id, fresh, { state: 'sending', sendingAt: Date.now(), error: '' });
             if (p.runId) return this.answerServer(ui, conv, sending, body, this.keptFor(got));
             return this.answerHere(ui, conv, sending, body, this.keptFor(got), this.textFor(got));
+        },
+
+        revived(ui, m) {
+            const p = m && m.proposal;
+            if (!p || p.state !== 'sending' || Number(p.sendingAt) >= bootAt || !ui.conv) return m;
+            const next = Object.assign({}, p, { state: 'waiting' });
+            Store().patchMessage(ui.conv.id, m.id, { proposal: next });
+            if (window.NymbotTasks) window.NymbotTasks.refresh(ui);
+            return Object.assign({}, m, { proposal: next });
         },
 
         async revise(ui, m, text) {
@@ -574,7 +584,8 @@
             if (!p || !Array.isArray(p.items) || !p.summary) return null;
             const state = stateOf(p);
             const shown = Array.isArray(p.approvedItems) ? p.approvedItems : p.items;
-            const label = state === 'waiting' || state === 'sending' ? t('Plan waiting for your approval: {summary}', { summary: p.summary })
+            const label = state === 'sending' ? t('Carrying on with your decision')
+                : state === 'waiting' ? t('Plan waiting for your approval: {summary}', { summary: p.summary })
                 : state === 'rejected' ? t('Plan rejected: {summary}', { summary: p.summary })
                     : state === 'expired' ? t('Plan expired: {summary}', { summary: p.summary })
                         : state === 'revised' ? t('Plan sent back for revision: {summary}', { summary: p.summary })
@@ -582,7 +593,7 @@
             const targets = grouped(p.changes).map(g => g.target);
             return {
                 label,
-                state: state === 'waiting' || state === 'sending' ? 'waiting' : (state === 'expired' ? 'stopped' : (state === 'rejected' || state === 'revised' ? 'skipped' : 'done')),
+                state: state === 'sending' ? 'active' : state === 'waiting' ? 'waiting' : (state === 'expired' ? 'stopped' : (state === 'rejected' || state === 'revised' ? 'skipped' : 'done')),
                 detail: targets.length ? t('Changes: {targets}', { targets: targets.slice(0, 4).join(', ') }) : '',
                 children: shown.slice(0, 6)
             };

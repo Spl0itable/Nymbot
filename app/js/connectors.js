@@ -582,6 +582,7 @@
             Store.patchMessage(convId, m.id, { pendingTool: next });
             const fresh = Store.messages(convId).find(x => x.id === m.id);
             if (fresh && ui.conv && ui.conv.id === convId) ui.replaceMessage(fresh);
+            if (window.NymbotTasks) window.NymbotTasks.refresh(ui);
         },
 
         deny(ui, m) {
@@ -676,7 +677,7 @@
 
         replyFrom(conv, settings, res) {
             return {
-                id: Store.uid(),
+                id: res && res.wireId ? String(res.wireId).slice(0, 16) : Store.uid(),
                 role: 'bot',
                 content: res.reply,
                 thinking: res.thinking || null,
@@ -696,6 +697,9 @@
                 calls: res.modelCalls || 1,
                 task: res.taskType || null,
                 checkpoint: res.checkpoint || null,
+                staged: res.staged || null,
+                resume: res.truncated && res.resumeToken && !res.background
+                    ? { token: res.resumeToken, at: Date.now(), research: !!res.research } : null,
                 pendingTool: this.pendingFrom(res),
                 ask: res.ask || null,
                 proposal: res.proposal || null,

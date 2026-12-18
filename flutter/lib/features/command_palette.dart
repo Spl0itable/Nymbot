@@ -103,25 +103,47 @@ class _Palette extends StatefulWidget {
 class _PaletteState extends State<_Palette> {
   final _field = TextEditingController();
   late final _focus = FocusNode(onKeyEvent: _key);
+  final _selected = GlobalKey();
+  final _scroll = ScrollController();
   String _term = '';
   int _at = 0;
   List<PaletteRow> _rows = const [];
+
+  void _top() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  void _move(int to) {
+    setState(() => _at = to);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _selected.currentContext;
+      if (!mounted || ctx == null) return;
+      if (to == 0) return _top();
+      for (final policy in const [
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ]) {
+        Scrollable.ensureVisible(ctx, alignmentPolicy: policy);
+      }
+    });
+  }
 
   @override
   void dispose() {
     _field.dispose();
     _focus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent || _rows.isEmpty) return KeyEventResult.ignored;
     if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-      setState(() => _at = (_at + 1) % _rows.length);
+      _move((_at + 1) % _rows.length);
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-      setState(() => _at = (_at - 1 + _rows.length) % _rows.length);
+      _move((_at - 1 + _rows.length) % _rows.length);
       return KeyEventResult.handled;
     }
     if (event is KeyDownEvent &&
@@ -157,8 +179,10 @@ class _PaletteState extends State<_Palette> {
         ));
       }
       children.add(ListTile(
+        key: i == _at ? _selected : null,
         dense: true,
         selected: i == _at,
+        selectedTileColor: theme.colorScheme.primary.withValues(alpha: 0.12),
         title: Text(
           row.name,
           maxLines: 1,
@@ -197,10 +221,13 @@ class _PaletteState extends State<_Palette> {
                 hintText: t('Type a command or search'),
                 prefixIcon: const NymGlyph('search', size: 18),
               ),
-              onChanged: (v) => setState(() {
-                _term = v;
-                _at = 0;
-              }),
+              onChanged: (v) {
+                setState(() {
+                  _term = v;
+                  _at = 0;
+                });
+                _top();
+              },
               onSubmitted: (_) => _run(_at),
             ),
           ),
@@ -212,7 +239,15 @@ class _PaletteState extends State<_Palette> {
                         textAlign: TextAlign.center,
                         style: TextStyle(color: theme.hintColor)),
                   )
-                : ListView(shrinkWrap: true, children: children),
+                : SingleChildScrollView(
+                    key: const ValueKey('palette-list'),
+                    controller: _scroll,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: children,
+                    ),
+                  ),
           ),
         ],
       ),

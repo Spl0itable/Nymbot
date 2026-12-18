@@ -632,6 +632,31 @@
         return Array.from(out.values());
     }
 
+    function mergeSchedules(mine, theirs, graves) {
+        const sides = new Map();
+        for (const record of [].concat(theirs || [], mine || [])) {
+            if (!record || !record.id) continue;
+            const held = sides.get(record.id) || [];
+            held.push(record);
+            sides.set(record.id, held);
+        }
+        return mergeById(mine, theirs, graves).map((kept) => {
+            const ran = (sides.get(kept.id) || []).reduce((best, r) =>
+                (Number(r.lastRunAt) || 0) > (Number(best.lastRunAt) || 0) ? r : best, kept);
+            const ranAt = Number(ran.lastRunAt) || 0;
+            if (ran === kept || !(ranAt > (Number(kept.lastRunAt) || 0))) return kept;
+            const out = Object.assign({}, kept, {
+                lastRunAt: ranAt,
+                runs: Math.max(Number(kept.runs) || 0, Number(ran.runs) || 0)
+            });
+            if ((Number(kept.nextAt) || 0) <= ranAt) {
+                out.nextAt = ran.nextAt;
+                out.enabled = ran.enabled;
+            }
+            return out;
+        });
+    }
+
     function carriesSecret(row, marks) {
         return !!row && marks.some(f => typeof row[f] === 'string');
     }
@@ -885,7 +910,7 @@
                     const mine = get() || [];
                     // Lists of ids merge by id; lists of plain values (favorites) merge as a set.
                     const merged = theirs.length && typeof theirs[0] === 'object'
-                        ? mergeById(mine, theirs, graves)
+                        ? (name === 'schedules' ? mergeSchedules(mine, theirs, graves) : mergeById(mine, theirs, graves))
                         : Array.from(new Set([].concat(mine, theirs)));
                     set(merged);
                     touched.push(name);

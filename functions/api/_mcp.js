@@ -876,7 +876,7 @@ export async function runMcpToolLoop(ctx) {
 
   var lastUsage = null;
   while (true) {
-    if (calls > 0 && stopped()) return done({ reply: "", cancelled: true });
+    if (calls > 0 && stopped()) return done({ reply: "", canceled: true });
     if (calls > 0 && guard && !guard.room(usage, 1,
       capNextUsage(convo, calls + 1 >= budget ? null : tools, ctx.outCeiling || ctx.proModel.maxTokens, lastUsage))) {
       return done({ reply: capStoppedReply(sofar, guard.reason), truncated: true, capStopped: true, convo: convo });
@@ -893,7 +893,7 @@ export async function runMcpToolLoop(ctx) {
     } catch (e) {
       if (e && e.botStopped) {
         calls--;
-        return done({ reply: "", cancelled: true });
+        return done({ reply: "", canceled: true });
       }
       if (calls < 2 && !priorCalls) throw e;
       calls--;

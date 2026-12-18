@@ -914,7 +914,7 @@ class _CodeBlockState extends State<CodeBlock> {
                     icon: NymGlyph('globe', size: 15, color: theme.colorScheme.primary),
                     tooltip: t('Preview'),
                     onPressed: () => showCodePreview(context, widget.code, widget.language),
-                    visualDensity: VisualDensity.compact,
+                    visualDensity: const VisualDensity(horizontal: -1, vertical: -1),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(minWidth: 30, minHeight: 28),
                   ),
@@ -966,7 +966,7 @@ class _CodeBlockState extends State<CodeBlock> {
             color: on ? Theme.of(context).colorScheme.primary : null),
         tooltip: tooltip,
         onPressed: onTap,
-        visualDensity: VisualDensity.compact,
+        visualDensity: const VisualDensity(horizontal: -1, vertical: -1),
         padding: EdgeInsets.zero,
         constraints: const BoxConstraints(minWidth: 30, minHeight: 28),
       );

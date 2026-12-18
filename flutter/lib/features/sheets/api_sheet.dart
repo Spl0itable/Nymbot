@@ -853,8 +853,8 @@ class _ApiSheetState extends State<_ApiSheet> {
           creditPurchasesDisabled
               ? t('API calls need credits. You can make keys now, but every call is refused while your balance is empty.')
               : t('API calls need credits. You can make keys now, but every call is refused until you buy some.'),
-          style: const TextStyle(
-              fontSize: 12.5, height: 1.4, color: NymbotColors.lightning),
+          style: TextStyle(
+              fontSize: 12.5, height: 1.4, color: Theme.of(context).lightning),
         ),
       );
 
@@ -1103,8 +1103,8 @@ class _ApiSheetState extends State<_ApiSheet> {
                     Padding(
                       padding: const EdgeInsetsDirectional.only(end: 4),
                       child: Text(t('Expired'),
-                          style: const TextStyle(
-                              fontSize: 12, color: NymbotColors.lightning)),
+                          style: TextStyle(
+                              fontSize: 12, color: Theme.of(context).lightning)),
                     ),
                   IconButton(
                     key: ValueKey('api-key-edit-${key.id}'),
@@ -1628,8 +1628,8 @@ class _NewKeyDialogState extends State<_NewKeyDialog> {
             const SizedBox(height: 8),
             Text(
               t('Copy this key now. You will not see it again: Nymbot keeps only a hash of it.'),
-              style: const TextStyle(
-                  fontSize: 12, height: 1.4, color: NymbotColors.lightning),
+              style: TextStyle(
+                  fontSize: 12, height: 1.4, color: Theme.of(context).lightning),
             ),
             const SizedBox(height: 10),
             Container(

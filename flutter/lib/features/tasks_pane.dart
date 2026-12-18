@@ -15,6 +15,7 @@ import '../services/tasks.dart';
 import '../state/app_controller.dart';
 import 'citation_cards.dart';
 import 'desktop_layout.dart';
+import 'duo_rail.dart';
 import 'i18n/i18n.dart';
 import 'label_button.dart';
 import 'motion.dart';
@@ -23,7 +24,12 @@ import 'run_card.dart';
 import 'sheets/sheet.dart';
 import 'transcript_sheet.dart';
 
-bool tasksBeside(BuildContext context) => desktopLayout(context);
+double tasksPaneWidth(double room) => math.min(440, room * 0.38);
+
+bool tasksFit(double room) => room - tasksPaneWidth(room) - 1 >= kChatMinWidth;
+
+bool tasksBeside(BuildContext context, {double? room}) =>
+    desktopLayout(context) && tasksFit(room ?? MediaQuery.sizeOf(context).width);
 
 String tasksLabel(bool running, int waiting) {
   if (running) return t('Tasks: work is running');
@@ -121,6 +127,7 @@ class TasksButton extends StatelessWidget {
 Future<void> showTasksSheet(BuildContext context, {required void Function(String id) onJump}) =>
     showNymSheet<void>(
       context,
+      closeButton: false,
       (sheet) => DraggableScrollableSheet(
         expand: false,
         initialChildSize: 0.7,
@@ -153,20 +160,24 @@ class TasksSplit extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!open || !tasksBeside(context)) return PaneWidthScope(child: child);
     return LayoutBuilder(
-      builder: (context, box) => Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(child: PaneWidthScope(child: child)),
-          const VerticalDivider(width: 1),
-          SizedBox(
-            key: const ValueKey('tasks-side'),
-            width: math.min(440, box.maxWidth * 0.38),
-            child: Material(child: TasksPane(onJump: onJump, onClose: onClose)),
-          ),
-        ],
-      ),
+      builder: (context, box) {
+        final beside = open && desktopLayout(context) && tasksFit(box.maxWidth);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: PaneWidthScope(child: child)),
+            if (beside) ...[
+              const VerticalDivider(width: 1),
+              SizedBox(
+                key: const ValueKey('tasks-side'),
+                width: tasksPaneWidth(box.maxWidth),
+                child: Material(child: TasksPane(onJump: onJump, onClose: onClose)),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
@@ -282,31 +293,34 @@ class _TasksPaneState extends State<TasksPane> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(t('Tasks'), style: theme.textTheme.titleMedium),
+        DuoClear(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(t('Tasks'), style: theme.textTheme.titleMedium),
+                  ),
                 ),
-              ),
-              IconButton(
-                key: const ValueKey('tasks-close'),
-                icon: const NymGlyph('close', size: 18),
-                tooltip: t('Close'),
-                onPressed: widget.onClose,
-              ),
-            ],
+                IconButton(
+                  key: const ValueKey('tasks-close'),
+                  icon: const NymGlyph('close', size: 18),
+                  tooltip: t('Close'),
+                  onPressed: widget.onClose,
+                ),
+              ],
+            ),
           ),
         ),
         const Divider(height: 1),
         Expanded(
           child: FocusTraversalGroup(
-            child: ListView(
+            child: DuoBelow(
+              builder: (context, drop) => ListView(
               controller: widget.controller,
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 20),
+              padding: EdgeInsets.fromLTRB(10, 10 + drop, 10, 20),
               children: [
                 if (groups.isEmpty)
                   Padding(
@@ -318,6 +332,7 @@ class _TasksPaneState extends State<TasksPane> {
                   ),
                 for (final g in groups) _group(context, app, g),
               ],
+              ),
             ),
           ),
         ),
@@ -477,7 +492,7 @@ class _TasksPaneState extends State<TasksPane> {
       case 'failed':
         return const NymGlyph('close', size: 13, weight: 2.4, color: NymbotColors.danger);
       case 'waiting':
-        return const NymGlyph('dot', size: 13, filled: true, color: NymbotColors.lightning);
+        return NymGlyph('dot', size: 13, filled: true, color: theme.lightning);
       case 'stopped':
         return NymGlyph('stop', size: 13, filled: true, color: theme.hintColor);
       default:

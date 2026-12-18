@@ -93,9 +93,9 @@ import { capMaxCost, capMilli, capRefusal, capClampCharge, capGuard, capStoppedR
 import { bgConfigured, bgDriverReady, bgSealReady, bgSeal, bgOpen, bgResumeSeal, bgResumeOpen, bgVerify, bgLegIds, bgSchedIds,
   bgRequestOf, bgParseGrant, bgParsePush, bgPushSend, bgDriver, schedParse, sha256Hex, BG_MAX_MS, BG_KEEP_AFTER_MS, BG_LEG_GAP_MS,
   SCHED_FAIL_MAX } from "./_background.js";
-import { runResearch, researchEstimate, researchPublicLimits, researchCommand,
+import { runResearch, freshState as researchFreshState, researchEstimate, researchPublicLimits, researchCommand,
   researchWanted, researchStatedMax, researchFloor, RESEARCH_LIMITS, RESEARCH_REPORT_PROMPT } from "./_research.js";
-import { teamParse, teamModeOf, teamEstimate, teamRoomMilli, runTeamResearch, runTeamRepo,
+import { teamParse, teamModeOf, teamEstimate, teamRoomMilli, runTeamResearch, runTeamRepo, teamUnstarted,
   TEAM_NEEDS_PRO, TEAM_WRONG_TASK, TEAM_LIMITS } from "./_team.js";
 import { mcpParseServers, mcpParseServer, mcpProbe, mcpPrepare, mcpContextBlock, mcpRedact, runMcpToolLoop, mcpHostBlocked,
   mcpFormatResult, mcpArgsPreview, mcpArgsLength, mcpPauseReply, mcpInert, mcpSpec, mcpArgsTooLong,
@@ -109,7 +109,7 @@ import { gitCompactConvo, gitReadRange, gitApplyEdits, gitStageEntry, gitStagePu
   gitSafePath, gitNeedsReview, gitBranchNeedsReview, gitRefValid, gitRefNorm, gitSameBranch,
   gitStageNew, gitStageBranch, gitStageRestore, gitReservedKey, gitParsePaths, gitPathInScope, gitDirInScope,
   gitScopeRefusal, gitScopeListing, gitScopeSnapshot, gitUntrusted,
-  gitWhenDone, gitJobBranchName, gitIsJobBranch, gitJobOn, gitBranchHead, gitBranchCreate,
+  gitWhenDone, gitJobBranchName, gitIsJobBranch, gitJobOn, gitBranchHead, gitBranchCreate, gitBranchAhead,
   gitPullOpen, gitPullFind, gitPullMerge, gitBranchUpdate, gitBranchDelete, gitBranchCleanup, gitPullClose, gitPullRevert,
   gitGrep, gitGlobList, gitGlobMatcher, GIT_SEARCH_MAX_CHARS, GIT_SEARCH_MAX_MATCHES, GIT_ARCHIVE_MAX_TOTAL_BYTES,
   gitCiLogs, gitFetchTail, gitIssueRead, gitPullRead, gitCompareFiles, gitUnifiedDiff, gitMessageClean, gitMessageSubject,
@@ -126,7 +126,7 @@ import { giftCode, giftAmount, giftTier, GIFT_MIN, GIFT_TTL_MS, GIFT_MAX_OPEN } 
 import { l402RefundToken, l402RefundPeek, l402RefundRedeem } from "./_l402refund.js";
 import { runMaxRuns, runLabel, runProgressLine, runHistoryPlan, runBatched, runRepoLockKey, runLockTake, runLockBeat, runLockDrop,
   runTurnsRecent, runTurnsThread, runThreadHolders, runTurnsCopy, runTurnAdd, runSummaryGet, runSummaryPut, runWrapsPrune, runResultPut, runResultGet, runResultDrop, runGet, runByResume, runCountLive, runStart, runContinue,
-  runBeat, runEnd, runCancelFlag, runCanceled, runLive, runListRecent, runListSince, runSteerAdd, runSteerList, runSteerMark, runSteerMiss, runSteerStatus, runForget, runSweep, runSweepClaim, runSweepRounds,
+  runBeat, runEnd, runCancelFlag, runCanceled, runLive, runThreadPast, runListRecent, runListSince, runSteerAdd, runSteerList, runSteerMark, runSteerMiss, runSteerStatus, runForget, runSweep, runSweepClaim, runSweepRounds,
   RUN_FREE, RUN_CEILING, RUN_LIVE_MS, RUN_PARKED_MS, RUN_WAITING_MS, RUN_AWAITING_MS, RUN_STEER_CHARS, RUN_ROW_KEEP_MS, RUN_RESULT_KEEP_MS, RUN_PROGRESS_CHARS } from "./_runs.js";
 import { ASK_TOOL, ASK_TOOL_NAME, ASK_GUIDELINE, ASK_WAIT_MS, askParse, askTake, askBlock, askErrorText, askPauseReply, pendingQuestion,
   pendingSettle, pendingAnswerOf, planDecisionText, PLAN_TOOL, PLAN_TOOL_NAME, PLAN_GATE_TEXT, PLAN_REJECTED_TEXT, PLAN_GUIDELINE, planMode, planGate, planParse,
@@ -2077,7 +2077,7 @@ function botTurnInputTokens(o) {
   }
   var userTurns = [];
   if (!parsed.freshOnly && Array.isArray(o.history) && o.history.length) {
-    var win = buildWindow(o.history, o.historyBudget);
+    var win = buildWindow(o.history, o.historyBudget, o.context);
     win.kept.forEach(function (e) {
       if (!e || !e.text) return;
       chars += e.text.length;
@@ -2085,6 +2085,7 @@ function botTurnInputTokens(o) {
     });
     if (pro && win.dropped.length) chars += recallIndexBlock(win.dropped, true, botReplyVoice(pro, false)).length;
   }
+  if (!parsed.freshOnly && typeof o.summary === "string" && o.summary) chars += BOT_SUMMARY_HEAD.length + o.summary.length;
   var images = 0;
   var videos = 0;
   var canSee = pro ? !!pro.vision : o.free !== true;
@@ -2101,6 +2102,7 @@ function botTurnInputTokens(o) {
     videos = watched.length + past.reduce(function (n, h) { return n + (h.videos ? h.videos.length : 0); }, 0);
   }
   var pages = question ? botExtractPageUrls(question).length : 0;
+  if (o.free !== true && !parsed.freshOnly && Array.isArray(o.history)) pages += botEarlierPageUrls(question, o.history).length;
   return botSystemPromptTokens(pro, o.web, o.free, o.inApp, o.followUps)
     + BOT_RESERVE_SCAFFOLD_TOKENS
     + botReserveTokens(chars)
@@ -2122,13 +2124,18 @@ function botEstimateBudgets() {
     history: {
       chars: BOT_HISTORY_CHAR_BUDGET, turns: MAX_CONVERSATION_HISTORY,
       turnChars: BOT_HISTORY_TURN_MAX, turnMinChars: BOT_HISTORY_TURN_MIN,
+      sizes: BOT_CONTEXT_SIZES,
       files: { max: BOT_LONG_TEXT_MAX, reserve: BOT_HISTORY_FILES_RESERVE, bytesPerToken: BOT_BYTES_PER_TOKEN }
     },
     imageTokens: BOT_IMAGE_RESERVE_TOKENS,
     maxImages: BOT_MAX_VISION_IMAGES,
     visionHistoryTurns: BOT_VISION_HISTORY_TURNS,
     video: { tokensPerSecond: BOT_VIDEO_TOKENS_PER_SECOND, seconds: BOT_VIDEO_RESERVE_SECONDS, max: BOT_MAX_VIDEOS, frames: BOT_VIDEO_FRAME_TIMES.length },
-    links: { pages: LINK_READ_COUNT, chars: LINK_READ_CHARS + BOT_RESERVE_PAGE_OVERHEAD_CHARS },
+    links: { pages: LINK_READ_COUNT, chars: LINK_READ_CHARS + BOT_RESERVE_PAGE_OVERHEAD_CHARS, back: LINK_BACK_TURNS },
+    compact: {
+      minRows: BOT_COMPACT_NOW_MIN_ROWS, keep: BOT_COMPACT_NOW_KEEP, maxRows: BOT_COMPACT_NOW_MAX_ROWS,
+      summaryChars: BOT_COMPACT_SUMMARY_CHARS, headChars: BOT_SUMMARY_HEAD.length
+    },
     webTokens: { standard: botWebReserveTokens(false), pro: botWebReserveTokens(true) },
     typicalOutTokens: BOT_EST_TYPICAL_OUT_TOKENS,
     reasoningOutTokens: BOT_EST_REASONING_OUT_TOKENS,
@@ -2524,14 +2531,20 @@ function proNormalizeMessage(resp) {
 
 function anthropicizeRequest(messages, maxTokens, tools, cacheAt, modelId) {
   var system = "";
+  var lead = null;
+  var late = "";
   var out = [];
-  var sharedAt = -1;
+  var anchors = Array.isArray(cacheAt) ? cacheAt.filter(Boolean) : (cacheAt ? [cacheAt] : []);
+  var sharedAt = [];
   for (var i = 0; i < (messages || []).length; i++) {
     var m = messages[i];
     if (!m) continue;
-    if (cacheAt && m === cacheAt && m.role !== "system") sharedAt = out.length;
+    if (m.role !== "system" && anchors.indexOf(m) !== -1) sharedAt.push(out.length);
     if (m.role === "system") {
-      system += (system ? "\n\n" : "") + (typeof m.content === "string" ? m.content : "");
+      var piece = typeof m.content === "string" ? m.content : "";
+      system += (system ? "\n\n" : "") + piece;
+      if (lead === null && !out.length) lead = piece;
+      else late += (late ? "\n\n" : "") + piece;
       continue;
     }
     if (m.role === "assistant" && Array.isArray(m.tool_calls) && m.tool_calls.length) {
@@ -2569,31 +2582,50 @@ function anthropicizeRequest(messages, maxTokens, tools, cacheAt, modelId) {
   }
   var req = { messages: out, max_tokens: maxTokens };
   if (system) req.system = system;
+  var caching = proCacheOn(modelId);
+  var used = 0;
   if (tools && tools.length) {
     req.tools = tools.map(function (t) {
       var f = t.function || {};
       return { name: f.name, description: f.description || "", input_schema: f.parameters || { type: "object" } };
     });
-    if (proCacheOn(modelId)) {
-      proMarkStaticPrefix(req);
+    if (caching) {
+      used += proMarkStaticPrefix(req, lead, late);
       proMarkLastBlock(out);
+      used++;
     }
+  } else if (caching && (sharedAt.length || (lead || "").length >= PRO_CACHE_SYSTEM_MIN_CHARS)) {
+    used += proMarkStaticPrefix(req, lead, late);
   }
-  if (sharedAt >= 0 && proCacheOn(modelId)) {
-    if (!req.tools) proMarkStaticPrefix(req);
-    proMarkBlockAt(out, sharedAt);
+  if (caching && sharedAt.length) {
+    var room = Math.max(0, PRO_CACHE_BREAKPOINTS - used);
+    var marks = room ? sharedAt.slice(-room) : [];
+    for (var s = 0; s < marks.length; s++) proMarkBlockAt(out, marks[s]);
   }
   return req;
 }
 
-function proMarkStaticPrefix(req) {
+var PRO_CACHE_BREAKPOINTS = 4;
+var PRO_CACHE_SYSTEM_MIN_CHARS = 2000;
+
+function proMarkStaticPrefix(req, lead, late) {
+  var marked = 0;
+  var mark = { cache_control: { type: "ephemeral" } };
   if (typeof req.system === "string" && req.system) {
-    req.system = [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }];
+    if (lead && late) {
+      req.system = [Object.assign({ type: "text", text: lead }, mark), Object.assign({ type: "text", text: late }, mark)];
+      marked += 2;
+    } else {
+      req.system = [Object.assign({ type: "text", text: req.system }, mark)];
+      marked++;
+    }
   }
   if (Array.isArray(req.tools) && req.tools.length) {
     var at = req.tools.length - 1;
-    req.tools[at] = Object.assign({}, req.tools[at], { cache_control: { type: "ephemeral" } });
+    req.tools[at] = Object.assign({}, req.tools[at], mark);
+    marked++;
   }
+  return marked;
 }
 
 function proMarkLastBlock(out) {
@@ -2627,16 +2659,35 @@ function proErrorDetail(data) {
 
 async function proHttpChat(url, headers, body, draft, shape) {
   if (!/^https:\/\/api\.cloudflare\.com\//.test(String(url))) headers = Object.assign({}, headers, { "cf-aig-collect-log": "false" });
-  var streaming = !!(draft && body && body.stream === true);
-  var res = await fetch(url, { method: "POST", headers: headers, body: JSON.stringify(aiSafeValue(body)) });
+  var streaming = !!(body && body.stream === true);
+  var ctl = typeof AbortController === "function" ? new AbortController() : null;
+  var limit = Math.max(1, Number(streaming ? PRO_CALL_TIMING.openMs : PRO_CALL_TIMING.maxMs) || 0);
+  var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) { } }, limit) : null;
+  var settle = function () {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  };
+  var late = function (e) {
+    settle();
+    return ctl && ctl.signal.aborted ? proCallTimedOut() : e;
+  };
+  var res;
+  try {
+    var init = { method: "POST", headers: headers, body: JSON.stringify(aiSafeValue(body)) };
+    if (ctl) init.signal = ctl.signal;
+    res = await fetch(url, init);
+  } catch (e) {
+    throw late(e);
+  }
   if (streaming && res.ok && res.body && /event-stream/i.test(res.headers.get("Content-Type") || "")) {
+    settle();
     botDraftAccepted(draft);
-    var onText = function (t) { draft.push(t); };
-    var onDelta = typeof draft.delta === "function" ? function (kind, piece) { draft.delta(kind, piece); } : null;
+    var onText = draft ? function (t) { draft.push(t); } : null;
+    var onDelta = draft && typeof draft.delta === "function" ? function (kind, piece) { draft.delta(kind, piece); } : null;
     var streamed;
     try {
       streamed = shape === "anthropic"
-        ? await botCollectAnthropicStream(res.body, onText, onDelta)
+        ? await botCollectAnthropicStream(res.body, onText, onDelta, draft ? 0 : PRO_CALL_TIMING.idleMs)
         : await botCollectChatStream(res.body, onText, onDelta);
     } catch (e) {
       throw proStreamSpent(e, body);
@@ -2649,7 +2700,13 @@ async function proHttpChat(url, headers, body, draft, shape) {
     if (streamed.usage) shaped.usage = streamed.usage;
     return proCheckedMessage(shaped);
   }
-  var raw = await res.text();
+  var raw;
+  try {
+    raw = await res.text();
+  } catch (e) {
+    throw late(e);
+  }
+  settle();
   var data = null;
   try { data = JSON.parse(raw); } catch (e) { }
   if (res.ok && shape === "gemini") data = geminiReply(data);
@@ -2669,6 +2726,15 @@ async function proHttpChat(url, headers, body, draft, shape) {
     throw err;
   }
   return proCheckedMessage(data);
+}
+
+var PRO_CALL_TIMING = { maxMs: 480000, openMs: 120000, idleMs: 120000 };
+
+function proCallTimedOut() {
+  var err = new Error("Pro model request failed: the model took too long to answer.");
+  err.noRetry = true;
+  err.timedOut = true;
+  return err;
 }
 
 function proStreamSpent(err, body) {
@@ -2838,7 +2904,7 @@ function botStreamEmpty(got) {
   if (!got) return true;
   if (Array.isArray(got.content)) {
     if (got.stop_reason === "refusal") return false;
-    return !got.content.some(function (b) { return b && ((b.text && b.text.trim()) || (b.thinking && b.thinking.trim())); });
+    return !got.content.some(function (b) { return b && ((b.text && b.text.trim()) || (b.thinking && b.thinking.trim()) || b.type === "tool_use"); });
   }
   return !String(got.text || "").trim() && !String(got.reasoning || "").trim();
 }
@@ -2864,6 +2930,7 @@ async function proAttemptOnce(env, step, messages, maxTokens, tools, draft, cach
   }
   if (/^(?:workers-ai\/)?@cf\//.test(String(step.model || ""))) messages = await botInlineVisionImages(messages);
   var canStream = !!draft && !(tools && tools.length) && step.apiPath !== "responses";
+  var toolStream = !draft && !!(tools && tools.length);
   if (step.kind === "bound") {
     // Anthropic needs its own request shape even behind the binding, or content blocks are lost.
     var boundReq;
@@ -2922,7 +2989,7 @@ async function proAttemptOnce(env, step, messages, maxTokens, tools, draft, cach
     var nativeReq = anthropicizeRequest(messages, maxTokens, tools, cacheAt, step.model);
     var nativeExtra = proExtraParams(params, "anthropic", step);
     if (nativeExtra) Object.assign(nativeReq, nativeExtra);
-    if (canStream) nativeReq.stream = true;
+    if (canStream || toolStream) nativeReq.stream = true;
     return proHttpChat(proAnthropicNativeUrl(env),
       nativeHeaders,
       Object.assign({ model: proAnthropicModelId(step.model) }, nativeReq),
@@ -2947,6 +3014,8 @@ async function proAttemptOnce(env, step, messages, maxTokens, tools, draft, cach
   if (canStream) {
     req.stream = true;
     if (step.apiPath !== "messages") req.stream_options = { include_usage: true };
+  } else if (toolStream && step.apiPath === "messages") {
+    req.stream = true;
   }
 
   var endpoints = proCompatEndpoints(env);
@@ -3407,8 +3476,10 @@ async function runProEffort(env, proModel, messages, effort, opts, answer) {
   var clock = watch && watch.clock ? watch.clock : null;
   var cacheAt = effort >= 2 ? messages[messages.length - 1] : null;
   if (cacheAt) {
-    if (watch) watch.cacheAt = cacheAt;
-    else watch = { cacheAt: cacheAt };
+    if (watch) {
+      cacheAt = [].concat(watch.cacheAt || [], cacheAt);
+      watch.cacheAt = cacheAt;
+    } else watch = { cacheAt: cacheAt };
   }
   if (effort >= 2) {
     calls++;
@@ -3556,6 +3627,8 @@ var BOT_GIT_CONTINUE_PROMPT =
   "Continue the task from exactly where you stopped. You have a fresh budget of "
   + "tool calls. Do not repeat work already done above — build on it. When you "
   + "run out of budget again, stop with a short note saying what is left.";
+var BOT_HANDOFF_TEXT = "I'm working on this on Nymbot's server, so it carries on if this device goes offline. Each step is posted here as it finishes.";
+var BOT_HANDOFF_LOCAL_TEXT = "Starting on this now. Nymbot's server could not take it over, so it carries on from this device.";
 var BOT_GIT_MAX_TOOLS_PER_TURN = 12;
 var BOT_GIT_READ_ONLY_TOOLS = { read_file: true, list_files: true, search_code: true, glob: true, git_diff: true, read_issue: true,
   read_pull_request: true, ci_logs: true };
@@ -3752,17 +3825,26 @@ function parseGitConfigs(body) {
   return out.length ? out : null;
 }
 
-function gitPickRepo(repos, name) {
+var GIT_PICK_LOOSE = { list_files: true, read_file: true, search_code: true, glob: true };
+
+function gitPickRepo(repos, name, tool) {
   if (repos.length === 1) return repos[0];
   var want = String(name || "").trim().toLowerCase();
-  if (!want) return repos[0];
+  if (!want) return tool && !Object.prototype.hasOwnProperty.call(GIT_PICK_LOOSE, tool) ? null : repos[0];
+  var bare = [];
   for (var i = 0; i < repos.length; i++) {
     var r = repos[i];
     if (r.repo.toLowerCase() === want) return r;
-    // Bare name ("nym-staging") matches where unambiguous.
-    if (r.repo.toLowerCase().split("/").pop() === want) return r;
+    if (r.repo.toLowerCase().split("/").pop() === want) bare.push(r);
   }
-  return null;
+  return bare.length === 1 ? bare[0] : null;
+}
+
+function gitNoRepoText(repos, name) {
+  var said = String(name || "").trim();
+  var listed = repos.map(function (c) { return c.repo; }).join(", ");
+  if (!said) return "Error: several repositories are connected to this chat, so say which one with `repo`. Connected: " + listed + ".";
+  return "Error: no repository called '" + said + "' is connected to this chat, or the name fits more than one. Connected: " + listed + ".";
 }
 
 function gitApiBase(cfg) {
@@ -3859,6 +3941,8 @@ function gitPath(p) { return String(p).split("/").map(encodeURIComponent).join("
 // GitLab addresses projects and files by single URL-encoded full paths.
 function glProj(cfg) { return encodeURIComponent(cfg.repo); }
 
+var GIT_TREE_MAX_PAGES = 10;
+
 var GIT_PROVIDERS = {
   github: {
     prLabel: "pull request",
@@ -3952,11 +4036,22 @@ var GIT_PROVIDERS = {
       return r.ok ? (gitJson(r) || {}).default_branch : null;
     },
     async tree(cfg, branch) {
-      var r = await gitFetch(cfg, "/projects/" + glProj(cfg) + "/repository/tree?recursive=true&per_page=100&ref=" + encodeURIComponent(branch));
-      if (!r.ok) return [];
-      return (gitJson(r) || [])
-        .filter(function (e) { return e.type === "blob"; })
-        .map(function (e) { return e.path; });
+      var out = [];
+      var seen = Object.create(null);
+      for (var page = 1; page <= GIT_TREE_MAX_PAGES; page++) {
+        var r = await gitFetch(cfg, "/projects/" + glProj(cfg) + "/repository/tree?recursive=true&per_page=100&ref=" + encodeURIComponent(branch) + (page > 1 ? "&page=" + page : ""));
+        var rows = r.ok ? gitJson(r) : null;
+        if (!Array.isArray(rows)) break;
+        var fresh = 0;
+        rows.forEach(function (e) {
+          if (!e || seen[e.path]) return;
+          seen[e.path] = true;
+          fresh++;
+          if (e.type === "blob") out.push(e.path);
+        });
+        if (rows.length < 100 || !fresh) break;
+      }
+      return out;
     },
     async listDir(cfg, branch, dir) {
       var r = await gitFetch(cfg, "/projects/" + glProj(cfg) + "/repository/tree?ref=" + encodeURIComponent(branch) + (dir ? "&path=" + encodeURIComponent(dir) : ""));
@@ -4025,11 +4120,23 @@ var GIT_PROVIDERS = {
       return r.ok ? (gitJson(r) || {}).default_branch : null;
     },
     async tree(cfg, branch) {
-      var r = await gitFetch(cfg, "/repos/" + cfg.repo + "/git/trees/" + encodeURIComponent(branch) + "?recursive=true");
-      if (!r.ok) return [];
-      return ((gitJson(r) || {}).tree || [])
-        .filter(function (e) { return e.type === "blob"; })
-        .map(function (e) { return e.path; });
+      var out = [];
+      var seen = Object.create(null);
+      for (var page = 1; page <= GIT_TREE_MAX_PAGES; page++) {
+        var r = await gitFetch(cfg, "/repos/" + cfg.repo + "/git/trees/" + encodeURIComponent(branch) + "?recursive=true" + (page > 1 ? "&page=" + page : ""));
+        var j = r.ok ? gitJson(r) : null;
+        var rows = j && Array.isArray(j.tree) ? j.tree : null;
+        if (!rows) break;
+        var fresh = 0;
+        rows.forEach(function (e) {
+          if (!e || seen[e.path]) return;
+          seen[e.path] = true;
+          fresh++;
+          if (e.type === "blob") out.push(e.path);
+        });
+        if (!j.truncated || !fresh) break;
+      }
+      return out;
     },
     async listDir(cfg, branch, dir) {
       var r = await gitFetch(cfg, "/repos/" + cfg.repo + "/contents/" + gitPath(dir) + "?ref=" + encodeURIComponent(branch));
@@ -4106,7 +4213,7 @@ async function prepareGitRepo(cfg) {
   cfg.defaultBranch = defaultBranch;
   cfg.resolvedBranch = cfg.branch || defaultBranch;
   var files = [];
-  try { files = await provider.tree(cfg, cfg.resolvedBranch); } catch (e) { }
+  try { files = await provider.tree(cfg, (cfg.jobContinues && gitJobOn(cfg) && gitJobBranchName(cfg.jobId)) || cfg.resolvedBranch); } catch (e) { }
   if (cfg.pathsSet) files = files.filter(function (p) { return gitPathInScope(cfg, p); });
   cfg.treePaths = files;
   return files;
@@ -4294,8 +4401,11 @@ var BOT_GIT_WHEN_DONE_SAID = {
 function gitJobGuide(jobbed) {
   return jobbed.map(function (c) {
     var name = gitJobBranchName(c.jobId);
-    return "Each task gets its own branch in " + c.repo + ": everything you commit to the working branch '" +
-      c.resolvedBranch + "' goes to '" + name + "' instead, a branch Nymbot creates from the working branch at your first commit, " +
+    return (c.jobContinues
+      ? "This chat's earlier task left its work on the branch '" + name + "' in " + c.repo + ", and that work is not merged yet, so this task carries on from it: " +
+        "what you read is that branch, and everything you commit to the working branch '" + c.resolvedBranch + "' is added to '" + name + "' on top of the earlier work, "
+      : "Each task gets its own branch in " + c.repo + ": everything you commit to the working branch '" +
+        c.resolvedBranch + "' goes to '" + name + "' instead, a branch Nymbot creates from the working branch at your first commit, ") +
       "so the working branch itself is not changed and other tasks can run beside this one. Do not create a branch or open a " +
       GIT_PROVIDERS[c.provider].prLabel + " for this work yourself: when you finish, Nymbot " +
       (BOT_GIT_WHEN_DONE_SAID[c.whenDone] || BOT_GIT_WHEN_DONE_SAID.pr) +
@@ -4653,11 +4763,15 @@ async function gitJobFinish(record, final) {
   var cfg = record.cfg;
   var info = { branch: job.branch, base: job.base, sha: job.sha, whenDone: cfg.whenDone, done: !!final, pull: null };
   if (final && cfg.whenDone === "pr") {
+    var left = gitStageFiles(record.stage, cfg.resolvedBranch).map(function (f) { return f.path; });
+    var leftNote = left.length
+      ? "\n\nNot in this pull request: Nymbot could not commit " + left.slice(0, 20).join(", ") + (left.length > 20 ? " and " + (left.length - 20) + " more" : "") + "."
+      : "";
     var opened;
     try {
       opened = await gitPullOpen(cfg, gitCallFor(cfg), {
         title: job.prTitle || job.title || ("Nymbot: " + job.branch),
-        body: job.prBody || ("Opened by Nymbot for the task on " + job.branch + "."),
+        body: String(job.prBody || ("Opened by Nymbot for the task on " + job.branch + ".")).slice(0, 4000 - leftNote.length) + leftNote,
         head: job.branch,
         base: job.base
       });
@@ -4903,10 +5017,16 @@ function gitReadKeep(cfg, key, text) {
   held.chars += text.length;
 }
 
+function gitStageLive(stage, branch, path) {
+  var entry = gitStageEntry(stage, branch, path);
+  return entry && !entry.stale ? entry : null;
+}
+
 async function gitReadRaw(cfg, record, branch, path) {
   var staged = record && record.stage ? gitStageEntry(record.stage, branch, path) : null;
-  if (staged) return staged.content == null ? { missing: true } : { text: staged.content };
-  if (branch === cfg.resolvedBranch) {
+  var moved = !!(staged && staged.stale);
+  if (staged && !moved) return staged.content == null ? { missing: true } : { text: staged.content };
+  if (!moved && branch === cfg.resolvedBranch) {
     var snap = await gitSnapshotSoon(cfg, GIT_SNAPSHOT_GRACE_MS);
     if (snap) {
       if (typeof snap.files[path] === "string") return { text: snap.files[path] };
@@ -4916,7 +5036,7 @@ async function gitReadRaw(cfg, record, branch, path) {
   }
   var ref = gitJobRead(cfg, record, branch);
   var key = ref + "\n" + path;
-  if (cfg._reads && typeof cfg._reads.map[key] === "string") return { text: cfg._reads.map[key] };
+  if (!moved && cfg._reads && typeof cfg._reads.map[key] === "string") return { text: cfg._reads.map[key] };
   var raw = String(await GIT_PROVIDERS[cfg.provider].readFile(cfg, ref, path));
   if (/^Error: HTTP 404/.test(raw)) return { missing: true };
   if (/^Error:/.test(raw)) return { error: raw };
@@ -4925,7 +5045,7 @@ async function gitReadRaw(cfg, record, branch, path) {
 }
 
 async function gitLookStaged(cfg, record, branch, path) {
-  var had = gitStageEntry(record.stage, branch, path);
+  var had = gitStageLive(record.stage, branch, path);
   if (had) return had.content == null ? { missing: true, had: had } : { text: had.content, had: had };
   var cur = await gitReadRaw(cfg, record, branch, path);
   return Object.assign({ had: null }, cur);
@@ -4941,6 +5061,7 @@ async function gitFlushRecord(cfg, record, onlyBranch, message) {
     return (!onlyBranch || b === onlyBranch) && !gitBranchNeedsReview(cfg, record.stage, b);
   });
   var lines = [];
+  var unsent = false;
   for (var i = 0; i < branches.length; i++) {
     var br = branches[i];
     var files = gitStageFiles(record.stage, br);
@@ -4950,6 +5071,7 @@ async function gitFlushRecord(cfg, record, onlyBranch, message) {
       var jobErr = await gitJobEnsure(cfg, record);
       if (jobErr) {
         lines.push("Error: creating the branch '" + record.job.branch + "' in " + cfg.repo + " failed: " + jobErr);
+        unsent = true;
         continue;
       }
       dest = record.job.branch;
@@ -4957,13 +5079,16 @@ async function gitFlushRecord(cfg, record, onlyBranch, message) {
     var res;
     try {
       res = await gitCommitFiles(cfg, gitCallFor(cfg), dest, files.map(function (f) {
-        return { path: f.path, content: f.content, existed: f.existed };
+        var one = { path: f.path, content: f.content, existed: f.existed };
+        if (!f.blind) one.before = f.existed ? f.before : null;
+        return one;
       }), msg, GIT_PROVIDERS[cfg.provider]);
     } catch (e) {
       res = { ok: false, error: String((e && e.message) || e) };
     }
     if (!res.ok) {
       lines.push("Error: committing to '" + dest + "' in " + cfg.repo + " failed: " + res.error);
+      unsent = true;
       continue;
     }
     var done = res.files || [];
@@ -4988,10 +5113,15 @@ async function gitFlushRecord(cfg, record, onlyBranch, message) {
       if (gitStageBranch(record.stage, br)) delete record.stage[br][done[d]];
     }
     if (res.failed && res.failed.length) {
-      for (var f = 0; f < res.failed.length; f++) {
-        if (gitStageBranch(record.stage, br)) delete record.stage[br][res.failed[f]];
-      }
-      lines.push("Error: could not commit " + res.failed.join(", ") + " to '" + dest + "'.");
+      unsent = true;
+      lines.push("Error: could not commit " + res.failed.join(", ") + " to '" + dest + "'. They are still staged.");
+    }
+    var stale = res.stale || [];
+    for (var sf = 0; sf < stale.length; sf++) {
+      var held = gitStageEntry(record.stage, br, stale[sf]);
+      if (held) held.stale = true;
+      gitReadForget(cfg, stale[sf]);
+      lines.push("Error: '" + stale[sf] + "' changed on '" + dest + "' in " + cfg.repo + " after it was read, so the change to it was not committed and nothing there was overwritten. The change is still staged: read the file again to see what it holds now, then make the change again on top of that.");
     }
     if (res.sha) record.commits.push(res.sha);
     if (done.length) {
@@ -5000,7 +5130,7 @@ async function gitFlushRecord(cfg, record, onlyBranch, message) {
         (res.sha ? " " + String(res.sha).slice(0, 7) : "") + ": " + gitMessageSubject(msg));
     }
   }
-  record.stageMessage = "";
+  record.stageMessage = unsent ? gitMessageClean(message || record.stageMessage) : "";
   return lines.join("\n");
 }
 
@@ -5011,6 +5141,18 @@ function gitCommittedNote(record, branch, path, entry) {
   if (!Object.prototype.hasOwnProperty.call(record.committed, key)) record.committed[key] = Object.create(null);
   if (Object.prototype.hasOwnProperty.call(record.committed[key], path)) return;
   record.committed[key][path] = { before: entry.existed ? entry.before : null, existed: !!entry.existed };
+}
+
+function gitUnsentNote(record, parked) {
+  var paths = [];
+  gitStageBranches(record.stage).forEach(function (br) {
+    gitStageFiles(record.stage, br).forEach(function (f) { if (paths.indexOf(f.path) === -1) paths.push(f.path); });
+  });
+  if (!paths.length) return "";
+  var named = paths.slice(0, 20).join(", ") + (paths.length > 20 ? " and " + (paths.length - 20) + " more" : "");
+  return parked
+    ? "Error: these changes are not committed to " + record.cfg.repo + " yet: " + named + ". They are kept and committed when the task carries on."
+    : "Error: these changes were not committed to " + record.cfg.repo + " and are not in the repository: " + named + ".";
 }
 
 function gitHoldForReview(record) {
@@ -5171,6 +5313,7 @@ async function execGitTool(cfg, name, args, record, scope, limits) {
     v = gitRefNorm(String(v || "").trim());
     if (!v) return fallback;
     if (!gitRefValid(v)) throw new Error("Invalid branch or ref '" + v.slice(0, 100) + "': use a plain branch name without '.', '..', '//', a leading or trailing '/', '@{' or a '.lock' ending.");
+    if (record.job && gitSameBranch(v, record.job.branch)) return branch;
     return v;
   }
 
@@ -5259,6 +5402,10 @@ async function execGitTool(cfg, name, args, record, scope, limits) {
         });
         if (found.error) return found.error;
         var partNote = gitSnapshotNote(snap);
+        if (!found.text && found.stopped) {
+          return "The search stopped early: it ran past its time or size budget before it found a match, so the rest of '" + branch +
+            "' was not searched. Narrow it with path or glob, or simplify the pattern.";
+        }
         if (!found.text) {
           return "No matches for " + (gopt.regex ? "the pattern /" + q.slice(0, 120) + "/" : "'" + q.slice(0, 120) + "'") +
             (gdir ? " under '" + gdir + "'" : "") + (gopt.glob ? " in files matching '" + gopt.glob.slice(0, 120) + "'" : "") +
@@ -5295,10 +5442,12 @@ async function execGitTool(cfg, name, args, record, scope, limits) {
 
   if (name === "ci_status") {
     var ciRef = refOr(args.ref, branch);
+    var ciPre = "";
     if (cfg.allowWrites && !cfg.approve && gitStageFiles(record.stage, ciRef).length) {
-      await gitFlushRecord(cfg, record, ciRef, "");
+      ciPre = (await gitFlushRecord(cfg, record, ciRef, "")).split("\n").filter(function (l) { return /^Error:/.test(l); }).join("\n");
     }
-    return gitUntrusted(cfg.repo + " CI", await gitCiStatus(cfg, gitCallFor(cfg), gitJobRead(cfg, record, ciRef)));
+    return (ciPre ? ciPre + "\nThe CI status below is for the branch without those changes.\n" : "") +
+      gitUntrusted(cfg.repo + " CI", await gitCiStatus(cfg, gitCallFor(cfg), gitJobRead(cfg, record, ciRef)));
   }
 
   if (name === "ci_logs") {
@@ -5364,12 +5513,16 @@ async function execGitTool(cfg, name, args, record, scope, limits) {
     var wrong = stageOn(target);
     if (wrong) return wrong;
     var content = String(args.content == null ? "" : args.content);
-    var had = gitStageEntry(record.stage, target, wp);
+    if (/^\[\d+ chars omitted\]$/.test(content.trim()) || content.indexOf("[trimmed: ") === 0) {
+      return "Error: that content is a placeholder left where an earlier step was shortened, not the file's text. Read " + wp +
+        " again and write its real content.";
+    }
+    var had = gitStageLive(record.stage, target, wp);
     var before = null;
     if (!had) {
       var was = await gitReadRaw(cfg, record, target, wp);
       if (was.error && !/binary/.test(was.error)) return was.error;
-      before = was.missing || was.error ? null : was.text;
+      before = was.missing ? null : (was.error ? undefined : was.text);
     }
     var bad = gitStagePut(record.stage, target, wp, content, before, gitMessageClean(args.message));
     if (bad) return bad;
@@ -5395,7 +5548,7 @@ async function execGitTool(cfg, name, args, record, scope, limits) {
     if (cur.error) return cur.error;
     var applied = gitApplyEdits(cur.text, edits, ep);
     if (applied.error) return applied.error;
-    var eHad = gitStageEntry(record.stage, eTarget, ep);
+    var eHad = gitStageLive(record.stage, eTarget, ep);
     var eBad = gitStagePut(record.stage, eTarget, ep, applied.content, eHad ? eHad.before : cur.text,
       gitMessageClean(args.message));
     if (eBad) return eBad;
@@ -5500,11 +5653,16 @@ async function execGitTool(cfg, name, args, record, scope, limits) {
     var bn = gitRefNorm(String(args.name || "").trim());
     if (!gitRefValid(bn)) return "Error: invalid branch name";
     var from = refOr(args.from, branch);
-    if (!cfg.approve && gitStageFiles(record.stage, from).length) await gitFlushRecord(cfg, record, from, "");
-    var made = await provider.createBranch(cfg, bn, from);
-    if (!/^Error:/.test(String(made)) && record.branches.indexOf(bn) === -1) {
-      record.branches.push(bn);
+    if (!cfg.approve && gitStageFiles(record.stage, from).length) {
+      var bPre = (await gitFlushRecord(cfg, record, from, "")).split("\n").filter(function (l) { return /^Error:/.test(l); }).join("\n");
+      if (bPre) return bPre + "\nThe branch '" + bn + "' was not created, because it would not hold those changes.";
     }
+    var made = String(await provider.createBranch(cfg, bn, from));
+    if (/already exists\.$/.test(made)) {
+      return record.branches.indexOf(bn) !== -1 ? made : made +
+        " Nothing was created, and it may already hold other work: commit to it only if the user asked for that branch, otherwise create a branch under a different name.";
+    }
+    if (!/^Error:/.test(made) && record.branches.indexOf(bn) === -1) record.branches.push(bn);
     return made;
   }
 
@@ -5710,7 +5868,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
     await gitJobAdopt(c, records[c.repo]);
     gitJobRestore(records[c.repo], opts.jobText);
     var parked = opts.stage && typeof opts.stage === "object" ? opts.stage[c.repo] : null;
-    if (parked && c.allowWrites && (c.approve || parked.review) && parked.stage && typeof parked.stage === "object") {
+    if (parked && c.allowWrites && (c.approve || parked.review || parked.unsent) && parked.stage && typeof parked.stage === "object") {
       records[c.repo].stage = gitStageRestore(parked.stage);
       records[c.repo].stageMessage = String(parked.message || "");
       records[c.repo].stageBranch = gitRefValid(parked.branch) ? parked.branch : null;
@@ -5743,6 +5901,14 @@ async function runProGitChat(env, proModel, repos, messages, options) {
         var flushed = await gitFlushRecord(rec.cfg, rec, null, "");
         if (/^Error:/m.test(flushed)) notes.push(flushed.split("\n").filter(function (l) { return /^Error:/.test(l); }).join("\n"));
         gitHoldForReview(rec);
+        var unsent = rec.cfg.approve ? "" : gitUnsentNote(rec, !!(out.truncated || out.pendingTool));
+        if (unsent) {
+          notes.push(unsent);
+          if (out.truncated || out.pendingTool) {
+            parkedStage = parkedStage || {};
+            parkedStage[k] = { stage: rec.stage, message: rec.stageMessage, branch: rec.stageBranch, review: false, unsent: true };
+          }
+        }
       }
       if (rec.cfg.approve) {
         var review = gitStagedOf(rec);
@@ -5778,6 +5944,17 @@ async function runProGitChat(env, proModel, repos, messages, options) {
   var sofar = "";
   var lastUsage = null;
   var gitChat = typeof opts.chat === "function" ? opts.chat : proGatewayChat;
+  if (opts.handOff === true) {
+    return await finish({
+      reply: BOT_HANDOFF_TEXT,
+      modelCalls: 0,
+      outputTokens: 0,
+      usage: usage,
+      truncated: true,
+      handedOff: true,
+      convo: gitParkable(convo)
+    });
+  }
   while (true) {
     if (calls > 0 && typeof opts.stopped === "function" && opts.stopped()) {
       return {
@@ -5905,12 +6082,8 @@ async function runProGitChat(env, proModel, repos, messages, options) {
           ? await gitRunExplore(env, all, records, fnArgs, explorer, progress)
           : "Error: explore is not available here — search and read directly.";
       }
-      var picked = gitPickRepo(all, fnArgs && fnArgs.repo);
-      if (!picked) {
-        return "Error: no repository called '" + String((fnArgs && fnArgs.repo) || "") +
-          "' is connected to this chat. Connected: " +
-          all.map(function (c) { return c.repo; }).join(", ") + ".";
-      }
+      var picked = gitPickRepo(all, fnArgs && fnArgs.repo, fnName);
+      if (!picked) return gitNoRepoText(all, fnArgs && fnArgs.repo);
       try {
         return await execGitTool(picked, fnName, fnArgs, records[picked.repo]);
       } catch (e) {
@@ -5950,7 +6123,7 @@ function mcpGitAdapter(all, env, parked, serverRun, options) {
     records[c.repo].resultChars = Number(adapterOpts.resultChars) || MCP_MAX_RESULT_CHARS;
     records[c.repo].jobText = adapterOpts.jobText || null;
     var hold = parked && typeof parked === "object" ? parked[c.repo] : null;
-    if (hold && c.allowWrites && (c.approve || hold.review) && hold.stage && typeof hold.stage === "object") {
+    if (hold && c.allowWrites && (c.approve || hold.review || hold.unsent) && hold.stage && typeof hold.stage === "object") {
       records[c.repo].stage = gitStageRestore(hold.stage);
       records[c.repo].stageMessage = String(hold.message || "");
       records[c.repo].stageBranch = gitRefValid(hold.branch) ? hold.branch : null;
@@ -6010,12 +6183,8 @@ function mcpGitAdapter(all, env, parked, serverRun, options) {
       if (name === SERVER_RUN_TOOL || name === SITE_CHECK_TOOL) {
         return serverRun ? await serverRun.exec(item) : "Error: server runs are off for this chat.";
       }
-      var picked = gitPickRepo(all, args && args.repo);
-      if (!picked) {
-        return "Error: no repository called '" + String((args && args.repo) || "") +
-          "' is connected to this chat. Connected: " +
-          all.map(function (c) { return c.repo; }).join(", ") + ".";
-      }
+      var picked = gitPickRepo(all, args && args.repo, name);
+      if (!picked) return gitNoRepoText(all, args && args.repo);
       return await execGitTool(picked, name, args, records[picked.repo]);
     },
     checkpoint: checkpointOf,
@@ -6031,6 +6200,14 @@ function mcpGitAdapter(all, env, parked, serverRun, options) {
           var flushed = await gitFlushRecord(rec.cfg, rec, null, "");
           if (/^Error:/m.test(flushed)) notes.push(flushed.split("\n").filter(function (l) { return /^Error:/.test(l); }).join("\n"));
           gitHoldForReview(rec);
+          var unsent = rec.cfg.approve ? "" : gitUnsentNote(rec, !!parkIt);
+          if (unsent) {
+            notes.push(unsent);
+            if (parkIt) {
+              parkedStage = parkedStage || {};
+              parkedStage[k] = { stage: rec.stage, message: rec.stageMessage, branch: rec.stageBranch, review: false, unsent: true };
+            }
+          }
         }
         if (rec.cfg.approve) {
           var review = gitStagedOf(rec);
@@ -7237,6 +7414,41 @@ function botRunBranches(raw) {
   });
 }
 
+async function botThreadBranches(db, pk, thread, exclude, cipherOf) {
+  var rows = await runThreadPast(db, pk, thread, exclude, Date.now(), 8);
+  var out = [];
+  rows.forEach(function (r) {
+    var cipher = cipherOf(r);
+    if (cipher) out = out.concat(botRunUnpack(cipher, r.progress).branches);
+  });
+  return out;
+}
+
+async function gitJobPrior(cfg, known) {
+  var last = (known || []).filter(function (b) { return b && b.repo === cfg.repo; })[0];
+  var id = last ? String(last.branch).replace(/^nymbot\//, "") : "";
+  if (!id || gitJobBranchName(id) !== last.branch) return "";
+  try {
+    var call = gitCallFor(cfg);
+    var work = cfg.branch || await GIT_PROVIDERS[cfg.provider].meta(cfg);
+    if (!work || !gitSameBranch(last.base, work)) return "";
+    if (!await gitBranchHead(cfg, call, last.branch)) return "";
+    var pull = await gitPullFind(cfg, call, last.branch, 0);
+    if (pull ? pull.state === "open" : (await gitBranchAhead(cfg, call, work, last.branch)) > 0) return id;
+  } catch (e) { }
+  return "";
+}
+
+function botJobIds(repos, own) {
+  var out = null;
+  (repos || []).forEach(function (c) {
+    if (!c || !c.jobContinues || !c.jobId || c.jobId === own) return;
+    out = out || {};
+    out[c.repo] = c.jobId;
+  });
+  return out;
+}
+
 function botRunUnpack(cipher, raw) {
   var text = cipher.open(raw);
   if (!text) return { p: "", plan: [], branches: [], legs: [], bg: 0, final: false, log: [] };
@@ -7477,6 +7689,46 @@ var BOT_COMPACT_SUMMARY_CHARS = 3000;
 var BOT_COMPACT_PROMPT = "You condense a conversation between a user and Nymbot, an AI assistant, so it can continue later without the full history. " +
   "Write a compact summary in the conversation's language: the user's goals, facts they stated about themselves or their work, decisions made, open questions, and anything Nymbot promised. " +
   "Keep names, numbers and specifics. No preamble. If an earlier summary is given, fold the new messages into it and return one updated summary. At most 2500 characters.";
+
+var BOT_COMPACT_NOW_MIN_ROWS = 4;
+var BOT_COMPACT_NOW_KEEP = 2;
+var BOT_COMPACT_NOW_MAX_ROWS = 120;
+var BOT_COMPACT_NOW_ROUNDS = 8;
+var BOT_COMPACT_LINE_CHARS = 800;
+var BOT_COMPACT_ROUND_CHARS = 12000;
+var BOT_COMPACT_NOW_FLAT_SATS = 10;
+var BOT_SUMMARY_HEAD = "EARLIER IN THIS CHAT (a summary of older messages that no longer fit; the full recent messages follow):\n";
+
+function botCompactLines(rows) {
+  return (rows || []).map(function (m) {
+    var body = String((m && m.content) || "");
+    var text = m && m.role === "assistant" ? body.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, "") : stripStandingContext(body);
+    return (m && m.role === "assistant" ? "Nymbot: " : "User: ") + truncateText(text, BOT_COMPACT_LINE_CHARS);
+  });
+}
+
+async function botCompactAll(env, prior, lines, fold) {
+  var run = fold || botCompact;
+  var text = prior || "";
+  var parts = [];
+  var at = 0;
+  var folded = 0;
+  for (var round = 0; round < BOT_COMPACT_NOW_ROUNDS && at < lines.length; round++) {
+    var take = [];
+    var size = 0;
+    while (at < lines.length && (!take.length || size + lines[at].length + 1 <= BOT_COMPACT_ROUND_CHARS)) {
+      size += lines[at].length + 1;
+      take.push(lines[at++]);
+    }
+    var res = null;
+    try { res = await run(env, text, take); } catch (e) { res = null; }
+    if (!res || !res.text) break;
+    text = res.text;
+    folded = at;
+    if (botUsageBilled(res.usage)) parts.push({ model: res.model, usage: res.usage });
+  }
+  return { text: folded ? text : "", folded: folded, parts: parts };
+}
 
 async function botCompact(env, prior, lines) {
   var body = (prior ? "EARLIER SUMMARY:\n" + prior + "\n\n" : "") + "MESSAGES TO FOLD IN:\n" + lines.join("\n");
@@ -7835,7 +8087,14 @@ function botStreamWatch(onText, onDelta) {
   return w;
 }
 
-async function botReadSse(body, onData, deadline) {
+function botStreamStalled() {
+  var err = new Error("Pro model request failed: the model stopped sending its reply.");
+  err.noRetry = true;
+  err.timedOut = true;
+  return err;
+}
+
+async function botReadSse(body, onData, deadline, idleMs) {
   var reader = body.getReader();
   var dec = new TextDecoder();
   var buf = "";
@@ -7854,10 +8113,13 @@ async function botReadSse(body, onData, deadline) {
   try {
     while (true) {
       var until = deadline ? deadline() : 0;
-      var chunk = until ? await botReadBefore(reader, until) : await reader.read();
+      var idleAt = idleMs > 0 ? Date.now() + idleMs : 0;
+      var waitTo = until && idleAt ? Math.min(until, idleAt) : (until || idleAt);
+      var chunk = waitTo ? await botReadBefore(reader, waitTo) : await reader.read();
       if (!chunk) {
-        finished = false;
         try { reader.cancel(); } catch (x) { }
+        if (idleAt && (!until || idleAt < until)) throw botStreamStalled();
+        finished = false;
         break;
       }
       if (chunk.done) break;
@@ -7940,9 +8202,12 @@ async function botCollectChatStream(body, onText, onDelta) {
   return { text: text, reasoning: reasoning, usage: usage };
 }
 
-async function botCollectAnthropicStream(body, onText, onDelta) {
+async function botCollectAnthropicStream(body, onText, onDelta, idleMs) {
   var text = "";
   var thinking = "";
+  var uses = [];
+  var useAt = {};
+  var useChars = 0;
   var usage = {};
   var stop = null;
   var model = "";
@@ -7960,7 +8225,21 @@ async function botCollectAnthropicStream(body, onText, onDelta) {
       model = obj.message.model || "";
       return;
     }
+    if (type === "content_block_start" && obj.content_block && obj.content_block.type === "tool_use") {
+      var use = { id: obj.content_block.id, name: obj.content_block.name, input: obj.content_block.input, json: "" };
+      useAt[String(obj.index)] = use;
+      uses.push(use);
+      return;
+    }
     if (type === "content_block_delta" && obj.delta) {
+      if (obj.delta.type === "input_json_delta" && typeof obj.delta.partial_json === "string") {
+        var into = useAt[String(obj.index)];
+        if (into) {
+          into.json += obj.delta.partial_json;
+          useChars += obj.delta.partial_json.length;
+        }
+        return;
+      }
       if (obj.delta.type === "text_delta" && typeof obj.delta.text === "string") {
         text += obj.delta.text;
         if (onText) onText(text);
@@ -7975,17 +8254,26 @@ async function botCollectAnthropicStream(body, onText, onDelta) {
       if (obj.delta && obj.delta.stop_reason) stop = obj.delta.stop_reason;
       if (obj.usage) Object.assign(usage, obj.usage);
     }
-  }, watch.deadline);
+  }, watch.deadline, idleMs);
   try {
     finished = await reading;
   } catch (e) {
-    throw botStreamCut(e, text.length + thinking.length, usage);
+    throw botStreamCut(e, text.length + thinking.length + useChars, usage);
   }
-  if (failure) throw botStreamCut(failure, text.length + thinking.length, usage);
-  if (watch.gone) throw botStreamCut(watch.gone, text.length + thinking.length, usage, finished && stop != null);
+  if (failure) throw botStreamCut(failure, text.length + thinking.length + useChars, usage);
+  if (watch.gone) throw botStreamCut(watch.gone, text.length + thinking.length + useChars, usage, finished && stop != null);
+  if (uses.length && stop == null) throw botStreamCut(botStreamStalled(), text.length + thinking.length + useChars, usage);
   var content = [];
   if (thinking) content.push({ type: "thinking", thinking: thinking });
   content.push({ type: "text", text: text });
+  for (var ui = 0; ui < uses.length; ui++) {
+    var parsed = null;
+    if (uses[ui].json) {
+      try { parsed = JSON.parse(uses[ui].json); } catch (e) { parsed = null; }
+    }
+    if (!parsed || typeof parsed !== "object") parsed = uses[ui].input && typeof uses[ui].input === "object" ? uses[ui].input : {};
+    content.push({ type: "tool_use", id: uses[ui].id, name: uses[ui].name, input: parsed });
+  }
   var out = { content: content, usage: usage, stop_reason: stop };
   if (model) out.model = model;
   return out;
@@ -8007,6 +8295,7 @@ async function botTurnFinish(env, key, body, status, context) {
 
 function botTurnNotify(context, env, r, fallbackState) {
   if (!r || !r.notify) return;
+  if (context && context._botQuietTurn) return;
   var notice = context && context._botRunNotice;
   if (notice && notice.state === "background") return;
   var fields = { state: (notice && notice.state) || fallbackState || "done" };
@@ -8352,9 +8641,27 @@ function botResearchHistory(history) {
   }).join("\n");
 }
 
+function botHandedOff(resumeState) {
+  return {
+    reply: BOT_HANDOFF_TEXT,
+    taskType: "pro",
+    research: !!resumeState.research || (resumeState.team && resumeState.team.mode === "research") || undefined,
+    sources: [],
+    modelCalls: 0,
+    outputTokens: 0,
+    usage: botUsageZero(),
+    truncated: true,
+    handedOff: true,
+    resumeState: resumeState
+  };
+}
+
 async function botResearchTurn(env, proModel, question, history, runOpts) {
   var prior = runOpts.resume && runOpts.resume.research ? runOpts.resume.research : null;
   var asked = researchCommand(question);
+  if (runOpts.handOff === true && !prior) {
+    return botHandedOff({ research: researchFreshState(stripStandingContext(asked != null ? asked : question), botResearchHistory(history)) });
+  }
   var budget = runOpts.researchBudget || null;
   var result = await runResearch({
     chat: async function (messages, maxTokens) {
@@ -8504,6 +8811,12 @@ function botTeamApproval(runOpts) {
 async function botTeamResearchTurn(env, proModel, question, history, runOpts) {
   var team = runOpts.team;
   var asked = researchCommand(question);
+  if (runOpts.handOff === true && !(runOpts.resume && runOpts.resume.team)) {
+    return botHandedOff({ team: teamUnstarted("research", {
+      workers: team.workers, workerKey: team.workerKey,
+      question: stripStandingContext(asked != null ? asked : question), history: botResearchHistory(history)
+    }) });
+  }
   var leadKit = await botTeamLeadTools(runOpts, null);
   var said = botTeamApproval(runOpts);
   var result = await runTeamResearch({
@@ -8551,6 +8864,9 @@ async function botTeamRepoTurn(context, proModel, messages, ghConfig, runOpts) {
   var env = context.env;
   var team = runOpts.team;
   var parked = runOpts.resume && runOpts.resume.team ? runOpts.resume.team : null;
+  if (runOpts.handOff === true && !parked) {
+    return botHandedOff({ team: teamUnstarted("repo", { workers: team.workers, workerKey: team.workerKey, messages: messages }) });
+  }
   var serverRun = team.leadTools && runOpts.serverRun ? runOpts.serverRun.build(ghConfig) : null;
   var git = mcpGitAdapter(ghConfig, env, null, null, { resultChars: TEAM_LIMITS.repoResultChars, explore: false });
   if (serverRun) serverRun.bind(git);
@@ -8567,6 +8883,9 @@ async function botTeamRepoTurn(context, proModel, messages, ghConfig, runOpts) {
       git.records[hk].stageMessage = String(held[hk].message || "");
       git.records[hk].stageBranch = gitRefValid(held[hk].branch) ? held[hk].branch : null;
       if (held[hk].review) gitHoldForReview(git.records[hk]);
+    }
+    if (parked.unstarted && Array.isArray(parked.base) && parked.base[0] && typeof parked.base[0].content === "string") {
+      parked.base[0].content += "\n" + await buildGitContext(ghConfig, { explore: false });
     }
   } else {
     messages[0].content += "\n" + await buildGitContext(ghConfig, { explore: false });
@@ -8587,11 +8906,8 @@ async function botTeamRepoTurn(context, proModel, messages, ghConfig, runOpts) {
   var result = await runTeamRepo({
     chat: botTeamChat(env, runOpts),
     exec: async function (name, args, scope) {
-      var picked = gitPickRepo(ghConfig, args && args.repo);
-      if (!picked) {
-        return "Error: no repository called '" + String((args && args.repo) || "") +
-          "' is connected to this chat. Connected: " + ghConfig.map(function (c) { return c.repo; }).join(", ") + ".";
-      }
+      var picked = gitPickRepo(ghConfig, args && args.repo, name);
+      if (!picked) return gitNoRepoText(ghConfig, args && args.repo);
       return await execGitTool(picked, name, args, git.records[picked.repo],
         scope ? { tools: BOT_TEAM_WORKER_TOOLS, repo: scope.repo || null, files: scope.files } : null);
     },
@@ -8804,7 +9120,8 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
   var pmLinkFrom = Date.now();
   var pmLinkUrls = botExtractPageUrls(question).length;
   var pmLinkChars = freeBudget ? (freeLeft >= BOT_FREE_MIN_PART && pmLinkUrls ? Math.floor(freeLeft / pmLinkUrls) : 0) : LINK_READ_CHARS;
-  var pmLinkRead = (pmLinkChars > 0 ? botReadLinkedPages(question, runOpts.progress, pmLinkChars) : Promise.resolve({ pages: [], failed: [] })).then(function (got) {
+  var pmLinkBack = freeBudget || freshOnly || ghConfig || runOpts.free === true ? [] : botEarlierPageUrls(question, history);
+  var pmLinkRead = (pmLinkChars > 0 ? botReadLinkedPages(question, runOpts.progress, pmLinkChars, pmLinkBack) : Promise.resolve({ pages: [], failed: [] })).then(function (got) {
     if (pmClock) pmClock.since("pages", pmLinkFrom);
     return got;
   }, function () {
@@ -8822,8 +9139,9 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
   var dropped = [];
   var keptTurns = [];
   var historyUserTurns = [];
+  var histLastAt = 0;
   if (!freshOnly && Array.isArray(history) && history.length > 0) {
-    var window = buildWindow(history, historyBudget);
+    var window = buildWindow(history, historyBudget, runOpts.context);
     dropped = window.dropped;
     keptTurns = window.kept;
     for (var i = 0; i < window.kept.length; i++) {
@@ -8833,8 +9151,11 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
       if (!text) continue;
       messages.push({ role: entry.isBot ? "assistant" : "user", content: text });
       if (!entry.isBot) historyUserTurns.push({ idx: messages.length - 1, text: text, scan: entry.scan });
+      histLastAt = Number(entry.at) || 0;
     }
   }
+  var histEnd = messages.length - 1;
+  var histTurns = histEnd;
   // Listing what the window dropped lets the model ask for it instead of guessing.
   var canRecall = !!(proModel && !ghConfig && runOpts.canRecall && dropped.length);
   var nowVoice = botReplyVoice(proModel || null, runOpts.free === true);
@@ -8852,8 +9173,11 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
     messages.push({ role: "system", content: botRunOthersBlock(runOpts.others) });
   }
   if (typeof runOpts.summary === "string" && runOpts.summary && !freshOnly) {
-    messages.splice(1, 0, { role: "system", content: "EARLIER IN THIS CHAT (a summary of older messages that no longer fit; the full recent messages follow):\n" + runOpts.summary });
+    messages.splice(1, 0, { role: "system", content: BOT_SUMMARY_HEAD + runOpts.summary });
   }
+  var histAnchorAt = botHistoryAnchor({
+    turns: histTurns, end: histEnd, total: messages.length, dropped: dropped.length, lastAt: histLastAt
+  });
 
   var pmSearchResults = [];
   var pmCitations = [];
@@ -9010,6 +9334,7 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
         },
         progress: runOpts.progress,
         priorCalls: runOpts.resume ? (runOpts.resume.calls || 0) : 0,
+        handOff: runOpts.handOff === true,
         capGuard: runOpts.capGuard || null,
         stage: runOpts.resume ? runOpts.resume.stage : null,
         jobText: runOpts.resume ? runOpts.resume.job : null,
@@ -9041,7 +9366,7 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
     }
     // Effort wraps whatever produces the answer, so it composes with look-back.
     var effort = botEffortLevel(runOpts.effort);
-    var proWatch = { draft: runOpts.draft || null, clock: runOpts.clock || null };
+    var proWatch = { draft: runOpts.draft || null, clock: runOpts.clock || null, cacheAt: histAnchorAt >= 0 ? messages[histAnchorAt] : null };
     var proChat = botRunChat(runOpts);
     var proFinal = runOpts.run ? runOpts.run.markFinal : null;
     var wrapped = await runProEffort(context.env, proModel, messages, effort, {
@@ -10137,7 +10462,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         };
       }
       var recallAffordable = false;
-      if (!researchAsked && !teamAsked && (proRecord.balance || 0) < proRequired) {
+      if (!researchAsked && !teamAsked && body.compact !== true && (proRecord.balance || 0) < proRequired) {
         return json(botProShort(proModel, proRequired, proRecord.balance || 0, agentTask, !!ghConfig, proSized.start));
       }
       if (researchAsked && !body.resume && !teamAsked) {
@@ -10537,7 +10862,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     var earlyMedia = parseBotMediaCommand(message)
       || mediaEditIntent(message, botExtractImageUrls(message).length)
       || parseBotMediaIntent(message);
-    var classifyRead = !proModel && !freeTurn && !earlyMedia
+    var classifyRead = !proModel && !freeTurn && !earlyMedia && body.compact !== true
       ? botClassify(env.AI, parseBotPMRequest(message).question, clock)
       : null;
 
@@ -10653,7 +10978,8 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         isBot: isBotTurn,
         msgId: hMsgId,
         // Older replies carry no model tag and are read as unattributed.
-        model: isBotTurn ? rumorTagValue(hu.rumor, "model") : null
+        model: isBotTurn ? rumorTagValue(hu.rumor, "model") : null,
+        at: (Number(hu.rumor.created_at) || 0) * 1000
       });
     }
     clock.since("histDec", histDecFrom);
@@ -10669,6 +10995,62 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         wrapsToCache(fetched, [selfEvent], botPrivkey, botPq, scopeOf, askedIds.slice(0, BOT_HISTORY_PARTS).concat(historyIds)), null, selfEvent.id);
       await runWrapsPrune(env.DB_BOT, userPubkey, runPk, keep, Date.now());
     };
+
+    var ctxSize = freeTurn ? "standard" : botContextSize(body.context);
+    var ctxSummary = chanCtx && chanCtx.turn && !fresh ? String(chanCtx.turn.summary || "") : "";
+
+    if (body.compact === true) {
+      var cmpTurn = chanCtx && chanCtx.turn ? chanCtx.turn : null;
+      if (!cmpTurn || !env.AI) {
+        return await turnFail({ error: "Compacting is not available right now. Try again in a moment.", unavailable: true }, 400);
+      }
+      var cmpRows = (cmpTurn.fold || []).slice(0, BOT_COMPACT_NOW_MAX_ROWS);
+      var cmpTier = proModel && (proRecord.balance || 0) > 0 ? "pro" : (!freeTurn && (record.balance || 0) > 0 ? "standard" : "");
+      if (!cmpTier) {
+        return await turnFail({ error: "Compacting needs credits.", noCredits: true, pro: !!proModel, balance: 0, required: 1 }, 402);
+      }
+      if (cmpRows.length < BOT_COMPACT_NOW_MIN_ROWS) {
+        return await turnFail({ error: "There is not enough to compact yet." }, 400);
+      }
+      pushProgress({ kind: "stage", stage: "compacting" });
+      var cmpGot = await botCompactAll(env, cmpTurn.summary || "", botCompactLines(cmpRows));
+      if (!cmpGot.text) {
+        return await turnFail({ error: "Compacting did not finish. Try again.", retryable: true }, 502);
+      }
+      var cmpMilli = 0;
+      if (cmpGot.parts.length) {
+        cmpMilli = cmpTier === "pro"
+          ? await botSideChargeMilli(env, cmpGot.parts)
+          : (await botStandardPartsMilli(env, cmpGot.parts, null)) || 0;
+      }
+      if (!(cmpMilli > 0)) {
+        cmpMilli = Math.round(BOT_COMPACT_NOW_FLAT_SATS * BOT_MILLI_PER_CREDIT / (cmpTier === "pro" ? BOT_PRO_SATS_PER_CREDIT : BOT_SATS_PER_CREDIT));
+      }
+      var cmpRecord = cmpTier === "pro" ? proRecord : record;
+      var cmpBalance = cmpRecord.balance || 0;
+      if (cmpMilli > 0) {
+        var cmpSpent = await ledgerCall(env, { op: "consume-credits", pubkey: userPubkey, cost: 0, milli: cmpMilli, ts: Date.now(), tier: cmpTier });
+        if (cmpSpent && cmpSpent._noLedger) {
+          var cmpCost = Math.max(0, Math.min(Math.round(cmpMilli / BOT_MILLI_PER_CREDIT), cmpBalance));
+          if (cmpCost > 0) {
+            cmpRecord.balance = cmpBalance - cmpCost;
+            cmpRecord.totalUsed = (cmpRecord.totalUsed || 0) + cmpCost;
+            if (cmpTier === "pro") await botPutProCredits(env, userPubkey, cmpRecord);
+            else await botPutCredits(env, userPubkey, cmpRecord);
+          }
+          cmpBalance = cmpRecord.balance || 0;
+        } else if (cmpSpent && cmpSpent.ok && cmpSpent.balance != null) {
+          cmpBalance = cmpSpent.balance;
+        }
+      }
+      cmpTurn.setSummary(cmpGot.text, Number(cmpRows[cmpGot.folded - 1].at) || 0);
+      var cmpPair = await wrapReplyPair("", threadRoot);
+      try { context._botQuietTurn = true; } catch (e) { }
+      return await turnDone({
+        event: cmpPair.event, selfEvent: cmpPair.selfEvent, compacted: true,
+        balance: cmpBalance, cost: 0, taskType: "general", pro: cmpTier === "pro"
+      });
+    }
 
     // Media is billed per generation rather than per output token.
     var media = earlyMedia;
@@ -10949,7 +11331,8 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       if (stdRates) {
         var stdIn = botTurnInputTokens({
           proModel: null, message: message, history: history, web: body.web === true,
-          inApp: isStandaloneNymbot(context.request, env), followUps: wantsFollowUps
+          inApp: isStandaloneNymbot(context.request, env), followUps: wantsFollowUps,
+          context: ctxSize, summary: ctxSummary
         });
         var stdOut = BOT_PM_MAX_TOKENS[taskType] || BOT_PM_MAX_TOKENS.general;
         var stdPriced = [stdRates];
@@ -11243,7 +11626,8 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     if (proModel && !teamRun && !researchBudget) {
       proSized = proReserveOf(botTurnInputTokens({
         proModel: proModel, message: message, history: history, web: body.web === true,
-        inApp: isStandaloneNymbot(context.request, env), followUps: wantsFollowUps
+        inApp: isStandaloneNymbot(context.request, env), followUps: wantsFollowUps,
+        context: ctxSize, summary: ctxSummary
       }));
       proBase = proSized.base;
       proRequired = proSized.required;
@@ -11252,7 +11636,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         var capSized = capRefusal(capFirst + capSurcharge, maxCost, true);
         if (capSized) return await turnFailResumable(capSized);
       }
-      var proDropped = !parsed.freshOnly && history.length > 0 && buildWindow(history, 0).dropped.length > 0;
+      var proDropped = !parsed.freshOnly && history.length > 0 && buildWindow(history, 0, ctxSize).dropped.length > 0;
       recallAffordable = proDropped && !agentTask
         && (proRecord.balance || 0) >= proRequired + proBase * BOT_RECALL_ROUNDS
         && (maxCost == null || (proRequired + proBase * BOT_RECALL_ROUNDS) <= maxCost);
@@ -11270,10 +11654,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       if (chanFold.length >= BOT_COMPACT_MIN_ROWS * 2 && env.AI && !freeTurn && !teamRun && !researchRun) {
         pushProgress({ kind: "stage", stage: "compacting" });
         try {
-          var chanFolded = await botCompact(env, compactSummary, chanFold.map(function (m) {
-            var ft = m.role === "assistant" ? m.content.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, "") : stripStandingContext(m.content);
-            return (m.role === "assistant" ? "Nymbot: " : "User: ") + truncateText(ft, 800);
-          }));
+          var chanFolded = await botCompact(env, compactSummary, botCompactLines(chanFold));
           if (chanFolded.text) {
             compactSummary = chanFolded.text;
             chanCtx.turn.setSummary(chanFolded.text, Number(chanFold[chanFold.length - 1].at) || 0);
@@ -11360,10 +11741,23 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     }
     var repoReadOnly = [];
     if (ghConfig) {
+      var jobKept = resumeState && resumeState.jobIds && typeof resumeState.jobIds === "object" ? resumeState.jobIds : null;
+      var jobKnown = null;
       for (var jb = 0; jb < ghConfig.length; jb++) {
-        if (ghConfig[jb].jobBranches && !ghConfig[jb].approve) {
-          ghConfig[jb].jobId = runRoot;
-          ghConfig[jb].jobProgress = pushProgress;
+        var jobCfg = ghConfig[jb];
+        if (!jobCfg.jobBranches || jobCfg.approve) continue;
+        jobCfg.jobId = runRoot;
+        jobCfg.jobProgress = pushProgress;
+        var jobWas = "";
+        if (jobKept && Object.prototype.hasOwnProperty.call(jobKept, jobCfg.repo)) {
+          jobWas = gitJobBranchName(jobKept[jobCfg.repo]) ? String(jobKept[jobCfg.repo]) : "";
+        } else if (!continuing && !resumeState && !fresh && threadKey && jobCfg.allowWrites) {
+          if (!jobKnown) jobKnown = await botThreadBranches(env.DB_BOT, runPk, threadKey, runRoot, runCipherOf);
+          jobWas = await gitJobPrior(jobCfg, jobKnown);
+        }
+        if (jobWas) {
+          jobCfg.jobId = jobWas;
+          jobCfg.jobContinues = true;
         }
       }
     }
@@ -11406,6 +11800,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         effort: body.effort,
         // Free replies carry a fifth of the history, which is what sets their cost.
         historyBudget: freeTurn ? BOT_FREE_HISTORY_BUDGET : 0,
+        context: ctxSize,
         free: freeTurn,
         // In a private chat the web switch decides, never the question's shape.
         web: body.web === true && !freeTurn,
@@ -11431,7 +11826,8 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         summary: compactSummary,
         ask: askOn,
         pendingReply: pendingReply,
-        planFirst: runPolicy.planFirst
+        planFirst: runPolicy.planFirst,
+        handOff: !!(bgAsk && (bgAsk.maxCredits != null || researchRun || teamRun) && proModel && !freeTurn && !(leg && leg.bg) && bgDriverReady(env))
       });
     } catch (e) {
       if (!(e && e.botStopped) && !(runCtl && runCtl.cancel)) {
@@ -11596,6 +11992,8 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     var researchNext = 0;
     var bgPark = null;
     if ((chatResult.truncated || chatResult.pendingTool) && chatResult.resumeState) {
+      var jobIdsNow = botJobIds(ghConfig, runRoot);
+      if (jobIdsNow) chatResult.resumeState.jobIds = jobIdsNow;
       if (teamRun && chatResult.resumeState.team) {
         var parkedTeam = chatResult.resumeState.team;
         parkedTeam.chargedMilli = teamPrior + (costMilli > 0 ? costMilli : cost * BOT_MILLI_PER_CREDIT);
@@ -11640,6 +12038,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         }
         if (bgPark && runCtl) runCtl.bg = bgPark.until;
       }
+      if (chatResult.handedOff && !bgPark) reply = BOT_HANDOFF_LOCAL_TEXT;
       if (!bgPark) {
         var token = chanCtx && chanCtx.resumeKey ? chanCtx.resumeKey().id : bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
         var parked = await botResumePut(env, token, userPubkey, runRoot, chatResult.resumeState, chanCtx, !!chatResult.pendingTool);
@@ -13485,6 +13884,15 @@ var MAX_CONVERSATION_HISTORY = 20;
 var BOT_HISTORY_CHAR_BUDGET = 24000;
 var BOT_HISTORY_TURN_MAX = 4000;
 var BOT_HISTORY_TURN_MIN = 300;
+var BOT_CONTEXT_SIZES = {
+  short: { turns: 8, chars: 8000, turnChars: 2000 },
+  standard: { turns: MAX_CONVERSATION_HISTORY, chars: BOT_HISTORY_CHAR_BUDGET, turnChars: BOT_HISTORY_TURN_MAX },
+  long: { turns: 40, chars: 80000, turnChars: 8000 }
+};
+
+function botContextSize(name) {
+  return name === "short" || name === "long" ? name : "standard";
+}
 
 // Ceiling on one decrypted turn, so a pathological message never sits in memory at full length.
 var BOT_HISTORY_DECRYPT_MAX = 32000;
@@ -13541,7 +13949,7 @@ function botChanHistory(rows, filesBudget) {
     var isBot = m.role === "assistant";
     var t = isBot ? m.content.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, "") : stripStandingContext(m.content);
     var split = isBot ? { text: t, files: "" } : botSplitFiles(t);
-    return { text: truncateText(split.text, BOT_HISTORY_DECRYPT_MAX), files: split.files, isBot: isBot, msgId: null, model: null };
+    return { text: truncateText(split.text, BOT_HISTORY_DECRYPT_MAX), files: split.files, isBot: isBot, msgId: null, model: null, at: Number(m.at) || 0 };
   });
   var left = Math.max(0, Number(filesBudget) || 0);
   for (var i = out.length - 1; i >= 0; i--) {
@@ -13643,16 +14051,28 @@ function stripStandingContext(text) {
 }
 
 // Fills newest-first and marks cut turns as partial so the model asks for the rest.
-function budgetHistory(history, budgetOverride) {
-  var recent = history.slice(-MAX_CONVERSATION_HISTORY);
+var BOT_HISTORY_ANCHOR_MIN_TURNS = 2;
+var BOT_HISTORY_ANCHOR_FRESH_MS = 15 * 60 * 1000;
+
+function botHistoryAnchor(o) {
+  if (!o || !(o.turns >= BOT_HISTORY_ANCHOR_MIN_TURNS) || o.dropped > 0) return -1;
+  if (o.total !== o.end + 1) return -1;
+  var at = Number(o.lastAt) || 0;
+  if (at > 0 && Date.now() - at > BOT_HISTORY_ANCHOR_FRESH_MS) return -1;
+  return o.end;
+}
+
+function budgetHistory(history, budgetOverride, size) {
+  var spec = BOT_CONTEXT_SIZES[budgetOverride > 0 ? "standard" : botContextSize(size)];
+  var recent = history.slice(-spec.turns);
   // Free replies get a tighter window, which keeps a subsidized chat's cost flat.
-  var budget = budgetOverride > 0 ? budgetOverride : BOT_HISTORY_CHAR_BUDGET;
+  var budget = budgetOverride > 0 ? budgetOverride : spec.chars;
   var out = [];
   for (var i = recent.length - 1; i >= 0; i--) {
     var entry = recent[i];
     if (!entry || !(entry.text || entry.files || entry.gone)) continue;
     if (budget < BOT_HISTORY_TURN_MIN) break;
-    var room = Math.min(BOT_HISTORY_TURN_MAX, budget);
+    var room = Math.min(spec.turnChars, budget);
     var text = entry.text || "";
     if (text.length > room) {
       text = truncateText(text, room)
@@ -13662,20 +14082,20 @@ function budgetHistory(history, budgetOverride) {
     var scan = text;
     if (entry.files && !(budgetOverride > 0)) text += entry.files;
     else if (entry.files || entry.gone) text += (text ? "\n" : "") + BOT_HISTORY_FILES_GONE;
-    out.unshift({ n: entry.n, text: text, scan: scan, isBot: entry.isBot, model: entry.model || null });
+    out.unshift({ n: entry.n, text: text, scan: scan, isBot: entry.isBot, model: entry.model || null, at: entry.at || 0 });
   }
   return out;
 }
 
 // Numbers every turn once so "turn 7" means the same to the index and the model.
-function buildWindow(history, budgetOverride) {
+function buildWindow(history, budgetOverride, size) {
   var numbered = [];
   for (var i = 0; i < history.length; i++) {
     var h = history[i];
     if (!h || !(h.text || h.files || h.gone)) continue;
-    numbered.push({ n: numbered.length + 1, text: h.text || "", files: h.files || "", gone: !!h.gone, isBot: h.isBot, model: h.model || null });
+    numbered.push({ n: numbered.length + 1, text: h.text || "", files: h.files || "", gone: !!h.gone, isBot: h.isBot, model: h.model || null, at: h.at || 0 });
   }
-  var kept = budgetHistory(numbered, budgetOverride);
+  var kept = budgetHistory(numbered, budgetOverride, size);
   var inWindow = {};
   for (var k = 0; k < kept.length; k++) inWindow[kept[k].n] = true;
   var dropped = numbered.filter(function (h) { return !inWindow[h.n]; });
@@ -14915,6 +15335,22 @@ function botExtractPageUrls(text) {
   return out;
 }
 
+var LINK_BACK_TURNS = 3;
+
+function botEarlierPageUrls(question, history) {
+  var now = botExtractPageUrls(question);
+  var out = [];
+  var turns = (history || []).filter(function (h) { return h && !h.isBot && h.text; });
+  for (var i = turns.length - 1, seen = 0; i >= 0 && seen < LINK_BACK_TURNS; i--, seen++) {
+    var found = botExtractPageUrls(turns[i].scan || turns[i].text);
+    for (var f = 0; f < found.length; f++) {
+      if (now.length + out.length >= LINK_READ_COUNT) return out;
+      if (now.indexOf(found[f]) === -1 && out.indexOf(found[f]) === -1) out.push(found[f]);
+    }
+  }
+  return out;
+}
+
 var BOT_OWN_DOMAINS = ["nymbot.ai", "nymbot.pages.dev", "nymchat.app", "nymchat.pages.dev"];
 
 function botHostUnder(host, list) {
@@ -14944,19 +15380,22 @@ function botPublicDocsUrl(u, host) {
   return BOT_DOCS_PATH.test(u.pathname);
 }
 
-async function botReadLinkedPages(question, progress, perPage) {
+async function botReadLinkedPages(question, progress, perPage, earlier) {
   var pageChars = perPage > 0 ? Math.min(LINK_READ_CHARS, perPage) : LINK_READ_CHARS;
-  var urls = botExtractPageUrls(question);
+  var fresh = botExtractPageUrls(question);
+  var back = (earlier || []).filter(function (u) { return fresh.indexOf(u) === -1; }).slice(0, Math.max(0, LINK_READ_COUNT - fresh.length));
+  var urls = fresh.concat(back);
   if (!urls.length) return { pages: [], failed: [] };
   var pages = [];
   var failed = [];
-  var reads = urls.map(function (url) {
+  var reads = urls.map(function (url, at) {
+    var old = at >= fresh.length;
     if (progress) progress({ kind: "page", url: truncateText(url, 120) });
     return fetchPageDocument(url, PAGE_READ_CHARS, { parts: true }).then(function (page) {
       if (page && page.text && page.text.length > 80) {
-        pages.push({ url: page.url, title: page.title, text: selectPageText(page.parts, question, "", pageChars) });
-      } else failed.push(url);
-    }, function () { failed.push(url); });
+        pages.push({ url: page.url, title: page.title, text: selectPageText(page.parts, question, "", pageChars), earlier: old });
+      } else if (!old) failed.push(url);
+    }, function () { if (!old) failed.push(url); });
   });
   var deadline;
   await Promise.race([
@@ -14977,12 +15416,26 @@ function botUntrusted(label, text) {
 function linkedPagesBlock(read) {
   var out = "";
   if (read.pages.length) {
-    out += "--- LINKED PAGES (fetched just now from the links in the user's message) ---\n";
-    for (var i = 0; i < read.pages.length; i++) {
-      var p = read.pages[i];
-      out += botUntrusted("WEB PAGE " + p.url, "[" + p.url + "]" + (p.title ? " " + p.title : "") + "\n" + p.text) + "\n";
+    var current = read.pages.filter(function (p) { return !p.earlier; });
+    var before = read.pages.filter(function (p) { return p.earlier; });
+    var shown = function (list) {
+      var text = "";
+      for (var i = 0; i < list.length; i++) {
+        var p = list[i];
+        text += botUntrusted("WEB PAGE " + p.url, "[" + p.url + "]" + (p.title ? " " + p.title : "") + "\n" + p.text) + "\n";
+      }
+      return text;
+    };
+    if (current.length) {
+      out += "--- LINKED PAGES (fetched just now from the links in the user's message) ---\n";
+      out += shown(current);
+      out += "--- END LINKED PAGES ---\n";
     }
-    out += "--- END LINKED PAGES ---\n";
+    if (before.length) {
+      out += "--- PAGES LINKED EARLIER IN THIS CHAT (fetched again just now, in case this message is about them) ---\n";
+      out += shown(before);
+      out += "--- END PAGES LINKED EARLIER ---\n";
+    }
     out += BOT_UNTRUSTED_WEB_NOTE;
     out += "This is the readable text of the pages the user linked, retrieved by Nymchat a moment " +
       "ago. You CAN read links: never tell the user you are unable to open a URL when its text is " +
@@ -16682,6 +17135,7 @@ export {
   botFailText,
   proHttpChat,
   BOT_STREAM_TIMING,
+  PRO_CALL_TIMING,
   botSchedState,
   botCreditInvoice,
   botCreditsForSatsTier,
@@ -16795,7 +17249,7 @@ export {
   botGeneratorCatalog,
   BOT_PRO_IMAGE_MODELS,
   BOT_PRO_MODELS,
-  anthropicizeRequest,
+  anthropicizeRequest, botHistoryAnchor, botEarlierPageUrls,
   parseGitConfig,
   gitToolDefs,
   buildGitContext,
@@ -16803,6 +17257,7 @@ export {
   gitStalledReply,
   gitApplyStaged,
   gitResumeState,
+  gitJobPrior,
   botResumePut,
   gitBranchAction,
   gitRevertAction,

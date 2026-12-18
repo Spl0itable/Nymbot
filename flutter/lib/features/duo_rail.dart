@@ -194,6 +194,65 @@ class _DuoClearState extends State<DuoClear> {
   }
 }
 
+double duoDrop(Rect box, List<Rect> rects) {
+  var need = 0.0;
+  for (final o in rects) {
+    if (o.top < box.bottom &&
+        o.bottom > box.top &&
+        o.left < box.right &&
+        o.right > box.left) {
+      need = math.max(need, o.bottom - box.top);
+    }
+  }
+  return need;
+}
+
+class DuoBelow extends StatefulWidget {
+  const DuoBelow({super.key, required this.builder});
+
+  final Widget Function(BuildContext context, double drop) builder;
+
+  @override
+  State<DuoBelow> createState() => _DuoBelowState();
+}
+
+class _DuoBelowState extends State<DuoBelow> {
+  double _drop = 0;
+  bool _armed = false;
+  List<Rect> _rects = const [];
+
+  void _arm() {
+    if (_armed) return;
+    _armed = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _armed = false;
+      _measure();
+    });
+  }
+
+  void _measure() {
+    if (!mounted || _rects.isEmpty) return;
+    final box = context.findRenderObject();
+    if (box is RenderBox && box.hasSize && box.attached) {
+      final need = duoDrop(box.localToGlobal(Offset.zero) & box.size, _rects);
+      if ((need - _drop).abs() > 0.5) setState(() => _drop = need);
+    }
+    _arm();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _rects = DuoRegions.of(context);
+    MediaQuery.sizeOf(context);
+    if (_rects.isEmpty) {
+      _drop = 0;
+    } else {
+      _arm();
+    }
+    return widget.builder(context, _drop);
+  }
+}
+
 class DuoRailFrame extends StatelessWidget {
   const DuoRailFrame({
     super.key,

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../app.dart';
 import '../../models/conversation.dart';
 import '../command_palette.dart';
+import '../desktop_layout.dart';
 import '../markdown_body.dart';
 import '../i18n/i18n.dart';
 import '../purchase_policy.dart';
@@ -423,6 +424,12 @@ class _ShortcutsSheet extends StatelessWidget {
       (shortcutLabel('F'), t('Find in this chat')),
       (shortcutLabel('Shift+F'), t('Search every chat')),
       (shortcutLabel('N'), t('New chat')),
+      (shortcutLabel(r'\'), t('Show or hide the sidebar')),
+      (shortcutLabel('Shift+M'), t('Pick a model')),
+      (shortcutLabel('Shift+G'), t('Repositories')),
+      (shortcutLabel('Shift+P'), t('Prompt library')),
+      (shortcutLabel('Shift+S'), t('Ask the last question again')),
+      (shortcutLabel('Shift+C'), t('Copy the last reply')),
       (t('Esc'), t('Close a sheet or the find bar')),
       (t('Shift+Esc'), t('Stop the reply being written')),
     ];
@@ -479,59 +486,148 @@ const Set<String> _botOnlyChoices = {
   'share-link',
 };
 
-Future<String?> showChatMenu(BuildContext context, Conversation conv) =>
+class ChatMenuItem {
+  const ChatMenuItem(this.id, this.icon, this.label, {this.danger = false});
+
+  final String id;
+  final Widget icon;
+  final String label;
+  final bool danger;
+}
+
+List<List<ChatMenuItem>> chatMenuGroups(Conversation conv) {
+  final groups = <List<ChatMenuItem>>[
+    [
+      ChatMenuItem('find', const NymGlyph('search', size: 19), t('Find in this chat')),
+      ChatMenuItem('rename', const NymGlyph('pencil', size: 19), t('Rename')),
+      ChatMenuItem('pin', NymGlyph('pin', size: 19, filled: conv.pinned),
+          conv.pinned ? t('Unpin') : t('Pin')),
+      ChatMenuItem('archive', const Icon(Icons.archive_outlined, size: 19),
+          conv.archived ? t('Unarchive') : t('Archive')),
+      ChatMenuItem('duplicate', const NymGlyph('branch', size: 19), t('Duplicate')),
+    ],
+    [
+      ChatMenuItem('system', const NymGlyph('person', size: 19), t('Custom instructions')),
+      ChatMenuItem('tags', const NymGlyph('workspace', size: 19), t('Tags and folder')),
+      ChatMenuItem('stats', const NymGlyph('chart', size: 19), t('Chat statistics')),
+      ChatMenuItem('caps', const NymGlyph('wallet', size: 19), t('Spending caps')),
+      ChatMenuItem('permissions', const NymGlyph('tools', size: 19), t('Standing permissions')),
+    ],
+    [
+      ChatMenuItem('share-link', const NymGlyph('link', size: 19), t('Share a link')),
+      ChatMenuItem('share', const Icon(Icons.ios_share, size: 19), t('Share the transcript')),
+      ChatMenuItem('export', const NymGlyph('artifacts', size: 19), t('Export')),
+      ChatMenuItem('copy', const NymGlyph('copy', size: 19), t('Copy the transcript')),
+    ],
+    [
+      ChatMenuItem('clear', const Icon(Icons.cleaning_services_outlined, size: 19),
+          t('Clear this chat'), danger: true),
+      ChatMenuItem('delete', const NymGlyph('trash', size: 19), t('Delete'), danger: true),
+    ],
+  ];
+  return [
+    for (final group in groups)
+      if ([
+        for (final item in group)
+          if (!conv.support || !_botOnlyChoices.contains(item.id)) item,
+      ]
+          case final kept when kept.isNotEmpty)
+        kept,
+  ];
+}
+
+List<ChatMenuItem> chatExportItems() => [
+      ChatMenuItem('export-md', const NymGlyph('artifacts', size: 19), t('Export as Markdown')),
+      ChatMenuItem('export-txt', const NymGlyph('terse', size: 19), t('Export as plain text')),
+      ChatMenuItem('export-json', const NymGlyph('code', size: 19), t('Export as JSON')),
+    ];
+
+Offset? chatMenuAnchor(BuildContext button) {
+  if (!desktopLayout(button) || !mousePointer()) return null;
+  final box = button.findRenderObject();
+  if (box is! RenderBox || !box.hasSize) return null;
+  return box.localToGlobal(box.size.bottomLeft(Offset.zero));
+}
+
+Future<String?> showChatMenu(BuildContext context, Conversation conv, {Offset? at}) async {
+  final groups = chatMenuGroups(conv);
+  final choice = at == null
+      ? await _chatMenuSheet(context, groups)
+      : await _chatMenuPopup(context, groups, at);
+  if (choice != 'export' || !context.mounted) return choice;
+  final exports = [chatExportItems()];
+  return at == null
+      ? _chatMenuSheet(context, exports)
+      : _chatMenuPopup(context, exports, at);
+}
+
+Widget _chatMenuIcon(BuildContext context, ChatMenuItem item) => item.danger
+    ? IconTheme.merge(
+        data: IconThemeData(color: Theme.of(context).danger),
+        child: item.icon,
+      )
+    : item.icon;
+
+TextStyle? _chatMenuText(BuildContext context, ChatMenuItem item) =>
+    item.danger ? TextStyle(color: Theme.of(context).danger) : null;
+
+Future<String?> _chatMenuSheet(BuildContext context, List<List<ChatMenuItem>> groups) =>
     showNymSheet<String>(
       context,
+      wideWidth: 380,
       (context) => SafeArea(
         child: SingleChildScrollView(
           child: Column(
+            key: const ValueKey('chat-menu'),
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final item in <(String, Widget, String)>[
-                ('find', const NymGlyph('search', size: 19),
-                    t('Find in this chat')),
-                ('rename', const NymGlyph('pencil', size: 19), t('Rename')),
-                ('pin', NymGlyph('pin', size: 19, filled: conv.pinned),
-                    conv.pinned ? t('Unpin') : t('Pin')),
-                ('archive', const Icon(Icons.archive_outlined, size: 19),
-                    conv.archived ? t('Unarchive') : t('Archive')),
-                ('duplicate', const NymGlyph('branch', size: 19),
-                    t('Duplicate')),
-                ('system', const NymGlyph('person', size: 19),
-                    t('Custom instructions')),
-                ('tags', const NymGlyph('workspace', size: 19),
-                    t('Tags and folder')),
-                ('stats', const NymGlyph('chart', size: 19),
-                    t('Chat statistics')),
-                ('caps', const NymGlyph('wallet', size: 19),
-                    t('Spending caps')),
-                ('permissions', const NymGlyph('tools', size: 19),
-                    t('Standing permissions')),
-                ('share-link', const NymGlyph('link', size: 19),
-                    t('Share a link')),
-                ('share', const Icon(Icons.ios_share, size: 19),
-                    t('Share the transcript')),
-                ('export-md', const NymGlyph('artifacts', size: 19),
-                    t('Export as Markdown')),
-                ('export-txt', const NymGlyph('terse', size: 19),
-                    t('Export as plain text')),
-                ('export-json', const NymGlyph('code', size: 19),
-                    t('Export as JSON')),
-                ('copy', const NymGlyph('copy', size: 19),
-                    t('Copy the transcript')),
-                ('clear', const Icon(Icons.cleaning_services_outlined, size: 19),
-                    t('Clear this chat')),
-                ('delete', const NymGlyph('close', size: 19), t('Delete')),
-              ])
-                if (!conv.support || !_botOnlyChoices.contains(item.$1))
+              for (final (index, group) in groups.indexed) ...[
+                if (index > 0) const Divider(height: 9),
+                for (final item in group)
                   ListTile(
+                    key: ValueKey('chat-menu-${item.id}'),
                     dense: true,
-                    leading: item.$2,
-                    title: Text(item.$3),
-                    onTap: () => Navigator.pop(context, item.$1),
+                    leading: _chatMenuIcon(context, item),
+                    iconColor: item.danger ? Theme.of(context).danger : null,
+                    title: Text(item.label, style: _chatMenuText(context, item)),
+                    onTap: () => Navigator.pop(context, item.id),
                   ),
+              ],
             ],
           ),
         ),
       ),
     );
+
+Future<String?> _chatMenuPopup(
+    BuildContext context, List<List<ChatMenuItem>> groups, Offset at) {
+  final overlay = Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+  final size = overlay.size;
+  return showMenu<String>(
+    context: context,
+    position: RelativeRect.fromLTRB(at.dx, at.dy, size.width - at.dx, size.height - at.dy),
+    items: [
+      for (final (index, group) in groups.indexed) ...[
+        if (index > 0) const PopupMenuDivider(height: 9),
+        for (final item in group)
+          PopupMenuItem<String>(
+            key: ValueKey('chat-menu-${item.id}'),
+            value: item.id,
+            height: 36,
+            child: Row(
+              children: [
+                _chatMenuIcon(context, item),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(item.label,
+                      overflow: TextOverflow.ellipsis,
+                      style: (_chatMenuText(context, item) ?? const TextStyle())
+                          .copyWith(fontSize: 14)),
+                ),
+              ],
+            ),
+          ),
+      ],
+    ],
+  );
+}

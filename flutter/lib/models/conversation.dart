@@ -26,6 +26,7 @@ class Conversation {
     this.anonPk,
     this.ephemeral = false,
     this.effort = 'normal',
+    this.contextSize = 'standard',
     this.pinned = false,
     this.archived = false,
     this.folderId,
@@ -73,6 +74,8 @@ class Conversation {
   /// 'normal', 'careful' or 'deep'; each step is another billed model call.
   String effort;
 
+  String contextSize;
+
   bool pinned;
   bool archived;
   String? folderId;
@@ -112,6 +115,7 @@ class Conversation {
         if (chanSummary != null) 'chanSummary': chanSummary!.toJson(),
         'ephemeral': ephemeral,
         'effort': effort,
+        if (contextSize == 'short' || contextSize == 'long') 'contextSize': contextSize,
         'pinned': pinned,
         'archived': archived,
         'folderId': folderId,
@@ -151,6 +155,7 @@ class Conversation {
         chanSummary: ChanSummary.fromJson(j['chanSummary']),
         ephemeral: j['ephemeral'] as bool? ?? false,
         effort: j['effort'] as String? ?? 'normal',
+        contextSize: contextSizeOf(j['contextSize']),
         pinned: j['pinned'] as bool? ?? false,
         archived: j['archived'] as bool? ?? false,
         folderId: j['folderId'] as String?,
@@ -191,6 +196,8 @@ class Conversation {
         updatedAt: DateTime.fromMillisecondsSinceEpoch(
             (j['updatedAt'] as num?)?.toInt() ?? 0),
       );
+
+  static String contextSizeOf(Object? v) => v == 'short' || v == 'long' ? v as String : 'standard';
 
   static int? _sats(Object? v) =>
       v is num && v > 0 ? v.floor() : null;
@@ -270,6 +277,7 @@ class ChatMessage {
     this.prWatch,
     this.pick,
     this.credit,
+    this.resume,
     DateTime? at,
   })  : attachments = attachments ?? const [],
         serverRuns = serverRuns ?? const [],
@@ -330,7 +338,23 @@ class ChatMessage {
   final Map<String, dynamic>? prWatch;
   final Map<String, dynamic>? pick;
   final Map<String, dynamic>? credit;
+  final Map<String, dynamic>? resume;
   final DateTime at;
+
+  static const carryFresh = Duration(minutes: 27);
+
+  String? get resumeToken {
+    final r = resume;
+    final token = r == null ? null : r['token'];
+    return token is String && token.isNotEmpty ? token : null;
+  }
+
+  bool get resumeFresh {
+    final at = resume?['at'];
+    return resumeToken != null &&
+        DateTime.now().millisecondsSinceEpoch - (at is num ? at.toInt() : 0) <=
+            carryFresh.inMilliseconds;
+  }
 
   ChatMessage copyWith(
           {ChanSummary? chanSummary,
@@ -346,8 +370,10 @@ class ChatMessage {
           Map<String, dynamic>? prWatch,
           DateTime? updatedAt,
           String? wire,
+          Map<String, dynamic>? resume,
           bool sent = false,
-          bool clearSteerOffer = false}) =>
+          bool clearSteerOffer = false,
+          bool clearResume = false}) =>
       ChatMessage(
         id: id,
         role: role,
@@ -395,6 +421,7 @@ class ChatMessage {
         prWatch: prWatch ?? this.prWatch,
         pick: pick,
         credit: credit,
+        resume: clearResume ? null : (resume ?? this.resume),
         at: at,
       );
 
@@ -445,6 +472,7 @@ class ChatMessage {
         if (pick != null) 'pick': pick,
         if (prWatch != null) 'prWatch': prWatch,
         if (credit != null) 'credit': credit,
+        if (resume != null) 'resume': resume,
         'at': at.millisecondsSinceEpoch,
       };
 
@@ -505,6 +533,7 @@ class ChatMessage {
         pick: j['pick'] is Map ? (j['pick'] as Map).cast<String, dynamic>() : null,
         prWatch: j['prWatch'] is Map ? (j['prWatch'] as Map).cast<String, dynamic>() : null,
         credit: j['credit'] is Map ? (j['credit'] as Map).cast<String, dynamic>() : null,
+        resume: j['resume'] is Map ? (j['resume'] as Map).cast<String, dynamic>() : null,
         at: DateTime.fromMillisecondsSinceEpoch((j['at'] as num?)?.toInt() ?? 0),
       );
 

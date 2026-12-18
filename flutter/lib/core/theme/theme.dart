@@ -18,7 +18,9 @@ class NymbotColors {
   static const secondary = Color(0xFF00D4FF);
   static const secondaryLight = Color(0xFF0077A8);
   static const lightning = Color(0xFFF7931A);
+  static const lightningLight = Color(0xFF944B00);
   static const danger = Color(0xFFFF4D5E);
+  static const dangerLight = Color(0xFFC62038);
 
   static const bgDark = Color(0xFF050810);
   static const raisedDark = Color(0xFF0A0E1A);
@@ -141,6 +143,14 @@ ThemeData nymbotTheme(Brightness brightness,
 }
 
 extension NymSurfaceTint on ThemeData {
+  Color get lightning => brightness == Brightness.light
+      ? NymbotColors.lightningLight
+      : NymbotColors.lightning;
+
+  Color get danger => brightness == Brightness.light
+      ? NymbotColors.dangerLight
+      : NymbotColors.danger;
+
   Color tint(double strength) =>
       dividerColor.withValues(alpha: dividerColor.a * strength);
 

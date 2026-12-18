@@ -547,6 +547,20 @@
         return historyFor(c.list, c.summary, !!o.threaded, o.room);
     }
 
+    function compactFor(input, keep, max) {
+        const o = input || {};
+        if (o.seed) return { count: 0, fold: [], summary: null };
+        const c = contextList(o);
+        const rows = turnRows(c.list, c.summary);
+        const cut = rows.slice(0, Math.max(0, rows.length - Math.max(0, Number(keep) || 0)));
+        const text = c.summary && typeof c.summary.text === 'string' && c.summary.text ? c.summary.text : null;
+        return {
+            count: cut.length,
+            fold: cut.slice(0, Math.max(1, Number(max) || FOLD_MAX)).map((r) => ({ role: r.role, content: withFiles(r.body, r.attachments, null), at: r.at })),
+            summary: text
+        };
+    }
+
     function keptFiles(input) {
         const o = input || {};
         if (o.seed) return [];
@@ -971,16 +985,19 @@
                 if (typeof body.text === 'string') {
                     r.draft = { text: body.text, seq: Number(body.seq) || 0 };
                     if (hk.onDraft) hk.onDraft(r.draft);
+                    told(r.run);
                 }
             } else if (type === T.PLAN) {
                 r.plan = body.plan || null;
                 if (hk.onPlan) hk.onPlan(r.plan);
+                told(r.run);
             } else if (type === T.STEP) {
                 if (body.step && typeof body.step === 'object') {
                     const s = Object.assign({}, body.step, { n: ++r.n });
                     r.steps.push(s);
                     if (r.steps.length > 200) r.steps.shift();
                     if (hk.onStep) hk.onStep(s);
+                    told(r.run);
                 }
             } else if (type === T.REPLY || type === T.PARK) {
                 await settleWith(r, type, body);
@@ -1342,6 +1359,27 @@
             });
         }
 
+        const watching = new Map();
+
+        function told(run) {
+            const set = watching.get(run);
+            if (!set) return;
+            for (const fn of [...set]) {
+                try { fn(); } catch (_) { }
+            }
+        }
+
+        function watch(run, fn) {
+            if (!run || typeof fn !== 'function') return () => { };
+            const set = watching.get(run) || new Set();
+            set.add(fn);
+            watching.set(run, set);
+            return () => {
+                set.delete(fn);
+                if (!set.size) watching.delete(run);
+            };
+        }
+
         function progress(run) {
             const r = runs.get(run);
             return r ? { steps: r.steps.slice(), draft: r.draft, plan: r.plan } : null;
@@ -1392,12 +1430,12 @@
         }
 
         return {
-            offered, markOffered, warm, channel, turn, resume, join, stored, claimed, steer, steerFrom, openSealed, cancel, decide, progress, sockets, resumed,
+            offered, markOffered, warm, channel, turn, resume, join, stored, claimed, steer, steerFrom, openSealed, cancel, decide, progress, watch, sockets, resumed,
             holds: (run) => runs.has(run) || kept.has(run),
             forget: (run) => { kept.delete(run); liveSave(run, null, null); },
             live: (run) => liveAll()[run] || null
         };
     }
 
-    root.NymbotChanClient = Object.freeze({ create, historyFor, contextFor, storeRows, keptFiles, fileBlock, preTurn, pullAllowed, PULL_CAP_MS, tokenFor, splitToken, runOf, dataOf, WINDOW, THREAD_WINDOW, KEEP, FOLD_MAX });
+    root.NymbotChanClient = Object.freeze({ create, historyFor, contextFor, compactFor, storeRows, keptFiles, fileBlock, preTurn, pullAllowed, PULL_CAP_MS, tokenFor, splitToken, runOf, dataOf, WINDOW, THREAD_WINDOW, KEEP, FOLD_MAX });
 })(typeof self !== 'undefined' ? self : this);

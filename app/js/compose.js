@@ -584,6 +584,15 @@
         });
 
         el.addEventListener('keydown', (e) => {
+            if (state.composing || e.altKey || !(e.ctrlKey || e.metaKey)) return;
+            const key = String(e.key || '').toLowerCase();
+            const redo = (key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey);
+            if (!redo && !(key === 'z' && !e.shiftKey)) return;
+            e.preventDefault();
+            step(!redo);
+        });
+
+        el.addEventListener('keydown', (e) => {
             if (state.composing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
             const key = e.key;
             if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'ArrowLeft' && key !== 'ArrowRight') return;

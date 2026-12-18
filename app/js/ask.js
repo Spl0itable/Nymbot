@@ -161,6 +161,7 @@
     const Store = () => window.NymbotStore;
 
     const drafts = new Map();
+    const bootAt = Date.now();
 
     const Ask = {
         drafts,
@@ -186,6 +187,7 @@
         },
 
         card(ui, m) {
+            m = this.revived(ui, m);
             const a = m.ask;
             const state = stateOf(a);
             const done = state !== 'waiting' && state !== 'sending';
@@ -312,9 +314,18 @@
             }
             const body = got.skipped ? { id: a.id, skipped: true } : { id: a.id, answers: got.answers };
             const kept = { state: got.skipped ? 'skipped' : 'answered', answers: got.skipped ? null : got.answers, error: '' };
-            const sending = this.patch(ui, conv.id, fresh, { state: 'sending', error: '' });
+            const sending = this.patch(ui, conv.id, fresh, { state: 'sending', sendingAt: Date.now(), error: '' });
             if (a.runId) return this.answerServer(ui, conv, sending, body, kept);
             return this.answerHere(ui, conv, sending, body, kept, answerText(a.questions, got));
+        },
+
+        revived(ui, m) {
+            const a = m && m.ask;
+            if (!a || a.state !== 'sending' || Number(a.sendingAt) >= bootAt || !ui.conv) return m;
+            const next = Object.assign({}, a, { state: 'waiting' });
+            Store().patchMessage(ui.conv.id, m.id, { ask: next });
+            if (window.NymbotTasks) window.NymbotTasks.refresh(ui);
+            return Object.assign({}, m, { ask: next });
         },
 
         async answerServer(ui, conv, m, body, kept) {
@@ -401,9 +412,10 @@
             const state = stateOf(a);
             const first = a.questions[0] ? a.questions[0].question : '';
             const label = state === 'expired' ? t('Question expired: {question}', { question: first })
-                : (state === 'waiting' || state === 'sending' ? t('Waiting for your answer: {question}', { question: first })
+                : (state === 'sending' ? t('Carrying on with your answer')
+                    : state === 'waiting' ? t('Waiting for your answer: {question}', { question: first })
                     : t('Answered: {question}', { question: first }));
-            return { label, state: state === 'waiting' || state === 'sending' ? 'waiting' : (state === 'expired' ? 'stopped' : 'done') };
+            return { label, state: state === 'sending' ? 'active' : state === 'waiting' ? 'waiting' : (state === 'expired' ? 'stopped' : 'done') };
         }
     };
 

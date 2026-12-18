@@ -1,4 +1,4 @@
-const CACHE = 'nymbot-shell-v86';
+const CACHE = 'nymbot-shell-v89';
 const SHELL = [
     '/app/',
     '/app/index.html',
@@ -35,6 +35,7 @@ const SHELL = [
     '/app/js/chat.js',
     '/app/js/highlight.js',
     '/app/js/files.js',
+    '/app/js/math.js',
     '/app/js/markdown.js',
     '/app/js/compose.js',
     '/app/js/artifacts.js',

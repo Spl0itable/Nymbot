@@ -20,6 +20,10 @@ class BackgroundRun {
   final int startedAt;
   Map<String, dynamic> last;
 
+  int get endsBy => until > 0
+      ? until
+      : startedAt + const Duration(hours: BackgroundJobs.hours).inMilliseconds;
+
   Map<String, dynamic> toJson() => {
         'runId': runId,
         'conv': conv,

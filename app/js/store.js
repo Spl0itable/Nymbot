@@ -256,6 +256,8 @@
         return Array.from(b).map(x => x.toString(16).padStart(2, '0')).join('');
     }
 
+    const CHAT_MAX = 500;
+
     const DEFAULT_SETTINGS = {
         tier: 'standard',
         proModel: null,
@@ -453,7 +455,7 @@
 
         addRepo(cfg) {
             const list = this.repos();
-            const entry = Object.assign({ id: uid(), enabled: true, addedAt: Date.now() }, cfg);
+            const entry = Object.assign({ id: uid(), enabled: true, addedAt: Date.now() }, cfg, { updatedAt: Date.now() });
             const at = list.findIndex(r =>
                 r.repo === entry.repo && (r.host || '') === (entry.host || '') && r.provider === entry.provider);
             const before = at === -1 ? '' : (list[at].token || '');
@@ -470,7 +472,7 @@
             if (i === -1) return null;
             const stamped = patch && 'token' in patch && (patch.token || '') !== (list[i].token || '')
                 ? Object.assign({}, patch, { tokenAt: Date.now() }) : patch;
-            list[i] = Object.assign(list[i], stamped);
+            list[i] = Object.assign(list[i], stamped, { updatedAt: Date.now() });
             if (!list[i].token) delete list[i].token;
             this.saveRepos(list);
             return list[i];
@@ -504,6 +506,7 @@
             // Entries from before the icon set carried an emoji.
             if (!entry.icon || !/^[a-z]+$/.test(entry.icon)) entry.icon = 'robot';
             delete entry.emoji;
+            entry.updatedAt = Date.now();
             const i = list.findIndex(p => p.id === entry.id);
             if (i === -1) list.push(entry); else list[i] = entry;
             write('personas', list.slice(0, 60));
@@ -527,7 +530,7 @@
 
         savePrompt(prompt) {
             const list = this.prompts();
-            const entry = Object.assign({ id: prompt.id || uid() }, prompt);
+            const entry = Object.assign({ id: prompt.id || uid() }, prompt, { updatedAt: Date.now() });
             const i = list.findIndex(p => p.id === entry.id);
             if (i === -1) list.unshift(entry); else list[i] = entry;
             write('prompts', list.slice(0, 200));
@@ -546,7 +549,7 @@
 
         saveFolder(folder) {
             const list = this.folders();
-            const entry = Object.assign({ id: folder.id || uid() }, folder);
+            const entry = Object.assign({ id: folder.id || uid() }, folder, { updatedAt: Date.now() });
             const i = list.findIndex(f => f.id === entry.id);
             if (i === -1) list.push(entry); else list[i] = entry;
             write('folders', list.slice(0, 100));
@@ -576,6 +579,7 @@
                 enabled: true, runs: 0, createdAt: Date.now()
             }, entry);
             if (!next.id) next.id = uid();
+            next.updatedAt = Date.now();
             const i = list.findIndex(s => s.id === next.id);
             if (i === -1) list.push(next); else list[i] = next;
             write('schedules', list.slice(0, 40));
@@ -622,9 +626,12 @@
         },
 
         clearMemories(scope) {
-            write('memories', scope === undefined
-                ? []
-                : this.memories().filter(m => m.scope !== scope));
+            const all = this.memories();
+            const kept = scope === undefined ? [] : all.filter(m => m.scope !== scope);
+            for (const m of all) {
+                if (m && m.id && !kept.includes(m)) this.bury(m.id);
+            }
+            write('memories', kept);
         },
 
         workspaces() {
@@ -667,8 +674,30 @@
             return list.map(c => (c && c.id && typeof c.anonPk !== 'string' && typeof keys[c.id] === 'string' ? Object.assign({}, c, { anonPk: keys[c.id] }) : c));
         },
 
+        fitConversations(list) {
+            if (list.length <= CHAT_MAX) return list;
+            const over = list.length - CHAT_MAX;
+            const empty = (c) => !c.title && !c.pinned && !c.support && !read('msgs_' + c.id, null);
+            const order = list.map((c, i) => ({ c, i }))
+                .filter(x => x.c && x.c.id && !x.c.pinned && !x.c.support)
+                .sort((a, b) => (empty(b.c) - empty(a.c)) || ((a.c.updatedAt || 0) - (b.c.updatedAt || 0)) || (b.i - a.i));
+            const gone = new Set(order.slice(0, over).map(x => x.c.id));
+            if (!gone.size) return list.slice(0, CHAT_MAX);
+            for (const id of gone) {
+                drop('msgs_' + id);
+                drop('thread_' + id);
+                drop('draft_' + id);
+                drop('artifacts_' + id);
+                drop('tx_' + id);
+            }
+            try {
+                window.dispatchEvent(new CustomEvent('nymbot:chats-trimmed', { detail: { count: gone.size } }));
+            } catch (_) { }
+            return list.filter(c => !gone.has(c.id)).slice(0, CHAT_MAX);
+        },
+
         saveConversations(list) {
-            const kept = list.slice(0, 500);
+            const kept = this.fitConversations(list);
             if (anonOnly(this.conversations(), kept)) return this.aside(() => putConversations(kept));
             return putConversations(kept);
         },

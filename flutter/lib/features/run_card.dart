@@ -320,6 +320,35 @@ class SteerOfferActions extends StatelessWidget {
   }
 }
 
+class CarryOnActions extends StatelessWidget {
+  const CarryOnActions({super.key, required this.message});
+
+  final ChatMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          Text(t('This task paused with more to do.'),
+              style: TextStyle(fontSize: 11.5, color: theme.hintColor)),
+          OutlinedButton(
+            key: ValueKey('carry-on-${message.id}'),
+            onPressed: () => unawaited(app.carryOn(message)),
+            child: Text(t('Carry on')),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class PendingActions extends StatelessWidget {
   const PendingActions({super.key, required this.message, required this.onEdit});
 

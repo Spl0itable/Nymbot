@@ -496,6 +496,18 @@ export async function runLive(db, pk, thread, exclude, now, limit) {
   }, []);
 }
 
+export async function runThreadPast(db, pk, thread, exclude, now, limit) {
+  var at = now || Date.now();
+  return withTables(db, async function () {
+    var rs = await db.prepare(
+      "SELECT " + RUN_COLS + " FROM botpm_runs WHERE pubkey = ? AND thread = ? AND asked != ? AND state != 'pending' AND beat_at >= ? AND NOT (" +
+      "(state = 'running' AND beat_at > ?) OR (state = 'waiting' AND beat_at > ?) OR (state = 'parked' AND beat_at > ?) OR (state = 'awaiting' AND beat_at > ?)) " +
+      "ORDER BY beat_at DESC LIMIT ?"
+    ).bind(pk, thread || "", exclude || "", at - RUN_ROW_KEEP_MS, at - RUN_LIVE_MS, at - RUN_WAITING_MS, at - RUN_PARKED_MS, at - RUN_AWAITING_MS, limit || 8).all();
+    return (rs && rs.results) || [];
+  }, []);
+}
+
 export async function runListRecent(db, pk, now, limit) {
   var at = now || Date.now();
   return withTables(db, async function () {

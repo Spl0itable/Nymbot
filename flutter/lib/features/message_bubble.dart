@@ -65,6 +65,7 @@ class MessageBubble extends StatefulWidget {
     required this.settings,
     required this.onAction,
     this.selfName,
+    this.showSelfName = false,
     this.selfPicture = '',
     this.grouped = false,
     this.lastInGroup = true,
@@ -128,6 +129,7 @@ class MessageBubble extends StatefulWidget {
 
   /// Published kind-0 name and picture, unless the chat is anonymous.
   final String? selfName;
+  final bool showSelfName;
   final String selfPicture;
   final AppSettings settings;
   final void Function(MessageAction action, ChatMessage message) onAction;
@@ -207,16 +209,17 @@ class _MessageBubbleState extends State<MessageBubble> {
     }
 
     final showAvatar = settings.avatars && !(self && settings.bubbles);
+    final author = widget.grouped ? null : _author(context, m, self);
     final bubble = Flexible(
       child: Column(
         crossAxisAlignment:
             self && settings.bubbles ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
-          if (!widget.grouped)
+          if (author != null)
             SelectionContainer.disabled(
               child: GestureDetector(
                 onLongPress: widget.onToggleActions,
-                child: _author(context, m, self),
+                child: author,
               ),
             ),
           GestureDetector(
@@ -289,9 +292,12 @@ class _MessageBubbleState extends State<MessageBubble> {
     );
   }
 
-  Widget _author(BuildContext context, ChatMessage m, bool self) {
+  Widget? _author(BuildContext context, ChatMessage m, bool self) {
     final theme = Theme.of(context);
     final bot = m.role == ChatRole.bot;
+    final named = bot || widget.showSelfName;
+    final scheduled = m.sched != null && m.role == ChatRole.self;
+    if (!named && !m.edited && !scheduled) return null;
     final published = widget.selfName;
     final name = bot
         ? (m.support ? t('Nymbot support') : 'Nymbot')
@@ -303,14 +309,18 @@ class _MessageBubbleState extends State<MessageBubble> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            name,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: bot ? theme.colorScheme.primary : NymIdentity.colour(widget.selfPubkey),
+          if (named)
+            Text(
+              name,
+              key: const ValueKey('author-name'),
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: bot
+                    ? theme.colorScheme.primary
+                    : NymIdentity.colourOn(widget.selfPubkey, theme.brightness),
+              ),
             ),
-          ),
           if (bot && !m.support) _tierBadge(theme, m),
           if (bot && !m.support && m.model != null)
             Flexible(
@@ -321,13 +331,13 @@ class _MessageBubbleState extends State<MessageBubble> {
             ),
           if (m.edited)
             Padding(
-              padding: const EdgeInsets.only(left: 5),
+              padding: EdgeInsets.only(left: named ? 5 : 0),
               child: Text(t('edited'),
                   style: TextStyle(fontSize: 10.5, color: theme.hintColor)),
             ),
-          if (m.sched != null && m.role == ChatRole.self)
+          if (scheduled)
             Padding(
-              padding: const EdgeInsets.only(left: 5),
+              padding: EdgeInsets.only(left: named || m.edited ? 5 : 0),
               child: Text(t('Scheduled'),
                   key: const ValueKey('scheduled-tag'),
                   style: TextStyle(fontSize: 10.5, color: theme.hintColor)),
@@ -420,10 +430,10 @@ class _MessageBubbleState extends State<MessageBubble> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const NymGlyph('bolt', size: 11, color: NymbotColors.lightning),
+                NymGlyph('bolt', size: 11, color: Theme.of(context).lightning),
                 Text(pro ? t('{n} Pro', {'n': n}) : t('{n} Std', {'n': n}),
-                    style: const TextStyle(
-                        fontSize: 10, color: NymbotColors.lightning)),
+                    style: TextStyle(
+                        fontSize: 10, color: Theme.of(context).lightning)),
               ],
             ),
           ),
@@ -484,10 +494,16 @@ class _MessageBubbleState extends State<MessageBubble> {
           )
         : BorderRadius.circular(12);
 
+    final double cap;
+    if (!bubbles) {
+      cap = double.infinity;
+    } else if (!desktopLayout(context)) {
+      cap = paneWidth(context) * 0.82;
+    } else {
+      cap = self ? readingColumn(context) * 0.82 : double.infinity;
+    }
     return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxWidth: bubbles ? paneWidth(context) * 0.82 : double.infinity,
-      ),
+      constraints: BoxConstraints(maxWidth: cap),
       child: MediaViewerScope(
         child: Container(
         width: bubbles ? null : double.infinity,
@@ -518,7 +534,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                 spacing: 4,
                 runSpacing: 4,
                 children: [
-                  for (final r in m.repos) _chip(context, r, NymbotColors.lightning),
+                  for (final r in m.repos) _chip(context, r, Theme.of(context).lightning),
                 ],
               ),
             if (m.quote != null && m.quote!.isNotEmpty) _quoted(context, m.quote!),
@@ -594,9 +610,13 @@ class _MessageBubbleState extends State<MessageBubble> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   if (settings.timestamps)
-                    Text(
-                      _time(m.at),
-                      style: TextStyle(fontSize: 10, color: theme.hintColor),
+                    Tooltip(
+                      message: DayMark.full(context, m.at),
+                      child: Text(
+                        DayMark.time(context, m.at),
+                        key: const ValueKey('message-time'),
+                        style: TextStyle(fontSize: 10, color: theme.hintColor),
+                      ),
                     ),
                   if (m.cost > 0 || m.serverRunCredits > 0) ...[
                     const SizedBox(width: 6),
@@ -1146,11 +1166,56 @@ class _MessageBubbleState extends State<MessageBubble> {
       ),
     );
   }
+}
 
-  String _time(DateTime at) {
-    final h = at.hour % 12 == 0 ? 12 : at.hour % 12;
-    final mm = at.minute.toString().padLeft(2, '0');
-    return '$h:$mm ${at.hour < 12 ? 'AM' : 'PM'}';
+class DayMark extends StatelessWidget {
+  const DayMark({super.key, required this.day});
+
+  final DateTime day;
+
+  static MaterialLocalizations _words(BuildContext context) =>
+      Localizations.of<MaterialLocalizations>(context, MaterialLocalizations) ??
+      const DefaultMaterialLocalizations();
+
+  static bool sameDay(DateTime a, DateTime b) {
+    final x = a.toLocal();
+    final y = b.toLocal();
+    return x.year == y.year && x.month == y.month && x.day == y.day;
+  }
+
+  static String time(BuildContext context, DateTime at) =>
+      _words(context).formatTimeOfDay(
+        TimeOfDay.fromDateTime(at.toLocal()),
+        alwaysUse24HourFormat:
+            MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false,
+      );
+
+  static String full(BuildContext context, DateTime at) =>
+      '${_words(context).formatFullDate(at.toLocal())} ${time(context, at)}';
+
+  static String label(BuildContext context, DateTime day, {DateTime? now}) {
+    final today = (now ?? DateTime.now()).toLocal();
+    if (sameDay(day, today)) return t('Today');
+    if (sameDay(day, DateTime(today.year, today.month, today.day - 1))) {
+      return t('Yesterday');
+    }
+    return _words(context).formatMediumDate(day.toLocal());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 10),
+      child: Center(
+        child: Tooltip(
+          message: _words(context).formatFullDate(day.toLocal()),
+          child: Text(
+            label(context, day),
+            style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+          ),
+        ),
+      ),
+    );
   }
 }
 

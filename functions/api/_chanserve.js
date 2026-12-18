@@ -36,6 +36,8 @@ var CHAN_DRAFT_EVERY_MS = 250;
 var CHAN_JOIN_POLL_MS = 1000;
 var CHAN_SNAPSHOT_TTL_S = 900;
 var CHAN_STEPS_MAX = 40;
+var CHAN_LOST_TEXT = "Nymbot lost this step before it finished, so nothing more was changed. Ask it to carry on and it will pick the task up.";
+var CHAN_TIMING = { beatMs: 20000, aliveS: 90, deadMs: 60000, keepS: 3600 };
 var HEX64 = /^[0-9a-f]{64}$/;
 var RUN_ID = /^[\x21-\x7e]{1,128}$/;
 var NAMES = {};
@@ -351,6 +353,7 @@ function chanSocket(o) {
   var chans = new Map();
   var sockKey = null;
   var closed = false;
+  var legs = 0;
   var me = {};
 
   function raw(arr) {
@@ -531,7 +534,39 @@ function chanSocket(o) {
     return ref;
   }
 
+  function sideTell(keys, side, ttl) {
+    if (!o.ledger) return;
+    try {
+      var p = o.ledger({ op: "side-put", keys: keys, side: side, ttl: ttl });
+      if (p && p.then) p.then(function () { }, function () { });
+    } catch (e) { }
+  }
+
+  function legBeat(ref) {
+    var key = "cl:" + ref.u + ":" + ref.run;
+    sideTell([key], { at: Date.now() }, CHAN_TIMING.aliveS);
+    var timer = setInterval(function () {
+      sideTell([key], { at: Date.now() }, CHAN_TIMING.aliveS);
+      fanout(ref, TYPES.STEP, { run: ref.run });
+    }, CHAN_TIMING.beatMs);
+    return function () {
+      clearInterval(timer);
+      sideTell([key], { at: 0, over: true }, 1);
+    };
+  }
+
   async function runLeg(ch, ref, body, extra) {
+    legs++;
+    var rest = legBeat(ref);
+    try {
+      return await runLegHeld(ch, ref, body, extra);
+    } finally {
+      legs--;
+      rest();
+    }
+  }
+
+  async function runLegHeld(ch, ref, body, extra) {
     var hooks = hooksFor(ch, ref, ch.sealer, extra);
     var started = Date.now();
     var res;
@@ -675,6 +710,7 @@ function chanSocket(o) {
     if (!ref) return null;
     ref.resumeK = pr.k;
     ref.resumeTaken = took;
+    if (!took._noLedger) sideTell(["cr:" + ch.u + ":" + b.run], { id: resumeId(pr.k), state: took.state, ttl: took.ttl || 0 }, CHAN_TIMING.keepS);
     var body = Object.assign({}, pr.opts, { action: "pm", pubkey: ch.u, resume: resumeId(pr.k), draft: true });
     delete body.wrap;
     delete body.wraps;
@@ -807,7 +843,32 @@ function chanSocket(o) {
   function pollJoined(ch, run, c) {
     var seenSeq = -1;
     var seenPlan = "";
-    var seenSteps = 0;
+    var seenSteps = -1;
+    var quietFrom = 0;
+    var lost = async function () {
+      if (!o.ledger) return false;
+      var mark = null;
+      try { mark = await o.ledger({ op: "side-get", key: "cl:" + ch.u + ":" + run }); } catch (e) { return false; }
+      if (!mark || mark._noLedger || mark.error || !Object.prototype.hasOwnProperty.call(mark, "side")) return false;
+      if (mark.side && !mark.side.over) {
+        quietFrom = 0;
+        return false;
+      }
+      if (!quietFrom) quietFrom = Date.now();
+      if (Date.now() - quietFrom < CHAN_TIMING.deadMs) return false;
+      var again = await chanRunGet(env, ch.u, run);
+      if (!again || again.phase !== "live") return false;
+      await chanRunPut(env, ch.u, run, "failed", null);
+      try {
+        var kept = await o.ledger({ op: "side-get", key: "cr:" + ch.u + ":" + run });
+        var held = kept && kept.side;
+        if (held && typeof held.id === "string" && held.state) {
+          await o.ledger({ op: "resume-put", id: held.id, owner: ch.u, state: held.state, ttl: held.ttl || undefined });
+        }
+      } catch (e) { }
+      out(ch, TYPES.ERROR, { run: run, code: "failed", info: { message: CHAN_LOST_TEXT } });
+      return true;
+    };
     var tick = async function () {
       var snap = null;
       if (o.ledger) {
@@ -821,6 +882,7 @@ function chanSocket(o) {
         var planText = JSON.stringify(snap.plan || null);
         if (snap.plan && planText !== seenPlan) { seenPlan = planText; out(ch, TYPES.PLAN, { run: run, plan: snap.plan }); }
         var steps = Array.isArray(snap.steps) ? snap.steps : [];
+        if (seenSteps < 0) seenSteps = Math.max(0, steps.length - 1);
         for (var i = Math.min(seenSteps, steps.length); i < steps.length; i++) out(ch, TYPES.STEP, { run: run, step: steps[i] });
         seenSteps = steps.length;
         if (Number(snap.seq) > seenSeq) { seenSeq = Number(snap.seq); out(ch, TYPES.DRAFT, { run: run, seq: snap.seq, text: snap.draft }); }
@@ -833,6 +895,7 @@ function chanSocket(o) {
         else out(ch, TYPES.ERROR, { run: run, code: "failed" });
         return true;
       }
+      if (row && await lost()) return true;
       return false;
     };
     var loop = async function () {
@@ -965,11 +1028,13 @@ function chanSocket(o) {
       closed = true;
       chans.forEach(function (ch) { drop(ch); });
     },
+    busy: function () { return legs > 0; },
     get size() { return chans.size; }
   };
 }
 
 export {
+  CHAN_TIMING,
   CHAN_MAX_PER_SOCKET,
   CHAN_KEEP_MS,
   chanRequired,

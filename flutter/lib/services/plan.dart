@@ -316,7 +316,9 @@ class Plan {
     final steps = itemsOf(p['approvedItems'] ?? p['items']);
     if (summary.isEmpty || itemsOf(p['items']).isEmpty) return null;
     final s = stateOf(p, now);
-    final label = s == 'waiting' || s == 'sending'
+    final label = s == 'sending'
+        ? t('Carrying on with your decision')
+        : s == 'waiting'
         ? t('Plan waiting for your approval: {summary}', {'summary': summary})
         : s == 'rejected'
             ? t('Plan rejected: {summary}', {'summary': summary})
@@ -328,7 +330,9 @@ class Plan {
     final targets = [for (final g in grouped(p['changes'])) g.target];
     return (
       label: label,
-      state: s == 'waiting' || s == 'sending'
+      state: s == 'sending'
+          ? 'active'
+          : s == 'waiting'
           ? 'waiting'
           : (s == 'expired' ? 'stopped' : (s == 'rejected' || s == 'revised' ? 'skipped' : 'done')),
       detail: targets.isEmpty ? '' : t('Changes: {targets}', {'targets': targets.take(4).join(', ')}),

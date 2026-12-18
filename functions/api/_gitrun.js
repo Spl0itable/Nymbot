@@ -95,6 +95,8 @@ export function gitStageRestore(raw) {
         existed: !!e.existed,
         message: typeof e.message === "string" ? e.message.slice(0, GIT_COMMIT_MESSAGE_MAX) : ""
       };
+      if (e.stale === true) map[p].stale = true;
+      if (e.blind === true) map[p].blind = true;
     });
     out[br] = map;
   });
@@ -212,7 +214,7 @@ export function gitCompactConvo(convo, options) {
     if (!info) continue;
     var key = gitReadKey(info.name, info.args);
     if (key) lastRead[key] = j;
-    if ((info.name === "write_file" || info.name === "edit_file") && info.args.path) {
+    if ((info.name === "write_file" || info.name === "edit_file") && info.args.path && !/^Error:/.test(str(t.content))) {
       editedAt[str(info.args.repo) + "|" + str(info.args.path)] = j;
     }
   }
@@ -369,8 +371,8 @@ export function gitApplyEdits(content, edits, path) {
     if (!old) {
       return { error: "Error: edit " + (i + 1) + " has an empty `old`. To create a file use write_file." };
     }
-    if (crlf && old.indexOf("\r\n") === -1 && out.indexOf(old) === -1) {
-      old = old.replace(/\n/g, "\r\n");
+    if (crlf) {
+      if (old.indexOf("\r\n") === -1 && out.indexOf(old) === -1) old = old.replace(/\n/g, "\r\n");
       rep = rep.replace(/\r?\n/g, "\r\n");
     }
     var hits = [];
@@ -535,19 +537,22 @@ export function gitStagePut(stage, branch, path, content, before, message) {
   if (bytes - str(had && had.content).length + str(content).length > GIT_STAGE_MAX_BYTES) {
     return "Error: the staged changes would pass " + Math.round(GIT_STAGE_MAX_BYTES / 1048576) + " MB — commit what is staged first.";
   }
+  var live = had && !had.stale ? had : null;
   stage[branch][path] = {
     content: content,
-    before: had ? had.before : before,
-    existed: had ? had.existed : before != null,
+    before: live ? live.before : (before == null ? null : before),
+    existed: live ? live.existed : before != null,
     message: message || (had && had.message) || ""
   };
+  if (live ? live.blind : before === undefined) stage[branch][path].blind = true;
   return null;
 }
 
 export function gitStageFiles(stage, branch) {
   var b = gitStageBranch(stage, branch) || Object.create(null);
   return Object.keys(b).sort().map(function (p) {
-    return { path: p, content: b[p].content, before: b[p].before, existed: !!b[p].existed, message: b[p].message || "" };
+    return { path: p, content: b[p].content, before: b[p].before, existed: !!b[p].existed, message: b[p].message || "",
+      blind: !!b[p].blind };
   }).filter(function (f) { return f.content !== f.before; });
 }
 
@@ -1457,11 +1462,50 @@ function gitSeg(p) {
 
 function gitJsonOf(r) { try { return JSON.parse(r.text); } catch (e) { return null; } }
 
+export async function gitBlobSha(text, bits) {
+  var body = new TextEncoder().encode(str(text));
+  var head = new TextEncoder().encode("blob " + body.length + "\u0000");
+  var all = new Uint8Array(head.length + body.length);
+  all.set(head, 0);
+  all.set(body, head.length);
+  var sum = new Uint8Array(await crypto.subtle.digest(bits === 256 ? "SHA-256" : "SHA-1", all));
+  var out = "";
+  for (var i = 0; i < sum.length; i++) out += (sum[i] < 16 ? "0" : "") + sum[i].toString(16);
+  return out;
+}
+
+async function gitRawAt(cfg, call, ref, path) {
+  var r;
+  if (cfg.provider === "gitlab") {
+    r = await call("/projects/" + encodeURIComponent(cfg.repo) + "/repository/files/" + encodeURIComponent(path) + "/raw?ref=" + encodeURIComponent(ref));
+  } else if (cfg.provider === "gitea") {
+    r = await call("/repos/" + cfg.repo + "/raw/" + gitSeg(path) + "?ref=" + encodeURIComponent(ref));
+  } else {
+    r = await call("/repos/" + cfg.repo + "/contents/" + gitSeg(path) + "?ref=" + encodeURIComponent(ref), { accept: "application/vnd.github.raw+json" });
+  }
+  if (r.ok) return { text: str(r.text) };
+  if (r.status === 404) return { missing: true };
+  throw new Error("HTTP " + r.status + " reading '" + path + "' on '" + ref + "'");
+}
+
+async function gitUnmoved(cfg, call, ref, f, sha) {
+  if (sha && f.before != null && str(sha).toLowerCase() === await gitBlobSha(f.before, str(sha).length === 64 ? 256 : 160)) return true;
+  var now = await gitRawAt(cfg, call, ref, f.path);
+  if (now.missing) return f.before == null || f.content == null;
+  return now.text === f.before || now.text === f.content;
+}
+
 export async function gitCommitFiles(cfg, call, branch, files, message, fallback) {
   if (!files.length) return { ok: true, sha: null, files: [] };
   var repo = cfg.repo;
   var r;
   var j;
+  var stale = [];
+  var kept = [];
+  var told = function (res) {
+    if (stale.length) res.stale = stale;
+    return res;
+  };
   if (cfg.provider === "github") {
     r = await call("/repos/" + repo + "/git/ref/heads/" + gitSeg(branch));
     j = gitJsonOf(r);
@@ -1472,15 +1516,31 @@ export async function gitCommitFiles(cfg, call, branch, files, message, fallback
     var baseTree = r.ok && j && j.tree ? j.tree.sha : null;
     if (!baseTree) return { ok: false, error: "HTTP " + r.status + " reading commit " + head.slice(0, 7) };
     var modes = {};
+    var shas = {};
     r = await call("/repos/" + repo + "/git/trees/" + baseTree + "?recursive=1");
     j = gitJsonOf(r);
-    ((j && j.tree) || []).forEach(function (e) { if (e && e.type === "blob") modes[e.path] = e.mode; });
+    ((j && j.tree) || []).forEach(function (e) {
+      if (!e || e.type !== "blob") return;
+      modes[e.path] = e.mode;
+      shas[e.path] = e.sha || "";
+    });
+    var whole = !!(r.ok && j && Array.isArray(j.tree) && !j.truncated);
+    for (var gi = 0; gi < files.length; gi++) {
+      var gf = files[gi];
+      var same = true;
+      if (own(gf, "before")) {
+        if (own(shas, gf.path)) same = !shas[gf.path] || await gitUnmoved(cfg, call, head, gf, shas[gf.path]);
+        else same = whole ? gf.before == null || gf.content == null : await gitUnmoved(cfg, call, head, gf, "");
+      }
+      if (same) kept.push(gf); else stale.push(gf.path);
+    }
+    files = kept;
     var tree = files.map(function (f) {
       var mode = modes[f.path] || "100644";
       if (f.content == null) return { path: f.path, mode: mode, type: "blob", sha: null };
       return { path: f.path, mode: mode, type: "blob", content: f.content };
     }).filter(function (e) { return e.sha !== null || modes[e.path]; });
-    if (!tree.length) return { ok: true, sha: head, files: [] };
+    if (!tree.length) return told({ ok: true, sha: head, files: [] });
     r = await call("/repos/" + repo + "/git/trees", { method: "POST", body: { base_tree: baseTree, tree: tree } });
     j = gitJsonOf(r);
     if (!r.ok || !j || !j.sha) return { ok: false, error: "HTTP " + r.status + " writing the tree: " + str(r.text).slice(0, 200) };
@@ -1490,9 +1550,15 @@ export async function gitCommitFiles(cfg, call, branch, files, message, fallback
     var made = j.sha;
     r = await call("/repos/" + repo + "/git/refs/heads/" + gitSeg(branch), { method: "PATCH", body: { sha: made, force: false } });
     if (!r.ok) return { ok: false, error: "HTTP " + r.status + " moving '" + branch + "' (it may have moved meanwhile): " + str(r.text).slice(0, 200) };
-    return { ok: true, sha: made, files: files.map(function (f) { return f.path; }) };
+    return told({ ok: true, sha: made, files: files.map(function (f) { return f.path; }) });
   }
   if (cfg.provider === "gitlab") {
+    for (var li = 0; li < files.length; li++) {
+      if (!own(files[li], "before") || await gitUnmoved(cfg, call, branch, files[li], "")) kept.push(files[li]);
+      else stale.push(files[li].path);
+    }
+    files = kept;
+    if (!files.length) return told({ ok: true, sha: null, files: [] });
     var actions = files.map(function (f) {
       if (f.content == null) return { action: "delete", file_path: f.path };
       return { action: f.existed ? "update" : "create", file_path: f.path, content: f.content, encoding: "text" };
@@ -1501,9 +1567,9 @@ export async function gitCommitFiles(cfg, call, branch, files, message, fallback
       method: "POST", body: { branch: branch, commit_message: message, actions: actions }
     });
     j = gitJsonOf(r);
-    if (r.ok && j && j.id) return { ok: true, sha: j.id, files: files.map(function (f) { return f.path; }) };
+    if (r.ok && j && j.id) return told({ ok: true, sha: j.id, files: files.map(function (f) { return f.path; }) });
     if (!fallback) return { ok: false, error: "HTTP " + r.status + " committing: " + str(r.text).slice(0, 200) };
-    return gitCommitEach(cfg, branch, files, message, fallback);
+    return told(await gitCommitEach(cfg, branch, files, message, fallback));
   }
   if (cfg.provider === "gitea") {
     var ops = [];
@@ -1513,6 +1579,11 @@ export async function gitCommitFiles(cfg, call, branch, files, message, fallback
       var got = await call("/repos/" + repo + "/contents/" + gitSeg(f.path) + "?ref=" + encodeURIComponent(branch));
       var gj = got.ok ? gitJsonOf(got) : null;
       if (gj && gj.sha) sha = gj.sha;
+      if (own(f, "before") && !(sha || got.status !== 404 ? await gitUnmoved(cfg, call, branch, f, sha) : f.before == null || f.content == null)) {
+        stale.push(f.path);
+        continue;
+      }
+      kept.push(f);
       if (f.content == null) {
         if (sha) ops.push({ operation: "delete", path: f.path, sha: sha });
         continue;
@@ -1521,14 +1592,14 @@ export async function gitCommitFiles(cfg, call, branch, files, message, fallback
       if (sha) op.sha = sha;
       ops.push(op);
     }
-    if (!ops.length) return { ok: true, sha: null, files: [] };
+    if (!ops.length) return told({ ok: true, sha: null, files: [] });
     r = await call("/repos/" + repo + "/contents", { method: "POST", body: { branch: branch, message: message, files: ops } });
     j = gitJsonOf(r);
     if (r.ok) {
-      return { ok: true, sha: (j && j.commit && j.commit.sha) || null, files: ops.map(function (o) { return o.path; }) };
+      return told({ ok: true, sha: (j && j.commit && j.commit.sha) || null, files: ops.map(function (o) { return o.path; }) });
     }
     if (fallback && (r.status === 404 || r.status === 405 || r.status === 501)) {
-      return gitCommitEach(cfg, branch, files, message, fallback);
+      return told(await gitCommitEach(cfg, branch, kept, message, fallback));
     }
     return { ok: false, error: "HTTP " + r.status + " committing: " + str(r.text).slice(0, 200) };
   }
@@ -2037,7 +2108,10 @@ export async function gitBranchCreate(cfg, call, name, from) {
     if (!sha) return { ok: false, error: "could not resolve '" + from + "'" };
     r = await call("/repos/" + cfg.repo + "/git/refs", { method: "POST", body: { ref: "refs/heads/" + name, sha: sha } });
     if (r.ok) return { ok: true, sha: sha, existed: false };
-    if (r.status === 422) return { ok: true, sha: await gitBranchHead(cfg, call, name), existed: true };
+    if (r.status === 422) {
+      var had = await gitBranchHead(cfg, call, name);
+      return had ? { ok: true, sha: had, existed: true } : { ok: false, error: "HTTP 422 creating '" + name + "'" };
+    }
     return { ok: false, error: "HTTP " + r.status + " creating '" + name + "'" };
   }
   if (cfg.provider === "gitlab") {

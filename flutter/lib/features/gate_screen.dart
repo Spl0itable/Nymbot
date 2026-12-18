@@ -817,7 +817,7 @@ class _GateScreenState extends State<GateScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            t('What your messages are signed with. It stays private: it syncs between your devices encrypted, and is never published or sent to the model.'),
+            t('The name you see for yourself in the app. It stays private: it syncs between your devices encrypted, and is never published or sent to the model.'),
             style: const TextStyle(fontSize: 12),
           ),
           const SizedBox(height: 16),

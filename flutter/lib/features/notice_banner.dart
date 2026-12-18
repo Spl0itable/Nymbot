@@ -34,7 +34,7 @@ class _NoticeBannerState extends State<NoticeBanner> {
     final dark = theme.brightness == Brightness.dark;
     final accent = switch (notice.level) {
       'success' => dark ? NymbotColors.primary : NymbotColors.primaryLight,
-      'warning' => NymbotColors.lightning,
+      'warning' => theme.lightning,
       _ => theme.colorScheme.secondary,
     };
     final icon = notice.kind == 'model'

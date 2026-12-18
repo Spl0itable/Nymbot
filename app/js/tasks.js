@@ -872,7 +872,7 @@
             const turn = ui.turnOf(ui.conv && ui.conv.id);
             node = turn && turn.node;
         } else {
-            node = Array.from(box.querySelectorAll('.chat-message')).find(n => n.dataset.id === messageId) || null;
+            node = ui.shownNode ? ui.shownNode(messageId) : Array.from(box.querySelectorAll('.chat-message')).find(n => n.dataset.id === messageId) || null;
         }
         if (!node) return;
         const target = (card && node.querySelector(card)) || node;

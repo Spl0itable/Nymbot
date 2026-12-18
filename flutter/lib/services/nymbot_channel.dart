@@ -709,6 +709,16 @@ class ChanHistory {
     return (cost: fit.cost, chars: fit.chars);
   }
 
+  static ({List<Map<String, dynamic>> rows, String? summary}) foldable(List<ChatMessage> msgs,
+      {required int keep, String? exclude, bool threaded = true, String? seed}) {
+    final shape = _shape(threaded: threaded, seed: seed, messages: normalize(msgs, exclude: exclude));
+    if (shape == null) return (rows: const <Map<String, dynamic>>[], summary: null);
+    final turns = shape.turns;
+    final n = max(0, turns.length - max(0, keep));
+    final text = shape.summary?['text'];
+    return (rows: [for (var i = 0; i < n; i++) _row(turns[i], null)], summary: text is String ? text : null);
+  }
+
   static List<Map<String, dynamic>> rows(List<ChatMessage> msgs, {String? exclude}) =>
       [for (final t in _turns(normalize(msgs, exclude: exclude), 0)) _row(t, null)];
 }

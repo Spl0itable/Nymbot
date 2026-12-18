@@ -245,7 +245,8 @@ class Ask {
     final first = '${qs.first['question'] ?? ''}';
     final s = stateOf(a, now);
     if (s == 'expired') return (label: t('Question expired: {question}', {'question': first}), state: 'stopped');
-    if (s == 'waiting' || s == 'sending') {
+    if (s == 'sending') return (label: t('Carrying on with your answer'), state: 'active');
+    if (s == 'waiting') {
       return (label: t('Waiting for your answer: {question}', {'question': first}), state: 'waiting');
     }
     return (label: t('Answered: {question}', {'question': first}), state: 'done');

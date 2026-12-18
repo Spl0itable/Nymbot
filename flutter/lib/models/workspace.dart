@@ -21,6 +21,7 @@ class GitRepo {
     this.jobBranches = true,
     this.whenDone = '',
     this.prWatch = '',
+    this.updatedAt = 0,
     List<Map<String, dynamic>>? nymBranches,
   }) : nymBranches = nymBranches ?? [];
 
@@ -39,10 +40,13 @@ class GitRepo {
   bool jobBranches;
   String whenDone;
   String prWatch;
+  int updatedAt;
   List<Map<String, dynamic>> nymBranches;
 
   /// NIP-34 announcement this repo was added from, if any.
   NgitOrigin? ngit;
+
+  void touch() => updatedAt = DateTime.now().millisecondsSinceEpoch;
 
   String get display => label.isNotEmpty ? label : (ngit?.name.isNotEmpty == true ? ngit!.name : repo);
 
@@ -73,6 +77,7 @@ class GitRepo {
         if (whenDone.isNotEmpty) 'whenDone': whenDone,
         if (prWatch.isNotEmpty) 'prWatch': prWatch,
         if (nymBranches.isNotEmpty) 'nymBranches': nymBranches,
+        if (updatedAt > 0) 'updatedAt': updatedAt,
       };
 
   Map<String, dynamic> toPayload({String defaultWhenDone = ''}) => {
@@ -107,6 +112,7 @@ class GitRepo {
         jobBranches: j['jobBranches'] != false,
         whenDone: whenDoneOf(j['whenDone']),
         prWatch: j['prWatch'] == 'on' || j['prWatch'] == 'off' ? j['prWatch'] as String : '',
+        updatedAt: j['updatedAt'] is num ? (j['updatedAt'] as num).toInt() : 0,
         nymBranches: (j['nymBranches'] as List?)
                 ?.whereType<Map>()
                 .map((e) => Map<String, dynamic>.from(e))
@@ -289,21 +295,33 @@ class Persona {
     required this.instructions,
     this.icon = 'robot',
     this.builtin = false,
+    this.updatedAt = 0,
   });
 
   final String id;
   final String name;
   final String instructions;
+  final int updatedAt;
 
   /// A shared icon-set name, not an emoji, so both apps draw the same mark.
   final String icon;
   final bool builtin;
+
+  Persona touched() => Persona(
+        id: id,
+        name: name,
+        instructions: instructions,
+        icon: icon,
+        builtin: builtin,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'instructions': instructions,
         'icon': icon,
+        if (updatedAt > 0) 'updatedAt': updatedAt,
       };
 
   static Persona fromJson(Map<String, dynamic> j) => Persona(
@@ -311,6 +329,7 @@ class Persona {
         name: j['name'] as String? ?? '',
         instructions: j['instructions'] as String? ?? '',
         icon: j['icon'] as String? ?? 'robot',
+        updatedAt: j['updatedAt'] is num ? (j['updatedAt'] as num).toInt() : 0,
       );
 
   static String encodeList(List<Persona> list) =>
@@ -389,11 +408,24 @@ class Persona {
 }
 
 class SavedPrompt {
-  const SavedPrompt({required this.id, required this.title, required this.body});
+  const SavedPrompt({
+    required this.id,
+    required this.title,
+    required this.body,
+    this.updatedAt = 0,
+  });
 
   final String id;
   final String title;
   final String body;
+  final int updatedAt;
+
+  SavedPrompt touched() => SavedPrompt(
+        id: id,
+        title: title,
+        body: body,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      );
 
   List<String> get blanks {
     final out = <String>{};
@@ -403,12 +435,18 @@ class SavedPrompt {
     return out.toList();
   }
 
-  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'body': body};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'body': body,
+        if (updatedAt > 0) 'updatedAt': updatedAt,
+      };
 
   static SavedPrompt fromJson(Map<String, dynamic> j) => SavedPrompt(
         id: j['id'] as String,
         title: j['title'] as String? ?? '',
         body: j['body'] as String? ?? '',
+        updatedAt: j['updatedAt'] is num ? (j['updatedAt'] as num).toInt() : 0,
       );
 
   static String encodeList(List<SavedPrompt> list) =>
@@ -477,15 +515,23 @@ class SavedPrompt {
 }
 
 class ChatFolder {
-  const ChatFolder({required this.id, required this.name});
+  const ChatFolder({required this.id, required this.name, this.updatedAt = 0});
 
   final String id;
   final String name;
+  final int updatedAt;
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        if (updatedAt > 0) 'updatedAt': updatedAt,
+      };
 
-  static ChatFolder fromJson(Map<String, dynamic> j) =>
-      ChatFolder(id: j['id'] as String, name: j['name'] as String? ?? '');
+  static ChatFolder fromJson(Map<String, dynamic> j) => ChatFolder(
+        id: j['id'] as String,
+        name: j['name'] as String? ?? '',
+        updatedAt: j['updatedAt'] is num ? (j['updatedAt'] as num).toInt() : 0,
+      );
 
   static String encodeList(List<ChatFolder> list) =>
       jsonEncode(list.map((f) => f.toJson()).toList());

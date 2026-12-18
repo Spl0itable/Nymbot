@@ -58,6 +58,13 @@
             return Number(pro ? bal.pro : bal.standard) > 0;
         },
 
+        wanted(ui, conv, opts) {
+            const held = ui.settings.backgroundJobs;
+            if (held === true || held === false) return held;
+            const o = opts || {};
+            return !!(o.research || o.team || (conv && Chat().reposFor(conv).length));
+        },
+
         budget(ui, turn) {
             const left = ui.continueBudget(turn || {});
             return Number.isFinite(left) ? Math.floor(left) : 0;
@@ -65,7 +72,7 @@
 
         grantFor(ui, conv, turn, opts) {
             const o = opts || {};
-            if (ui.settings.backgroundJobs !== true) return null;
+            if (!this.wanted(ui, conv, o)) return null;
             if (!this.eligible(ui, conv) || !this.paidFor(ui, conv)) return null;
             if (o.research || o.team) return { maxLegs: MAX_LEGS };
             const credits = this.budget(ui, turn);
@@ -97,6 +104,7 @@
             const o = opts || {};
             const held = ui.settings.backgroundJobs;
             if (held === true || held === false) return held;
+            if (this.wanted(ui, conv, o)) return true;
             if (!this.eligible(ui, conv) || !this.paidFor(ui, conv)) return false;
             const own = !!(o.research || o.team);
             const credits = this.budget(ui, turn);
@@ -658,8 +666,9 @@
                 S.write(SEEN_KEY, seen.concat([key]).slice(-200));
                 return false;
             }
+            const fixed = HEX.test(String(ev.id || '')) && String(ev.id).length >= 32 ? String(ev.id).toLowerCase() : '';
             const asked = {
-                id: S.uid(), role: 'self', content: (entry && entry.prompt) || t('A scheduled prompt'),
+                id: fixed ? fixed.slice(16, 32) : S.uid(), role: 'self', content: (entry && entry.prompt) || t('A scheduled prompt'),
                 scheduled: id, wire: link.replyTo || null, ts: when
             };
             S.addMessage(conv.id, asked);
@@ -672,7 +681,7 @@
             const proposal = planned.plan && Plan ? Plan.record(planned, null, when) : null;
             const modelTag = rumor.tags.find(x => Array.isArray(x) && x[0] === 'model');
             const reply = {
-                id: S.uid(), role: 'bot', content: planned.text, thinking: split.thinking || null, ask: asks, proposal,
+                id: fixed ? fixed.slice(0, 16) : S.uid(), role: 'bot', content: planned.text, thinking: split.thinking || null, ask: asks, proposal,
                 model: modelTag ? String(modelTag[1] || '') || null : null,
                 replyTo: link.replyTo || null, askedBy: asked.id, scheduled: id, ts: when + 1
             };

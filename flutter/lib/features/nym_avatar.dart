@@ -166,5 +166,14 @@ class NymIdentity {
     return '${adj}_$noun';
   }
 
+  static const coloursLight = [
+    Color(0xFFB43000), Color(0xFF8F5105), Color(0xFF735E00), Color(0xFF606060),
+    Color(0xFF005FBC), Color(0xFF8624E1), Color(0xFFC10232), Color(0xFFBC0066),
+  ];
+
   static Color colour(String pubkey) => colours[fnv(pubkey) % colours.length];
+
+  static Color colourOn(String pubkey, Brightness brightness) =>
+      (brightness == Brightness.light ? coloursLight : colours)[
+          fnv(pubkey) % colours.length];
 }

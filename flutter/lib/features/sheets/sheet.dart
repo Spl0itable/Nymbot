@@ -1,20 +1,92 @@
 import 'package:flutter/material.dart';
 
+import '../desktop_layout.dart';
 import '../duo_rail.dart';
+import '../i18n/i18n.dart';
+import '../nym_glyph.dart';
 
 Future<T?> showNymSheet<T>(
   BuildContext context,
   WidgetBuilder builder, {
   bool isScrollControlled = true,
-}) =>
-    showModalBottomSheet<T>(
+  bool closeButton = true,
+  double wideWidth = NymSheetDialog.width,
+}) {
+  if (desktopLayout(context)) {
+    return showDialog<T>(
       context: context,
-      isScrollControlled: isScrollControlled,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (context) =>
-          DuoSheetMark(child: KeyboardInset(child: Builder(builder: builder))),
+      builder: (context) => KeyboardInset(
+        child: NymSheetDialog(
+          closeButton: closeButton,
+          maxWidth: wideWidth,
+          child: DuoSheetMark(child: Builder(builder: builder)),
+        ),
+      ),
     );
+  }
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: isScrollControlled,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (context) =>
+        DuoSheetMark(child: KeyboardInset(child: Builder(builder: builder))),
+  );
+}
+
+class NymSheetDialog extends StatelessWidget {
+  const NymSheetDialog(
+      {super.key,
+      required this.child,
+      this.closeButton = true,
+      this.maxWidth = width});
+
+  final Widget child;
+  final bool closeButton;
+  final double maxWidth;
+
+  static const double width = 640;
+
+  @override
+  Widget build(BuildContext context) {
+    final railed =
+        duoOuterStrip(DuoRegions.of(context), MediaQuery.sizeOf(context)) != null;
+    return SafeArea(
+      child: Dialog(
+        insetPadding: const EdgeInsets.all(24),
+        clipBehavior: Clip.antiAlias,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(18)),
+        ),
+        child: SizedBox(
+          width: maxWidth,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (closeButton && !railed)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 4, end: 4),
+                    child: IconButton(
+                      key: const ValueKey('sheet-close'),
+                      icon: const NymGlyph('close', size: 18),
+                      tooltip: t('Close'),
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(height: 8),
+              Flexible(child: child),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 Future<T?> showNymDialog<T>({
   required BuildContext context,

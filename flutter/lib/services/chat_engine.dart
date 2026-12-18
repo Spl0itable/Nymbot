@@ -117,6 +117,10 @@ typedef TurnResult = ({
   Map<String, dynamic>? team,
   Map<String, dynamic>? ask,
   Map<String, dynamic>? proposal,
+  String? wireId,
+  String? modelLabel,
+  String? modelKey,
+  bool research,
 });
 
 typedef TurnStep = ({
@@ -140,6 +144,24 @@ typedef CostEstimate = ({
 });
 
 typedef EstTurnText = ({bool bot, String text});
+
+typedef ContextUse = ({
+  Map<String, int> parts,
+  int used,
+  int limit,
+  int percent,
+  int kept,
+  int outside,
+});
+
+typedef CompactPlan = ({
+  List<Map<String, dynamic>> fold,
+  String? summary,
+  int foldable,
+  int minRows,
+});
+
+typedef CompactResult = ({ChanSummary summary, double? balance, double cost, bool pro});
 
 typedef ApprovalCost = ({double low, double max, bool pro, bool metered, double? have});
 
@@ -971,15 +993,75 @@ class ChatEngine {
     return chars <= 0 ? 0 : (chars / per).ceil();
   }
 
-  static List<EstTurnText> estHistoryOf(List<ChatMessage> list) => [
+  static const contextSizes = ['short', 'standard', 'long'];
+
+  static String contextSizeOf(Conversation? conv) =>
+      Conversation.contextSizeOf(conv?.contextSize);
+
+  static Map<String, dynamic> _estSizesIn(Map<String, dynamic> b) {
+    final sizes = _estMap(_estMap(b['history'])['sizes']);
+    return contextSizes.every((s) => _estMap(sizes[s]).isNotEmpty)
+        ? sizes
+        : const <String, dynamic>{};
+  }
+
+  static Map<String, dynamic> estSizes(Map<String, dynamic>? pricing) =>
+      _estSizesIn(estBudgets(pricing));
+
+  static String? contextOption(Conversation? conv, Map<String, dynamic>? pricing) {
+    final size = contextSizeOf(conv);
+    return size == 'standard' || estSizes(pricing).isEmpty ? null : size;
+  }
+
+  static ({int turns, int chars, int turnChars})? estSize(
+      Map<String, dynamic>? pricing, String size) {
+    final row = _estMap(estSizes(pricing)[size]);
+    if (row.isEmpty) return null;
+    return (
+      turns: _estInt(row['turns']),
+      chars: _estInt(row['chars']),
+      turnChars: _estInt(row['turnChars'])
+    );
+  }
+
+  static Map<String, dynamic> compactBudget(Map<String, dynamic>? pricing) =>
+      _estMap(estBudgets(pricing)['compact']);
+
+  static ChanSummary? summaryOf(List<ChatMessage> list) {
+    for (var i = list.length - 1; i >= 0; i--) {
+      final s = list[i].chanSummary;
+      if (list[i].role == ChatRole.bot && s != null && s.text.isNotEmpty) return s;
+      if (list[i].role == ChatRole.self && (list[i].seed ?? '').isNotEmpty) break;
+    }
+    return null;
+  }
+
+  static int estSummaryChars(List<ChatMessage> list, Map<String, dynamic>? pricing) {
+    final s = summaryOf(list);
+    return s == null ? 0 : s.text.length + _estInt(compactBudget(pricing)['headChars']);
+  }
+
+  static List<EstTurnText> estSendableOf(List<ChatMessage> list) => [
         for (final m in list)
           if ((m.role == ChatRole.self || m.role == ChatRole.bot) &&
               m.content.isNotEmpty)
             (bot: m.role == ChatRole.bot, text: m.content),
       ];
 
+  static List<EstTurnText> estHistoryOf(List<ChatMessage> list) {
+    final upto = summaryOf(list)?.upto ?? 0;
+    return [
+      for (final m in list)
+        if ((m.role == ChatRole.self || m.role == ChatRole.bot) &&
+            m.content.isNotEmpty &&
+            !(upto > 0 && m.at.millisecondsSinceEpoch <= upto))
+          (bot: m.role == ChatRole.bot, text: m.content),
+    ];
+  }
+
   static ({int chars, List<EstTurnText> kept, int dropped}) estWindow(
-      List<EstTurnText> history, Map<String, dynamic> b) {
+      List<EstTurnText> history, Map<String, dynamic> b,
+      {String size = 'standard'}) {
     final h = _estMap(b['history']);
     if (h.isEmpty) {
       return (
@@ -988,17 +1070,20 @@ class ChatEngine {
         dropped: 0
       );
     }
-    final turns = _estInt(h['turns']);
+    final sized = _estMap(_estSizesIn(b)[size]);
+    int pick(String key) => _estInt(sized[key] is num ? sized[key] : h[key]);
+    final turns = pick('turns');
+    final turnChars = pick('turnChars');
     final recent = history.length > turns
         ? history.sublist(history.length - turns)
         : history;
-    var budget = _estInt(h['chars']);
+    var budget = pick('chars');
     var chars = 0;
     final kept = <EstTurnText>[];
     for (var i = recent.length - 1; i >= 0; i--) {
       if (budget < _estInt(h['turnMinChars'])) break;
       final len = math.min(recent[i].text.length,
-          math.min(_estInt(h['turnChars']), budget));
+          math.min(turnChars, budget));
       budget -= len;
       chars += len;
       kept.insert(0, recent[i]);
@@ -1031,16 +1116,31 @@ class ChatEngine {
     return out;
   }
 
-  static int estLinks(String text, Map<String, dynamic> b) {
+  static int estLinks(String text, Map<String, dynamic> b,
+      [List<EstTurnText> kept = const []]) {
     final all = _estPattern(b, 'link');
     final skip = _estPattern(b, 'linkSkip');
     final max = _estInt(_estMap(b['links'])['pages']);
     final out = <String>[];
-    for (final m in all?.allMatches(text) ?? const <RegExpMatch>[]) {
-      if (out.length >= max) break;
-      final url = m.group(0)!.replaceFirst(RegExp(r'[.,;:!?]+$'), '');
-      if (skip != null && skip.hasMatch(url)) continue;
-      if (!out.contains(url)) out.add(url);
+    void scan(String body) {
+      for (final m in all?.allMatches(body) ?? const <RegExpMatch>[]) {
+        if (out.length >= max) break;
+        final url = m.group(0)!.replaceFirst(RegExp(r'[.,;:!?]+$'), '');
+        if (skip != null && skip.hasMatch(url)) continue;
+        if (!out.contains(url)) out.add(url);
+      }
+    }
+
+    scan(text);
+    final back = _estInt(_estMap(b['links'])['back']);
+    final asked = [
+      for (final x in kept)
+        if (!x.bot && x.text.isNotEmpty) x.text
+    ];
+    for (var i = asked.length - 1, seen = 0;
+        i >= 0 && seen < back && out.length < max;
+        i--, seen++) {
+      scan(asked[i]);
     }
     return out.length;
   }
@@ -1086,11 +1186,12 @@ class ChatEngine {
     return (images: images, videos: videos);
   }
 
-  static ({int tokens, int dropped}) estInput(String wire,
-      List<EstTurnText> history, Map<String, dynamic>? model, bool web,
-      Map<String, dynamic> b, {int held = 0}) {
+  static ({int system, int chars, int index, int extras, int kept, int dropped})
+      _estShare(String wire, List<EstTurnText> history,
+          Map<String, dynamic>? model, bool web, Map<String, dynamic> b,
+          String size) {
     final tier = model == null ? 'standard' : 'pro';
-    final win = estWindow(history, b);
+    final win = estWindow(history, b, size: size);
     final media = estMedia(wire, win.kept, model, b);
     final video = _estMap(b['video']);
     final recall = _estMap(b['recall']);
@@ -1098,16 +1199,91 @@ class ChatEngine {
         ? math.min(win.dropped, _estInt(recall['indexMax'])) *
             _estInt(recall['lineChars'])
         : 0;
-    final tokens = _estInt(_estMap(b['systemTokens'])[tier]) +
-        _estInt(b['scaffoldTokens']) +
-        estTokens(wire.length + win.chars + held + index, b) +
-        media.images * _estInt(b['imageTokens']) +
+    final extras = media.images * _estInt(b['imageTokens']) +
         media.videos *
             _estInt(video['seconds']) *
             _estInt(video['tokensPerSecond']) +
-        estLinks(wire, b) * estTokens(_estInt(_estMap(b['links'])['chars']), b) +
+        estLinks(wire, b, win.kept) * estTokens(_estInt(_estMap(b['links'])['chars']), b) +
         (web ? _estInt(_estMap(b['webTokens'])[tier]) : 0);
-    return (tokens: tokens, dropped: win.dropped);
+    return (
+      system: _estInt(_estMap(b['systemTokens'])[tier]) + _estInt(b['scaffoldTokens']),
+      chars: win.chars,
+      index: index,
+      extras: extras,
+      kept: win.kept.length,
+      dropped: win.dropped,
+    );
+  }
+
+  static ({int tokens, int dropped}) estInput(String wire,
+      List<EstTurnText> history, Map<String, dynamic>? model, bool web,
+      Map<String, dynamic> b,
+      {int held = 0, String size = 'standard', int summary = 0}) {
+    final share = _estShare(wire, history, model, web, b, size);
+    final tokens = share.system +
+        estTokens(wire.length + share.chars + held + share.index + math.max(0, summary), b) +
+        share.extras;
+    return (tokens: tokens, dropped: share.dropped);
+  }
+
+  static ContextUse contextUse({
+    required String text,
+    String wireText = '',
+    List<ChatMessage> messages = const [],
+    Conversation? conv,
+    Map<String, dynamic>? pinned,
+    int held = 0,
+    bool web = false,
+    Map<String, dynamic>? pricing,
+  }) {
+    final b = estBudgets(pricing);
+    final model = catalogModel(pinned, pricing);
+    final wire = wireText.isEmpty ? text : wireText;
+    final share = _estShare(
+        wire, estHistoryOf(messages), model, web, b, contextSizeOf(conv));
+    final draft = math.min(text.length, wire.length);
+    final parts = <String, int>{
+      'system': share.system,
+      'standing': estTokens(wire.length - draft, b),
+      'summary': estTokens(estSummaryChars(messages, pricing), b),
+      'messages': estTokens(share.chars + share.index, b),
+      'files': estTokens(held, b),
+      'message': estTokens(draft, b),
+      'extras': share.extras,
+    };
+    final used = parts.values.fold(0, (n, x) => n + x);
+    final own = _estInt(model?['context']);
+    final standard = _estInt(pricing?['standardContext']);
+    final limit = own > 0
+        ? own
+        : (standard > 0 ? standard : WireLimits.standardContext);
+    return (
+      parts: parts,
+      used: used,
+      limit: limit,
+      percent: (used * 100 / limit).round().clamp(0, 100),
+      kept: share.kept,
+      outside: math.max(0, estSendableOf(messages).length - share.kept),
+    );
+  }
+
+  static CompactPlan? compactPlan(
+      List<ChatMessage> messages, Map<String, dynamic>? pricing,
+      {bool threaded = true, String? seed}) {
+    final c = compactBudget(pricing);
+    if (c.isEmpty) return null;
+    final got = ChanHistory.foldable(messages,
+        keep: _estInt(c['keep']), threaded: threaded, seed: seed);
+    final rows = got.rows;
+    final most = _estInt(c['maxRows']);
+    return (
+      fold: most > 0 && rows.length > most
+          ? rows.sublist(0, most)
+          : rows,
+      summary: got.summary,
+      foldable: rows.length,
+      minRows: math.max(1, _estInt(c['minRows'])),
+    );
   }
 
   static double? estPrice(Map<String, dynamic> rates, int inTok, int outTok,
@@ -1133,11 +1309,14 @@ class ChatEngine {
       int calls = 1,
       bool agent = false,
       int held = 0,
+      String size = 'standard',
+      int summary = 0,
       Map<String, dynamic>? pricing}) {
     final b = estBudgets(pricing);
     final cached = model != null && model['cachesLegs'] == true;
     final floor = (pricing?['minChargeCredits'] as num?)?.toDouble() ?? 0;
-    final input = estInput(wire, history, model, web, b, held: held);
+    final input = estInput(wire, history, model, web, b,
+        held: held, size: size, summary: summary);
     final agentBudget = _estMap(b['agent']);
     int typicalOf(bool reasons, int ceiling) => math.min(
         ceiling,
@@ -1316,9 +1495,11 @@ class ChatEngine {
       String wireText = '',
       List<EstTurnText> history = const [],
       int held = 0,
+      int summary = 0,
       bool web = false,
       Map<String, dynamic>? pricing}) {
     // Each extra wrap is charged a credit.
+    final size = contextSizeOf(conv);
     final wire = wireText.isEmpty ? text : wireText;
     final extra = WireLimits.partSurcharge(wire);
     final unpriced = pricing?['priceUnavailable'] == true;
@@ -1326,7 +1507,14 @@ class ChatEngine {
     if (model == null) {
       final std = unpriced
           ? null
-          : estTurn(wire: wire, history: history, held: held, web: web, pricing: pricing);
+          : estTurn(
+              wire: wire,
+              history: history,
+              held: held,
+              size: size,
+              summary: summary,
+              web: web,
+              pricing: pricing);
       if (std != null) {
         return (
           tier: 'standard',
@@ -1353,6 +1541,8 @@ class ChatEngine {
             wire: wire,
             history: history,
             held: held,
+            size: size,
+            summary: summary,
             model: model,
             web: web,
             calls: calls,
@@ -1865,6 +2055,191 @@ class ChatEngine {
           threaded: conv.rootId.isNotEmpty,
           seed: conv.seed,
           room: historyRoomOf(proModel, WireLimits.bodyCost(wireText)));
+
+  bool get chanUsable => channels != null && chanOffered != false;
+
+  @visibleForTesting
+  Future<ChanEvent> Function(PreparedTurn prepared)? compactDrive;
+
+  static String compactLost() => t('Compacting did not finish. Try again.');
+
+  Future<PreparedTurn> prepareCompact({
+    required Conversation conv,
+    Map<String, dynamic>? proModel,
+    Map<String, dynamic>? pricing,
+  }) async {
+    if (!await AiConsent.instance.allowed()) {
+      throw ChatFailure(AiConsentStrings.offNotice);
+    }
+    final pull = freshen;
+    if (!conv.anon && !conv.support && pull != null && chanUsable) {
+      await pull(conv.id).timeout(pullCap, onTimeout: () {}).catchError((_) {});
+    }
+    final plan = compactPlan(messagesOf(conv.id), pricing,
+        threaded: conv.rootId.isNotEmpty, seed: conv.seed);
+    if (plan == null || plan.fold.isEmpty || plan.foldable < plan.minRows) {
+      throw ChatFailure(t('There is not enough to compact yet.'));
+    }
+    Map<String, dynamic>? anonId;
+    if (conv.anon) {
+      try {
+        anonId = await anon.bind(conv);
+      } catch (_) {
+        throw ChatFailure(t(
+            'This chat is anonymous, but its anonymous key is not available on this device, so nothing was sent.'));
+      }
+    }
+    final EventSigner signer =
+        anonId != null ? anon.signerOf(anonId) : identity.signer;
+    final selfKem = anonId != null
+        ? anon.kemOf(anonId)?.publicKey
+        : (identity.rootLocked ? null : identity.kemPublicKey);
+    final xId = _sharedId();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final rumor = UnsignedEvent(
+      pubkey: signer.pubkey,
+      createdAt: now ~/ 1000,
+      kind: 14,
+      tags: [
+        ['p', botPubkey],
+        ['x', xId],
+        ['ms', '$now'],
+        ['nymthread', conv.rootId],
+      ],
+      content: 'compact',
+    );
+    final sealed = {...rumor.toJson(), 'id': rumor.computeId()};
+    final opts = <String, dynamic>{
+      'compact': true,
+      if (proModel != null) 'proModel': proModel['key'],
+    };
+    return PreparedTurn(
+      conv: conv,
+      signer: signer,
+      extra: opts,
+      wrap: NostrEvent(
+          id: sealed['id'] as String,
+          pubkey: signer.pubkey,
+          createdAt: rumor.createdAt,
+          kind: 1059),
+      msgId: xId,
+      anonPk: anonId?['pk'] as String?,
+      ghost: true,
+    )..chan = ChanSpec(
+        rumor: sealed,
+        rumors: [sealed],
+        run: xId,
+        pq: selfKem == null ? null : base64Url.encode(selfKem).replaceAll('=', ''),
+        opts: opts,
+        context: {
+          'history': const <Object>[],
+          'summary': plan.summary,
+          'fold': plan.fold,
+        },
+      );
+  }
+
+  Future<ChanEvent> _compactDrive(PreparedTurn p) async {
+    final spec = p.chan!;
+    ChanLink? link;
+    try {
+      link = await _chanLink(p.signer);
+    } on ChatFailure {
+      link = null;
+    }
+    if (link == null) return ChanEvent(ChannelType.abort, const {'code': 'dropped'});
+    try {
+      final seal = (await chanSealTurn(spec.rumor, p.signer, link.cert)).toJson();
+      return await _chanDrive(link, ChanRunView(spec.runId), p, [
+        (ChannelType.turn, {
+          'seal': seal,
+          ...spec.context,
+          'attachments': const <Object>[],
+          'pq': spec.pq,
+          'opts': spec.opts,
+        }),
+      ], TurnControl());
+    } catch (_) {
+      return ChanEvent(ChannelType.abort, const {'code': 'dropped'});
+    } finally {
+      link.close();
+    }
+  }
+
+  static ChanSummary? chanSummaryOf(Map<String, dynamic> rumor) {
+    final tags = rumor['tags'];
+    if (tags is! List) return null;
+    for (final tg in tags) {
+      if (tg is List && tg.length > 1 && tg[0] == 'nymbot-summary' && tg[1] is String && (tg[1] as String).isNotEmpty) {
+        return ChanSummary(tg[1] as String, tg.length > 2 ? int.tryParse('${tg[2]}') ?? 0 : 0);
+      }
+    }
+    return null;
+  }
+
+  Future<CompactResult> compact({
+    required Conversation conv,
+    Map<String, dynamic>? proModel,
+    Map<String, dynamic>? pricing,
+    void Function(String run)? onRun,
+  }) async {
+    if (!chanUsable) throw ChatFailure(compactLost(), lost: true);
+    final p = await prepareCompact(conv: conv, proModel: proModel, pricing: pricing);
+    if (onRun != null) onRun(p.chan!.runId);
+    final end = await (compactDrive ?? _compactDrive)(p);
+    if (end.type == ChannelType.abort) throw ChatFailure(compactLost(), lost: true);
+    final info = end.body['info'] is Map
+        ? (end.body['info'] as Map).cast<String, dynamic>()
+        : <String, dynamic>{};
+    final said = info['error'] is String ? info['error'] : info['message'];
+    if (end.type == ChannelType.error || info['error'] is String) {
+      final code = '${end.body['code'] ?? ''}';
+      throw ChatFailure(
+          said is String && said.isNotEmpty ? said : chanFailText(code),
+          noCredits: code == 'credits' || info['noCredits'] == true,
+          pro: info['pro'] == true);
+    }
+    final raw = end.body['wrap'];
+    if (end.type != ChannelType.reply || raw is! Map) throw ChatFailure(compactLost());
+    Map<String, dynamic> rumor;
+    try {
+      final event = NostrEvent.fromJson(raw.cast<String, dynamic>());
+      final opened = await _open(event, p.signer, anonPk: p.anonPk);
+      if (opened == null) throw ChatFailure(compactLost());
+      final run = channelReadRunRumor(opened.rumor,
+          botPk: botPubkey, userPk: p.signer.pubkey, seal: opened.seal);
+      if (run.run != p.chan!.runId) throw ChatFailure(compactLost());
+      rumor = opened.rumor;
+    } on ChatFailure {
+      rethrow;
+    } catch (_) {
+      throw ChatFailure(compactLost());
+    }
+    final data = {...info};
+    for (final tg in rumor['tags'] as List) {
+      if (tg is! List || tg.length < 2 || tg[0] != 'nymbot-meta' || tg[1] is! String) continue;
+      try {
+        final meta = jsonDecode(tg[1] as String);
+        if (meta is Map) {
+          for (final e in meta.entries) {
+            data.putIfAbsent('${e.key}', () => e.value);
+          }
+        }
+      } catch (_) {}
+    }
+    if (data['error'] is String) throw ChatFailure(data['error'] as String);
+    final summary = chanSummaryOf(rumor);
+    if (data['compacted'] != true || summary == null) throw ChatFailure(compactLost());
+    return (
+      summary: summary,
+      balance: (data['balanceCredits'] as num?)?.toDouble() ??
+          (data['balance'] as num?)?.toDouble(),
+      cost: (data['costCredits'] as num?)?.toDouble() ??
+          (data['cost'] as num?)?.toDouble() ??
+          0,
+      pro: data['pro'] == true,
+    );
+  }
 
   Future<PreparedTurn> prepare({
     required Conversation conv,
@@ -2414,8 +2789,19 @@ class ChatEngine {
           : null,
       ask: Ask.record(took.ask, data),
       proposal: Plan.record(planned.plan, data),
+      wireId: wireIdOf(eventJson['id']),
+      modelLabel: data['modelLabel'] is String && (data['modelLabel'] as String).isNotEmpty
+          ? data['modelLabel'] as String
+          : null,
+      modelKey: data['proModel'] is String && (data['proModel'] as String).isNotEmpty
+          ? data['proModel'] as String
+          : null,
+      research: data['research'] == true,
     );
   }
+
+  static String? wireIdOf(Object? id) =>
+      id is String && RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(id) ? id.toLowerCase() : null;
 
   /// Advisory only; a failure returns nothing.
   Future<List<TurnStep>> progress(

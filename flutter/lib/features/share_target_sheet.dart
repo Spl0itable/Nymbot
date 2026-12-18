@@ -145,10 +145,10 @@ class _ShareTargetSheetState extends State<ShareTargetSheet> {
                       dense: true,
                       selected: conv.id == app.current?.id,
                       leading: conv.pinned
-                          ? const NymGlyph('pin',
+                          ? NymGlyph('pin',
                               size: 15,
                               filled: true,
-                              color: NymbotColors.lightning)
+                              color: Theme.of(context).lightning)
                           : null,
                       horizontalTitleGap: conv.pinned ? null : 0,
                       title: Text(

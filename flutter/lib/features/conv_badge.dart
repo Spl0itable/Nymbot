@@ -19,7 +19,7 @@ class SupportBadge extends StatelessWidget {
       _Pill(
           boxKey: const Key('supportBadge'),
           label: t('Support'),
-          color: NymbotColors.lightning);
+          color: Theme.of(context).lightning);
 }
 
 class UnreadBadge extends StatelessWidget {

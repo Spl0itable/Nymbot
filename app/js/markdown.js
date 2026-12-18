@@ -147,15 +147,13 @@
     function emphasis(out) {
         out = out.replace(/\*\*\*([^*\n]+)\*\*\*/g, '<strong><em>$1</em></strong>');
         out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
-        out = out.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>');
+        out = out.replace(/(^|[^*\w])\*(?!\s)([^*\n]+)(?<!\s)\*(?!\w)/g, '$1<em>$2</em>');
         out = out.replace(/(^|[^_\p{L}\p{N}])__([^_\n]+)__(?![\p{L}\p{N}_])/gu, '$1<strong>$2</strong>');
         out = out.replace(/(^|[^_\p{L}\p{N}])_([^_\n]+)_(?![\p{L}\p{N}_])/gu, '$1<em>$2</em>');
         out = out.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
         out = out.replace(/==([^=\n]+)==/g, '<mark>$1</mark>');
         out = out.replace(/\^\(([^)\n]+)\)/g, '<sup>$1</sup>');
         out = out.replace(/\[\^(\d+)\]/g, '<sup class="md-footnote">$1</sup>');
-        out = out.replace(/(^|[^\\$])\$([^$\n]{1,200})\$(?!\d)/g, (m, pre, body) =>
-            `${pre}<span class="md-math">${body}</span>`);
         return out;
     }
 
@@ -171,6 +169,17 @@
         const restore = (s) => s.replace(HOLD, (_, i) => restore(held[Number(i)].html));
 
         out = out.replace(/`([^`\n]+)`/g, (_, c) => hold(`<code>${c}</code>`, c));
+
+        const math = (body, display) => {
+            const tex = unesc(body);
+            const drawn = window.NymbotMath ? window.NymbotMath.render(tex, display) : null;
+            return hold(drawn ? `<span class="md-math${display ? ' is-display' : ''}">${drawn}</span>` : `<span class="md-math is-raw">${body}</span>`, body);
+        };
+        out = out.replace(/\$\$([^$\n]{1,2000})\$\$/g, (m, body) => math(body, true));
+        out = out.replace(/\\\[([^\n]{1,2000}?)\\\]/g, (m, body) => math(body, true));
+        out = out.replace(/\\\(([^\n]{1,1000}?)\\\)/g, (m, body) => math(body, false));
+        out = out.replace(/(^|[^\\$\w])\$(?!\s)([^$\n]{1,200})(?<!\s)\$(?![\w$])/g, (m, pre, body) =>
+            (/^[\d.,]+\s*(?:and|or|to|vs\.?|[-–\/,+])\s*$/i.test(body) ? m : pre + math(body, false)));
 
         out = out.replace(/!\[([^\]\n]*)\]\(([^)\s\u0000]+)\)/g, (m, alt, href) => {
             const raw = unesc(href).trim();
@@ -382,34 +391,69 @@
         return /^\s*\|?[\s:-]*-[\s|:-]*\|?\s*$/.test(line) && line.includes('-');
     }
 
-    function listBlock(lines, start, ordered) {
+    function indentOf(line) {
+        return (String(line).match(/^\s*/) || [''])[0].length;
+    }
+
+    const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+
+    function listBlock(lines, start, ordered, opts) {
         const items = [];
         let i = start;
-        const baseIndent = (lines[i].match(/^\s*/) || [''])[0].length;
+        let first = 1;
+        const baseIndent = indentOf(lines[i]);
         while (i < lines.length) {
             const line = lines[i];
-            const m = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
+            const m = LIST_ITEM.exec(line);
             if (!m) break;
             const indent = m[1].length;
             if (indent < baseIndent) break;
             if (indent > baseIndent) {
-                const nested = listBlock(lines, i, /^\d/.test(m[2]));
+                const nested = listBlock(lines, i, /^\d/.test(m[2]), opts);
                 if (items.length) items[items.length - 1].children.push(nested.html);
                 i = nested.next;
                 continue;
             }
             const isOrdered = /^\d/.test(m[2]);
             if (isOrdered !== ordered && items.length) break;
-            items.push({ text: m[3], children: [] });
+            if (!items.length && isOrdered) first = parseInt(m[2], 10) || 0;
+            const item = { text: m[3], children: [] };
+            items.push(item);
             i++;
-            while (i < lines.length && lines[i].trim() && !/^(\s*)([-*+]|\d+[.)])\s+/.test(lines[i])
-                && ((lines[i].match(/^\s*/) || [''])[0].length > baseIndent)) {
-                items[items.length - 1].text += '\n' + lines[i].trim();
+            while (i < lines.length) {
+                const cur = lines[i];
+                const depth = indentOf(cur);
+                const fence = /^\s*(`{3,}|~{3,})/.exec(cur);
+                if (fence && depth > baseIndent) {
+                    const chunk = [cur.slice(depth)];
+                    i++;
+                    while (i < lines.length) {
+                        const inner = lines[i++];
+                        chunk.push(inner.slice(Math.min(depth, indentOf(inner))));
+                        if (inner.trim().startsWith(fence[1]) && /^[`~]+$/.test(inner.trim())) break;
+                    }
+                    item.children.push(render(chunk.join('\n'), opts));
+                    continue;
+                }
+                if (!cur.trim()) {
+                    let j = i;
+                    while (j < lines.length && !lines[j].trim()) j++;
+                    if (j >= lines.length) break;
+                    const next = LIST_ITEM.exec(lines[j]);
+                    const deeper = indentOf(lines[j]) > baseIndent;
+                    const sibling = next && next[1].length === baseIndent && /^\d/.test(next[2]) === ordered;
+                    if (!deeper && !sibling) break;
+                    i = j;
+                    continue;
+                }
+                if (LIST_ITEM.test(cur) || depth <= baseIndent) break;
+                item.text += '\n' + cur.trim();
                 i++;
             }
         }
         const tag = ordered ? 'ol' : 'ul';
-        const html = `<${tag}>` + items.map((it) => {
+        const open = ordered && first !== 1 ? `<ol start="${first}">` : `<${tag}>`;
+        const html = open + items.map((it) => {
             const task = /^\[([ xX])\]\s+(.*)$/.exec(it.text);
             if (task) {
                 const done = task[1].toLowerCase() === 'x';
@@ -529,13 +573,44 @@
 
             if (/^(\s*)([-*+]|\d+[.)])\s+/.test(line)) {
                 const ordered = /^\s*\d+[.)]\s+/.test(line);
-                const block = listBlock(lines, i, ordered);
+                const block = listBlock(lines, i, ordered, opts);
                 out.push(block.html);
                 i = block.next;
                 continue;
             }
 
             if (!line.trim()) { i++; continue; }
+
+            const opener = /^\s*(\$\$|\\\[)\s*(.*)$/.exec(line);
+            if (opener) {
+                const closer = opener[1] === '$$' ? '$$' : '\\]';
+                const body = [];
+                let j = i;
+                let rest = opener[2];
+                let closed = false;
+                while (true) {
+                    const end = rest.indexOf(closer);
+                    if (end !== -1 && !rest.slice(end + closer.length).trim()) {
+                        body.push(rest.slice(0, end));
+                        closed = true;
+                        break;
+                    }
+                    if (end !== -1) break;
+                    body.push(rest);
+                    j++;
+                    if (j >= lines.length || j - i > 60) break;
+                    rest = lines[j];
+                }
+                const tex = body.join('\n').trim();
+                if (closed && tex) {
+                    const drawn = window.NymbotMath ? window.NymbotMath.render(tex, true) : null;
+                    out.push(drawn
+                        ? `<div class="md-math-block">${drawn}</div>`
+                        : `<pre class="md-math-block is-raw">${esc(tex)}</pre>`);
+                    i = j + 1;
+                    continue;
+                }
+            }
 
             const para = [];
             while (i < lines.length && lines[i].trim()

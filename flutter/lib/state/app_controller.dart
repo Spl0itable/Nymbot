@@ -366,7 +366,17 @@ class AppController extends ChangeNotifier {
         ...conv.anon ? await anon.stoppedIn(conv.id) : {for (final x in _stoppedHeld()) x['run'] as String},
       };
 
+  Future<void> _reviveCards(Conversation conv) async {
+    final list = conv.id == current?.id ? messages : store.messages(conv.id);
+    for (final m in list) {
+      if (_answering.contains(m.id)) continue;
+      if (m.ask?['state'] == 'sending') await _putAsk(conv, m, {'state': 'waiting'});
+      if (m.proposal?['state'] == 'sending') await _putPlan(conv, m, {'state': 'waiting'});
+    }
+  }
+
   Future<void> recoverStored(Conversation conv, {String? exclude}) async {
+    await _reviveCards(conv);
     if (conv.support || identity.pubkey.isEmpty || chat.channels == null || chat.chanOffered == false) return;
     if (conv.anon && conv.anonPk == null) return;
     final stopped = await _stoppedIn(conv);
@@ -1901,6 +1911,7 @@ class AppController extends ChangeNotifier {
         turn.research != null ||
         turn.team != null;
     turn.watching = true;
+    final gen = ++turn.watchGen;
     turn.draft = null;
     turn.steps = showSteps
         ? turn.steps.where((s) => s.n == 0 && s.kind == 'stage').toList()
@@ -1908,7 +1919,7 @@ class AppController extends ChangeNotifier {
     () async {
       var after = 0;
       var draftAfter = 0;
-      while (turn.watching) {
+      while (turn.watching && turn.watchGen == gen) {
         final signer = turn.conv.anon
             ? await anon.signer(pk: turn.conv.anonPk)
             : identity.signer;
@@ -1924,7 +1935,7 @@ class AppController extends ChangeNotifier {
               if (plan.isNotEmpty) turn.plan = plan;
             });
         final steps = ChatEngine.steps(raw);
-        if (!turn.watching) return;
+        if (!turn.watching || turn.watchGen != gen) return;
         transcripts.steps(turn, raw);
         await noteBranchSteps(turn, raw);
         if (steps.isNotEmpty) after = steps.last.n;
@@ -2064,6 +2075,7 @@ class AppController extends ChangeNotifier {
     } else if (at != -1 && repo.tokenAt == 0) {
       repo.tokenAt = repos[at].tokenAt;
     }
+    repo.touch();
     if (at == -1) {
       repos = [...repos, repo];
     } else {
@@ -2084,7 +2096,8 @@ class AppController extends ChangeNotifier {
     if (at == -1 || repos[at].token.isEmpty) return;
     repos[at]
       ..token = ''
-      ..tokenAt = DateTime.now().millisecondsSinceEpoch;
+      ..tokenAt = DateTime.now().millisecondsSinceEpoch
+      ..touch();
     await store.saveRepos(repos);
     notifyListeners();
   }
@@ -2370,6 +2383,7 @@ class AppController extends ChangeNotifier {
           hasRepos: reposOf(conv).isNotEmpty,
           web: webOn,
           history: ChatEngine.estHistoryOf(_messagesOf(conv)),
+          summary: ChatEngine.estSummaryChars(_messagesOf(conv), catalogPricing),
           pricing: catalogPricing);
       if (!waived) {
         final gate = await _capGate(conv, est.tier == 'pro' || run, est.max + runCredits);
@@ -2535,7 +2549,9 @@ class AppController extends ChangeNotifier {
     if (runId is String && runId.isNotEmpty) {
       final res = await api.answer(await _signerOf(conv), runId, '${a['id']}',
           answers: skipped ? null : (got['answers'] as List).cast<Map<String, dynamic>>(), skipped: skipped);
-      if (res.status == 200 && res.data['ok'] == true) {
+      if (res.status == 202 ||
+          res.data['pending'] == true ||
+          (res.status == 200 && res.data['ok'] == true)) {
         held = await _putAsk(conv, held, kept);
         final turn = ChatTurn(conv, msgId: runId);
         transcripts.begin(turn);
@@ -2546,6 +2562,9 @@ class AppController extends ChangeNotifier {
       if (res.status == 410 || res.status == 409 || res.data['expired'] == true || res.data['gone'] == true) {
         await _putAsk(conv, held, {'state': 'expired'});
         return;
+      }
+      if (res.status <= 0 && !conv.anon) {
+        await _trackBackground(ChatTurn(conv, msgId: runId), (runId: runId, until: 0));
       }
       await _putAsk(conv, held, {
         'state': 'waiting',
@@ -2610,7 +2629,8 @@ class AppController extends ChangeNotifier {
       if (e.resumeExpired) {
         await _putAsk(conv, held, {'state': 'expired'});
       } else if (await _commonFailure(turn, e)) {
-        await _putAsk(conv, held, {'state': 'waiting'});
+        await _putAsk(conv, held,
+            turn.phase == 'claiming' ? kept : {'state': 'waiting'});
         notifyListeners();
       } else {
         await _putAsk(conv, held, {'state': 'waiting', 'error': e.message});
@@ -2735,7 +2755,9 @@ class AppController extends ChangeNotifier {
       }, signer)
           ? (status: 200, data: <String, dynamic>{'ok': true, 'runId': runId})
           : await api.answer(signer, runId, '${p['id']}', decision: decision, edits: edits);
-      if (res.status == 200 && res.data['ok'] == true) {
+      if (res.status == 202 ||
+          res.data['pending'] == true ||
+          (res.status == 200 && res.data['ok'] == true)) {
         held = await _putPlan(conv, held, kept);
         final turn = ChatTurn(conv, msgId: runId);
         transcripts.begin(turn);
@@ -2746,6 +2768,9 @@ class AppController extends ChangeNotifier {
       if (res.status == 410 || res.status == 409 || res.data['expired'] == true || res.data['gone'] == true) {
         await _putPlan(conv, held, {'state': 'expired'});
         return;
+      }
+      if (res.status <= 0 && !conv.anon) {
+        await _trackBackground(ChatTurn(conv, msgId: runId), (runId: runId, until: 0));
       }
       await _putPlan(conv, held, {
         'state': 'waiting',
@@ -2809,7 +2834,8 @@ class AppController extends ChangeNotifier {
       if (e.resumeExpired) {
         await _putPlan(conv, held, {'state': 'expired'});
       } else if (await _commonFailure(turn, e)) {
-        await _putPlan(conv, held, {'state': 'waiting'});
+        await _putPlan(conv, held,
+            turn.phase == 'claiming' ? kept : {'state': 'waiting'});
         notifyListeners();
       } else {
         await _putPlan(conv, held, {'state': 'waiting', 'error': e.message});
@@ -2952,9 +2978,9 @@ class AppController extends ChangeNotifier {
     final list = store.customPersonas();
     final at = list.indexWhere((p) => p.id == persona.id);
     if (at == -1) {
-      list.add(persona);
+      list.add(persona.touched());
     } else {
-      list[at] = persona;
+      list[at] = persona.touched();
     }
     await store.savePersonas(list);
     notifyListeners();
@@ -3093,6 +3119,7 @@ class AppController extends ChangeNotifier {
   Timer? _scheduler;
 
   Future<Schedule> saveSchedule(Schedule entry) async {
+    entry.touch();
     final at = schedules.indexWhere((s) => s.id == entry.id);
     if (at == -1) {
       schedules = [...schedules, entry];
@@ -3133,6 +3160,7 @@ class AppController extends ChangeNotifier {
 
     entry.advance();
     entry.lastConvId = target.id;
+    entry.touch();
     await store.saveSchedules(schedules);
     await note(t('Running “{name}”.',
         {'name': entry.title.isEmpty ? t('Untitled') : entry.title}), conv: target);
@@ -3434,6 +3462,7 @@ class AppController extends ChangeNotifier {
           onRumor: (rumor) => link = ChatEngine.linkOf(rumor, got.data).replyTo);
       final wire = link ?? eventId;
       final tag = {'id': rec['id'], 'kind': 'fix', 'seq': ev['seq']};
+      if (res.wireId != null && _landedBefore(conv, replyIdOf(res))) return;
       await _addTo(
           conv,
           ChatMessage(
@@ -3655,6 +3684,7 @@ class AppController extends ChangeNotifier {
       final sha = job['sha'];
       if (repo == null || sha is! String || sha.isEmpty) continue;
       repo.nymBranches = rememberBranch(repo.nymBranches, {...job, 'owner': owner});
+      repo.touch();
       n++;
     }
     if (n > 0) await store.saveRepos(repos);
@@ -3681,6 +3711,7 @@ class AppController extends ChangeNotifier {
       'pull': had?['pull'],
       'owner': by,
     }, now: (had?['at'] as num?)?.toInt());
+    repo.touch();
     await store.saveRepos(repos);
     return true;
   }
@@ -3753,6 +3784,7 @@ class AppController extends ChangeNotifier {
           'pull': pull,
           'owner': await _ownerOf(conv),
         });
+        repo.touch();
         await store.saveRepos(repos);
       }
       return t('Opened pull request #{n} to revert the merge, on {branch}.',
@@ -3766,6 +3798,7 @@ class AppController extends ChangeNotifier {
     if (data['gone'] == true && data['deleted'] != true) {
       await _patchJob(conv, m, branch, {'deleted': true});
       repo.nymBranches = forgetBranches(repo.nymBranches, [branch]);
+      repo.touch();
       await store.saveRepos(repos);
       return t('That branch is already gone.');
     }
@@ -3789,6 +3822,7 @@ class AppController extends ChangeNotifier {
             for (final r in repo.nymBranches)
               r['branch'] == branch ? {...r, 'pull': data['pull']} : r,
           ];
+          repo.touch();
           await store.saveRepos(repos);
         }
         return '';
@@ -3804,6 +3838,7 @@ class AppController extends ChangeNotifier {
         await _patchJob(conv, m, branch, {'conflict': false, 'sha': sha});
         repo.nymBranches = rememberBranch(
             repo.nymBranches, {...job, 'sha': sha, 'owner': await _ownerOf(conv)});
+        repo.touch();
         await store.saveRepos(repos);
         return data['upToDate'] == true
             ? t('{branch} already has everything from {base}.',
@@ -3813,6 +3848,7 @@ class AppController extends ChangeNotifier {
       default:
         await _patchJob(conv, m, branch, {'deleted': true});
         repo.nymBranches = forgetBranches(repo.nymBranches, [branch]);
+        repo.touch();
         await store.saveRepos(repos);
         return t('Deleted {branch}.', {'branch': branch});
     }
@@ -3855,6 +3891,7 @@ class AppController extends ChangeNotifier {
         if (gone.isNotEmpty) {
           done += gone.length;
           repo.nymBranches = forgetBranches(repo.nymBranches, gone);
+          repo.touch();
           await store.saveRepos(repos);
           notifyListeners();
         }
@@ -3994,9 +4031,9 @@ class AppController extends ChangeNotifier {
     final list = store.prompts();
     final at = list.indexWhere((p) => p.id == prompt.id);
     if (at == -1) {
-      list.insert(0, prompt);
+      list.insert(0, prompt.touched());
     } else {
-      list[at] = prompt;
+      list[at] = prompt.touched();
     }
     await store.savePrompts(list);
     notifyListeners();
@@ -4011,7 +4048,10 @@ class AppController extends ChangeNotifier {
   List<ChatFolder> get folders => store.folders();
 
   Future<ChatFolder> createFolder(String name) async {
-    final folder = ChatFolder(id: bytesToHex(randomBytes(6)), name: name);
+    final folder = ChatFolder(
+        id: bytesToHex(randomBytes(6)),
+        name: name,
+        updatedAt: DateTime.now().millisecondsSinceEpoch);
     await store.saveFolders([...store.folders(), folder]);
     notifyListeners();
     return folder;
@@ -4688,6 +4728,7 @@ class AppController extends ChangeNotifier {
       anonPk: conv.anonPk,
       ephemeral: conv.ephemeral,
       effort: conv.effort,
+      contextSize: conv.contextSize,
       folderId: conv.folderId,
       tags: [...conv.tags],
       repoIds: [...conv.repoIds],
@@ -5001,6 +5042,7 @@ class AppController extends ChangeNotifier {
         'pull': data['pull'],
         'owner': await _ownerOf(conv),
       });
+      repo.touch();
       await store.saveRepos(repos);
     }
     return data;
@@ -5024,37 +5066,82 @@ class AppController extends ChangeNotifier {
       throw RewindRefused('${data['error']}');
     }
     repo.nymBranches = forgetBranches(repo.nymBranches, [item.branch]);
+    repo.touch();
     await store.saveRepos(repos);
     if (data['gone'] == true && data['deleted'] != true) {
       throw RewindRefused(t('That branch is already gone.'), gone: true);
     }
   }
 
+  static ChatMessage? _askedBefore(List<ChatMessage> list, int at) {
+    for (var i = at - 1; i >= 0; i--) {
+      if (list[i].role == ChatRole.self) return list[i];
+    }
+    return null;
+  }
+
+  static bool _lastExchange(List<ChatMessage> list, int at) =>
+      at >= 0 &&
+      !list
+          .skip(at + 1)
+          .any((m) => m.role == ChatRole.self || m.role == ChatRole.bot);
+
   Future<void> regenerate(ChatMessage reply) async {
     final at = messages.indexWhere((m) => m.id == reply.id);
-    ChatMessage? question;
-    for (var i = at - 1; i >= 0; i--) {
-      if (messages[i].role == ChatRole.self) {
-        question = messages[i];
-        break;
-      }
-    }
+    final question = _askedBefore(messages, at);
     if (question == null) {
       await note(t('There is nothing to ask again.'));
       return;
     }
-    await deleteMessage(reply);
-    await send(question.content);
+    final latest = _lastExchange(messages, at);
+    if (latest) {
+      await deleteMessage(reply);
+      final seed = compareSeed(from: [
+        for (final m in messages)
+          if (m.id != question.id) m
+      ]);
+      current?.seed = seed.isEmpty ? null : seed;
+    }
+    await send(question.content,
+        withAttachments: [...question.attachments],
+        withQuote: question.quote,
+        reuse: latest ? question : null);
   }
 
   Future<void> retryLast() async {
-    for (var i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].role == ChatRole.self) {
-        await send(messages[i].content);
-        return;
-      }
+    final asked = _askedBefore(messages, messages.length);
+    if (asked == null) {
+      await note(t('There is nothing to ask again.'));
+      return;
     }
-    await note(t('There is nothing to ask again.'));
+    await send(asked.content,
+        withAttachments: [...asked.attachments], withQuote: asked.quote);
+  }
+
+  Future<bool> _askAgainFrom(Conversation conv, ChatMessage card,
+      {int? maxRuns, bool force = false}) async {
+    final list = _messagesOf(conv);
+    final at = list.indexWhere((m) => m.id == card.id);
+    final link = card.replyTo;
+    final linked = link == null
+        ? null
+        : list
+            .where((m) => m.role == ChatRole.self && m.wire == link)
+            .firstOrNull;
+    final asked = linked ?? _askedBefore(list, at);
+    final text = card.retry ?? linked?.content;
+    if (text == null) return false;
+    final same = asked != null && asked.content == text;
+    final reuse = same && _lastExchange(list, at) ? asked : null;
+    await deleteMessage(card);
+    await send(text,
+        target: conv,
+        withAttachments: same ? [...asked.attachments] : const [],
+        withQuote: same ? asked.quote : null,
+        reuse: reuse,
+        maxRuns: maxRuns,
+        force: force);
+    return true;
   }
 
   void setQuote(String? text) {
@@ -5232,6 +5319,7 @@ class AppController extends ChangeNotifier {
         if (settings.maxRuns > 0 && !conv.anon) 'maxRuns': settings.maxRuns,
         'policy': policyOf(conv),
         'runKind': ?kind,
+        'context': ?ChatEngine.contextOption(conv, catalogPricing),
       };
 
   static String _labelOf(String text) {
@@ -5337,6 +5425,7 @@ class AppController extends ChangeNotifier {
       await note(t('Stopped.'), conv: turn.conv, replyTo: _linkOf(turn));
     }
     _endTurn(turn);
+    await _setResume(turn.conv, turn.lastReplyId);
     if (cancel != null) await cancel;
   }
 
@@ -5492,6 +5581,7 @@ class AppController extends ChangeNotifier {
 
   Future<TurnResult> _deliver(ChatTurn turn, {Duration? timeout}) async {
     turn.sent = true;
+    turn.leg = DateTime.now();
     turn.phase = 'running';
     notifyListeners();
     await _keepClaim(turn);
@@ -5513,19 +5603,90 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  ChatMessage _replyOf(ChatTurn turn, TurnResult res) {
-    final model = turn.model;
+  static String replyIdOf(TurnResult res) {
+    final wire = res.wireId;
+    return wire == null ? bytesToHex(randomBytes(8)) : wire.substring(0, 16);
+  }
+
+  static Map<String, dynamic>? resumeOf(TurnResult res, {bool handed = false}) {
+    final token = res.resumeToken;
+    if (!res.truncated || token == null || token.isEmpty || handed) return null;
+    return {
+      'token': token,
+      'at': DateTime.now().millisecondsSinceEpoch,
+      'research': res.research,
+    };
+  }
+
+  ({String? label, ModelMaker? maker}) _answeredBy(
+      TurnResult res, Map<String, dynamic>? picked) {
+    final mine = res.pro ? picked : null;
+    final said = res.modelLabel;
+    if (said == null || said == mine?['label']) {
+      return (label: mine?['label'] as String?, maker: _maker(mine));
+    }
+    final key = res.modelKey;
+    return (
+      label: said,
+      maker: (key == null ? null : _maker({'key': key})) ??
+          ModelMaker.byLabel(said, mentionCatalog),
+    );
+  }
+
+  final Set<String> _landing = {};
+
+  final ValueNotifier<({String conv, String id})?> landed = ValueNotifier(null);
+
+  bool _landedBefore(Conversation conv, String id) =>
+      _messagesOf(conv).any((m) => m.id == id) ||
+      store.syncGraves().containsKey(id);
+
+  Future<bool> _placeReply(
+      Conversation conv, ChatMessage reply, TurnResult res) async {
+    if (res.wireId == null) {
+      await _addTo(conv, reply);
+      landed.value = (conv: conv.id, id: reply.id);
+      return true;
+    }
+    final key = '${conv.id}:${reply.id}';
+    if (_landedBefore(conv, reply.id) || !_landing.add(key)) return false;
+    try {
+      await _addTo(conv, reply);
+    } finally {
+      _landing.remove(key);
+    }
+    landed.value = (conv: conv.id, id: reply.id);
+    return true;
+  }
+
+  Future<void> _setResume(Conversation conv, String? id,
+      [Map<String, dynamic>? resume]) async {
+    if (id == null) return;
+    final list = _messagesOf(conv);
+    final held = list.where((m) => m.id == id).firstOrNull;
+    if (held == null || (resume == null && held.resume == null)) return;
+    await _putMessages(conv, [
+      for (final m in list)
+        if (m.id == id)
+          resume == null ? m.copyWith(clearResume: true) : m.copyWith(resume: resume)
+        else
+          m
+    ]);
+  }
+
+  ChatMessage _replyOf(ChatTurn turn, TurnResult res, {bool? handed}) {
+    final by = _answeredBy(res, turn.model);
     return ChatMessage(
-      id: bytesToHex(randomBytes(8)),
+      id: replyIdOf(res),
       role: ChatRole.bot,
       content: res.reply,
       thinking: res.thinking,
       cost: res.cost,
       pro: res.pro,
-      model: res.pro ? (model?['label'] as String?) : null,
-      modelKey: res.pro ? _maker(model)?.key : null,
-      modelMaker: res.pro ? _maker(model)?.slug : null,
-      modelMakerName: res.pro ? _maker(model)?.name : null,
+      model: by.label,
+      modelKey: by.maker?.key,
+      modelMaker: by.maker?.slug,
+      modelMakerName: by.maker?.name,
       calls: res.modelCalls,
       checkpoint: res.checkpoint,
       pendingTool: res.pendingTool,
@@ -5545,6 +5706,8 @@ class AppController extends ChangeNotifier {
       pick: res.pendingTool != null || res.ask != null || res.proposal != null
           ? {'pro': turn.model, 'media': null}
           : null,
+      resume: resumeOf(res,
+          handed: handed ?? turn.prepared?.background != null),
     );
   }
 
@@ -5561,6 +5724,7 @@ class AppController extends ChangeNotifier {
           hasRepos: reposOf(conv).isNotEmpty,
           web: webOn,
           history: ChatEngine.estHistoryOf(_messagesOf(conv)),
+          summary: ChatEngine.estSummaryChars(_messagesOf(conv), catalogPricing),
           pricing: catalogPricing);
     } catch (_) {
       return null;
@@ -5620,7 +5784,9 @@ class AppController extends ChangeNotifier {
     turn.outcome = _outcomeOf(res);
     if (turn.drafted) streamedReplies.add(reply.id);
     turn.draft = null;
-    await _addTo(conv, reply);
+    if (!await _placeReply(conv, reply, res)) return null;
+    await _setResume(conv, turn.lastReplyId);
+    turn.lastReplyId = reply.id;
     if (reply.checkpoint != null) unawaited(prWatchAuto(conv, reply).catchError((_) => 0));
     await harvestArtifacts(reply, conv: conv);
     if (conv.seed != null) conv.seed = null;
@@ -5702,7 +5868,9 @@ class AppController extends ChangeNotifier {
       Map<String, dynamic>? asked,
       Object? research,
       Map<String, dynamic>? team,
-      double? maxCost}) async {
+      double? maxCost,
+      int? maxRuns,
+      bool force = false}) async {
     final conv = turn.conv;
     turn.research = research;
     turn.team = team;
@@ -5720,7 +5888,7 @@ class AppController extends ChangeNotifier {
     TurnResult? carry;
     var resendWaived = false;
     try {
-      await _takeSlot(turn);
+      await _takeSlot(turn, force: force);
       final fork = conv.forkOf;
       if (!conv.anon) cleanupSoon(conv);
       final prepared = await chat.prepare(
@@ -5743,6 +5911,7 @@ class AppController extends ChangeNotifier {
         msgId: turn.msgId,
         runExtras: {
           ..._runExtras(conv),
+          'maxRuns': ?maxRuns,
           'forkOf': ?fork,
           ...await _grantFor(conv, asked ?? proModelForTurnOf(conv),
               research: research, team: team),
@@ -5880,7 +6049,10 @@ class AppController extends ChangeNotifier {
       bool unattended = false,
       List<Attachment>? withAttachments,
       String? withQuote,
-      bool returns = false}) async {
+      bool returns = false,
+      ChatMessage? reuse,
+      int? maxRuns,
+      bool force = false}) async {
     final conv = target ?? current;
     if (conv == null || text.trim().isEmpty) return false;
     if (conv.support) {
@@ -5904,8 +6076,11 @@ class AppController extends ChangeNotifier {
       quote = null;
     }
     final giving = composing || returns;
+    final again = reuse == null
+        ? null
+        : _messagesOf(conv).where((m) => m.id == reuse.id).firstOrNull;
     final turn = ChatTurn(conv,
-        askId: bytesToHex(randomBytes(8)),
+        askId: again?.id ?? bytesToHex(randomBytes(8)),
         msgId: bytesToHex(randomBytes(32)),
         label: _labelOf(typed));
     turn.unattended = unattended;
@@ -5951,7 +6126,7 @@ class AppController extends ChangeNotifier {
         }
       }
       if (api.offline && !bare) {
-        await _addTo(conv, ChatMessage(
+        await _placeAsk(conv, again, ChatMessage(
           id: turn.askId!,
           role: ChatRole.self,
           content: typed,
@@ -6063,16 +6238,18 @@ class AppController extends ChangeNotifier {
 
       final selfId = turn.askId!;
       final docsUsed = DocLibrary.instance.usageFor(conv.id, body, sent);
-      final mine = ChatMessage(
-        id: selfId,
-        role: ChatRole.self,
-        content: typed,
-        attachments: sent,
-        quote: quoted,
-        wire: turn.msgId,
-        seed: conv.seed,
-      );
-      await _addTo(conv, mine);
+      final mine = again != null
+          ? again.copyWith(wire: turn.msgId, seed: conv.seed, sent: true)
+          : ChatMessage(
+              id: selfId,
+              role: ChatRole.self,
+              content: typed,
+              attachments: sent,
+              quote: quoted,
+              wire: turn.msgId,
+              seed: conv.seed,
+            );
+      await _placeAsk(conv, again, mine);
       release();
       turn.phase = 'running';
       unawaited(DocLibrary.instance.recordUsage(selfId, docsUsed));
@@ -6093,7 +6270,9 @@ class AppController extends ChangeNotifier {
           asked: asked,
           research: research?.payload,
           team: team,
-          maxCost: maxCost);
+          maxCost: maxCost,
+          maxRuns: maxRuns,
+          force: force);
       return true;
     } catch (e) {
       if (!placed) return await bail();
@@ -6101,6 +6280,17 @@ class AppController extends ChangeNotifier {
     } finally {
       release();
     }
+  }
+
+  Future<void> _placeAsk(
+      Conversation conv, ChatMessage? held, ChatMessage mine) async {
+    final list = _messagesOf(conv);
+    if (held == null || !list.any((m) => m.id == held.id)) {
+      await _addTo(conv, mine);
+      return;
+    }
+    await _putMessages(
+        conv, [for (final m in list) m.id == held.id ? mine : m]);
   }
 
   Future<void> _titleFrom(Conversation conv, String typed) async {
@@ -6123,9 +6313,9 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> _keepClaim(ChatTurn turn) async {
+  Map<String, dynamic>? _storedTurn(ChatTurn turn) {
     final p = turn.prepared;
-    if (p == null || turn.conv.ephemeral) return;
+    if (p == null || turn.conv.ephemeral) return null;
     final entry = {
       'conv': turn.conv.id,
       'ask': turn.askId,
@@ -6135,13 +6325,102 @@ class AppController extends ChangeNotifier {
       'msgId': p.msgId,
       'anonPk': p.anonPk,
       'fresh': p.fresh,
-      'at': (turn.since ?? turn.began).millisecondsSinceEpoch,
+      'at': (turn.leg ?? turn.since ?? turn.began).millisecondsSinceEpoch,
       if (p.chan != null) 'chanRun': p.chan!.runId,
     };
-    final text = jsonEncode(entry);
-    if (text.length > 256 * 1024) return;
+    return jsonEncode(entry).length > 256 * 1024 ? null : entry;
+  }
+
+  Future<void> _keepClaim(ChatTurn turn) async {
+    final p = turn.prepared;
+    final entry = _storedTurn(turn);
+    if (p == null || entry == null) return;
     final list = _storedClaims()..removeWhere((c) => c['extra']?['eventId'] == p.eventId);
     await store.setString(_claimsKey, jsonEncode([...list, entry]));
+  }
+
+  static const _parkedKey = 'parked_turns';
+  static const parkedFor = Duration(hours: 24);
+  static const parkedKept = 8;
+
+  List<Map<String, dynamic>> _storedParked() {
+    final raw = store.getString(_parkedKey);
+    if (raw == null) return [];
+    try {
+      final list = jsonDecode(raw);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      return [
+        for (final c in list is List ? list : const [])
+          if (c is Map<String, dynamic> &&
+              now - ((c['parkedAt'] as num?)?.toInt() ?? 0) < parkedFor.inMilliseconds)
+            c
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  void _park(ChatTurn turn) {
+    final p = turn.prepared;
+    if (p == null) return;
+    _parked[p.eventId] = turn;
+    final entry = _storedTurn(turn);
+    if (entry == null || p.chan != null) return;
+    entry['parkedAt'] = DateTime.now().millisecondsSinceEpoch;
+    entry['kind'] = turn.kind;
+    final list = [
+      ..._storedParked().where((c) => c['extra']?['eventId'] != p.eventId),
+      entry,
+    ];
+    unawaited(store
+        .setString(
+            _parkedKey,
+            jsonEncode(list.length > parkedKept
+                ? list.sublist(list.length - parkedKept)
+                : list))
+        .catchError((_) => false));
+  }
+
+  Future<ChatTurn?> _unpark(String? id) async {
+    if (id == null) return null;
+    final held = _parked.remove(id);
+    final list = _storedParked();
+    final stored = list.where((c) => c['extra']?['eventId'] == id).firstOrNull;
+    if (stored != null) {
+      await store.setString(
+          _parkedKey, jsonEncode([for (final c in list) if (!identical(c, stored)) c]));
+    }
+    if (held != null || stored == null) return held;
+    final turn = await _turnFromStored(stored);
+    if (turn == null) return null;
+    if (stored['kind'] is String) turn.kind = stored['kind'] as String;
+    return turn;
+  }
+
+  Future<ChatTurn?> _turnFromStored(Map<String, dynamic> c) async {
+    final conv = _conversationById('${c['conv']}');
+    final extra = c['extra'];
+    if (conv == null || extra is! Map<String, dynamic> || extra['wrap'] is! Map) return null;
+    final signer = c['anonPk'] is String
+        ? await anon.signer(pk: c['anonPk'] as String)
+        : identity.signer;
+    final turn = ChatTurn(conv,
+        askId: c['ask'] as String?,
+        msgId: c['wire'] as String?,
+        label: '${c['label'] ?? ''}');
+    turn.sent = true;
+    turn.since = DateTime.fromMillisecondsSinceEpoch((c['at'] as num?)?.toInt() ?? 0);
+    turn.model = modelOf(conv);
+    turn.prepared = PreparedTurn(
+      conv: conv,
+      signer: signer,
+      extra: extra,
+      wrap: NostrEvent.fromJson((extra['wrap'] as Map).cast<String, dynamic>()),
+      msgId: '${c['msgId'] ?? c['wire'] ?? ''}',
+      anonPk: c['anonPk'] as String?,
+      fresh: c['fresh'] == true,
+    );
+    return turn;
   }
 
   Future<void> _dropClaim(ChatTurn turn) async {
@@ -6165,7 +6444,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> _claimLoop(ChatTurn turn) async {
     final prepared = turn.prepared!;
-    final until = (turn.since ?? turn.began).add(claimFor);
+    final until = (turn.leg ?? turn.since ?? turn.began).add(claimFor);
     var i = 0;
     var gaveUp = false;
     while (!turn.stopped && !_gone) {
@@ -6189,7 +6468,7 @@ class AppController extends ChangeNotifier {
           if (carry != null && !turn.stopped) {
             await _carryOn(turn, carry, asked: turn.model);
           }
-          _endTurn(turn);
+          if (turn.phase != 'claiming') _endTurn(turn);
           return;
         }
         if (got.unknown) {
@@ -6211,7 +6490,7 @@ class AppController extends ChangeNotifier {
     turn.phase = 'running';
     turn.status = null;
     await _dropClaim(turn);
-    _parked[prepared.eventId] = turn;
+    _park(turn);
     await _placeError(turn,
         t('Nymbot could not finish that one. Try again; it will not be charged twice.'),
         retryEvent: prepared.eventId);
@@ -6230,29 +6509,11 @@ class AppController extends ChangeNotifier {
       await store.setString(_claimsKey, jsonEncode(fresh));
     }
     for (final c in fresh) {
-      final conv = _conversationById('${c['conv']}');
       final extra = c['extra'];
-      if (conv == null || extra is! Map<String, dynamic> || extra['wrap'] is! Map) continue;
+      if (extra is! Map<String, dynamic>) continue;
       if (turns.values.any((t) => t.prepared?.eventId == extra['eventId'])) continue;
-      final signer = c['anonPk'] is String
-          ? await anon.signer(pk: c['anonPk'] as String)
-          : identity.signer;
-      final turn = ChatTurn(conv,
-          askId: c['ask'] as String?,
-          msgId: c['wire'] as String?,
-          label: '${c['label'] ?? ''}');
-      turn.sent = true;
-      turn.since = DateTime.fromMillisecondsSinceEpoch((c['at'] as num?)?.toInt() ?? 0);
-      turn.model = modelOf(conv);
-      turn.prepared = PreparedTurn(
-        conv: conv,
-        signer: signer,
-        extra: extra,
-        wrap: NostrEvent.fromJson((extra['wrap'] as Map).cast<String, dynamic>()),
-        msgId: '${c['msgId'] ?? c['wire'] ?? ''}',
-        anonPk: c['anonPk'] as String?,
-        fresh: c['fresh'] == true,
-      );
+      final turn = await _turnFromStored(c);
+      if (turn == null) continue;
       final chanRun = c['chanRun'];
       if (chanRun is String && chanRun.isNotEmpty) {
         turn.prepared!.chan = ChanSpec(rumor: const {}, run: chanRun, opts: const {}, context: const {});
@@ -6274,13 +6535,10 @@ class AppController extends ChangeNotifier {
 
   Future<void> retryMessage(ChatMessage error) async {
     final conv = current;
-    final id = error.retryEvent;
-    final held = id == null ? null : _parked.remove(id);
+    final held = await _unpark(error.retryEvent);
     if (conv == null) return;
     if (held == null || held.prepared == null) {
-      final again = error.retry;
-      await deleteMessage(error);
-      if (again != null) await send(again);
+      if (!await _askAgainFrom(conv, error)) await deleteMessage(error);
       return;
     }
     await _dropMessage(held.conv, error);
@@ -6322,7 +6580,7 @@ class AppController extends ChangeNotifier {
         if (!room) {
           turn.phase = 'running';
           turn.status = null;
-          _parked[prepared.eventId] = turn;
+          _park(turn);
           await _placeError(turn,
               waitText ?? t('3 requests are already running. Wait for one to finish.'),
               retryEvent: prepared.eventId);
@@ -6342,13 +6600,13 @@ class AppController extends ChangeNotifier {
           await note(e.team ? Team.refusal(e) : e.message,
               conv: conv, replyTo: _linkOf(turn), credit: e.team ? null : outOfCredits(e));
         } else {
-          _parked[prepared.eventId] = turn;
+          _park(turn);
           await _placeError(turn, e.message, retryEvent: prepared.eventId);
         }
       }
     } catch (_) {
       if (!turn.stopped) {
-        _parked[prepared.eventId] = turn;
+        _park(turn);
         await _placeError(turn, t('Something went wrong sending that message.'),
             retryEvent: prepared.eventId);
       }
@@ -6388,7 +6646,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     final prepared = turn.prepared;
-    if (prepared != null) _parked[prepared.eventId] = turn;
+    if (prepared != null) _park(turn);
     await _addTo(
         conv,
         ChatMessage(
@@ -6404,33 +6662,46 @@ class AppController extends ChangeNotifier {
         ));
   }
 
-  ChatTurn? _heldFor(ChatMessage card) {
-    final id = card.retryEvent;
-    return id == null ? null : _parked.remove(id);
+  Future<ChatTurn?> _heldFor(ChatMessage card) => _unpark(card.retryEvent);
+
+  Future<void> _askFromCard(ChatMessage card,
+      {int? maxRuns, bool force = false}) async {
+    final conv = current;
+    if (conv == null || !messages.any((m) => m.id == card.id)) return;
+    await _askAgainFrom(conv, card, maxRuns: maxRuns, force: force);
   }
 
   Future<void> startAnyway(ChatMessage card) async {
-    final held = _heldFor(card);
-    if (held == null || held.prepared == null) return;
-    await _dropMessage(held.conv, card);
+    final held = await _heldFor(card);
     final running = (card.runCap?['running'] as num?)?.toInt() ?? runLimit;
+    if (held == null || held.prepared == null) {
+      await _askFromCard(card, maxRuns: math.min(running + 1, 10), force: true);
+      return;
+    }
+    await _dropMessage(held.conv, card);
     await _redeliver(held, maxRuns: math.min(running + 1, 10), force: true);
   }
 
   Future<void> alwaysAllowRuns(ChatMessage card) async {
-    final held = _heldFor(card);
+    final held = await _heldFor(card);
     final n = runCapAllow(card.runCap ?? const {});
     settings.maxRuns = n.clamp(1, 10);
     await _storeSettings();
     notifyListeners();
-    if (held == null || held.prepared == null) return;
+    if (held == null || held.prepared == null) {
+      await _askFromCard(card, maxRuns: settings.maxRuns, force: true);
+      return;
+    }
     await _dropMessage(held.conv, card);
     await _redeliver(held, maxRuns: settings.maxRuns, force: true);
   }
 
   Future<void> waitForSlot(ChatMessage card) async {
-    final held = _heldFor(card);
-    if (held == null || held.prepared == null) return;
+    final held = await _heldFor(card);
+    if (held == null || held.prepared == null) {
+      await _askFromCard(card);
+      return;
+    }
     await _dropMessage(held.conv, card);
     await _redeliver(held,
         afterEnd: true,
@@ -6742,10 +7013,13 @@ class AppController extends ChangeNotifier {
           budget: continueBudgetAfter(spent),
           long: research != null || team != null);
 
+  bool backgroundWanted(Conversation conv, {Object? research, Map<String, dynamic>? team}) =>
+      settings.backgroundJobs ?? (research != null || team != null || reposOf(conv).isNotEmpty);
+
   Future<Map<String, dynamic>> _grantFor(
       Conversation conv, Map<String, dynamic>? model,
       {Object? research, Map<String, dynamic>? team, double spent = 0}) async {
-    if (settings.backgroundJobs != true) return const {};
+    if (!backgroundWanted(conv, research: research, team: team)) return const {};
     if (!_bgEligible(conv, model,
         research: research, team: team, spent: spent)) {
       return const {};
@@ -6779,6 +7053,7 @@ class AppController extends ChangeNotifier {
     if (ask == null || _asking || turn.unattended) return;
     if (settings.backgroundJobs != null) return;
     final conv = turn.conv;
+    if (backgroundWanted(conv, research: turn.research, team: turn.team)) return;
     if (!_bgEligible(conv, model,
         research: turn.research,
         team: turn.team,
@@ -6829,7 +7104,12 @@ class AppController extends ChangeNotifier {
   Future<void> _trackBackground(
       ChatTurn turn, ({String runId, int until}) handed) async {
     final run = BackgroundRun(
-        runId: handed.runId, conv: turn.conv.id, until: handed.until);
+        runId: handed.runId,
+        conv: turn.conv.id,
+        until: handed.until > 0
+            ? handed.until
+            : DateTime.now().millisecondsSinceEpoch +
+                const Duration(hours: BackgroundJobs.hours).inMilliseconds);
     backgroundRuns = [
       for (final r in backgroundRuns)
         if (r.runId != run.runId) r,
@@ -6873,8 +7153,7 @@ class AppController extends ChangeNotifier {
         if (_gone) return;
         final r = listed[run.runId];
         if (r == null) {
-          if (run.until > 0 &&
-              now > run.until + BackgroundJobs.keepAfter.inMilliseconds) {
+          if (now > run.endsBy + BackgroundJobs.keepAfter.inMilliseconds) {
             await _dropBackground(run);
           }
           continue;
@@ -6912,6 +7191,7 @@ class AppController extends ChangeNotifier {
       if (got.status == 202 || got.status <= 0 || got.data['pending'] == true) {
         break;
       }
+      if (got.status >= 500 || got.status == 429) break;
       if (got.status != 404) {
         await _landLeg(conv, run, leg, got.status, got.data);
       }
@@ -6924,10 +7204,38 @@ class AppController extends ChangeNotifier {
         ended: state is String && BackgroundJobs.ended.contains(state) && legs.every(run.claimed.contains));
     if (state is! String || !BackgroundJobs.ended.contains(state)) return;
     if (!legs.every(run.claimed.contains)) return;
-    final said = BackgroundJobs.endNote(state, body: run.last);
-    if (said != null) await note(said, conv: conv, replyTo: run.runId);
+    final paused = state == 'parked' || state == 'done'
+        ? _messagesOf(conv)
+            .where((m) => m.role == ChatRole.bot && m.replyTo == run.runId)
+            .lastOrNull
+        : null;
+    final token = paused != null &&
+            paused.resumeFresh &&
+            paused.pendingTool == null &&
+            paused.ask == null &&
+            paused.proposal == null
+        ? paused.resumeToken
+        : null;
+    final bg = run.last['background'];
+    final reason = bg is Map ? bg['reason'] : null;
+    final blocked = run.last['noCredits'] == true ||
+        run.last['capExceeded'] == true ||
+        reason == 'credits';
+    final carry = token != null &&
+        !blocked &&
+        continueBudgetAfter(0).floor() > 0 &&
+        !turns.values.any((t) =>
+            t.conv.id == conv.id &&
+            (t.runId == run.runId || t.msgId == run.runId));
+    final plain = !blocked && reason != 'legs' && reason != 'time';
+    final said = BackgroundJobs.endNote(token != null ? 'parked' : state,
+        body: run.last);
+    if (said != null && !(carry && plain)) {
+      await note(said, conv: conv, replyTo: run.runId);
+    }
     if (_checksWanted) await DoneSince.markSeen(store, [run.runId]);
     await _dropBackground(run);
+    if (carry) unawaited(_carryFrom(conv, paused!, manual: false));
   }
 
   Future<void> _landLeg(Conversation conv, BackgroundRun run, String leg,
@@ -6941,8 +7249,14 @@ class AppController extends ChangeNotifier {
     try {
       final res = await chat.openLeg(conv, leg, status, data,
           onThreadIds: _threadIdsOf(conv));
-      final reply = _replyOf(shadow, res);
-      await _addTo(conv, reply);
+      final reply = _replyOf(shadow, res,
+          handed: BackgroundJobs.handover(data['background']) != null);
+      if (!await _placeReply(conv, reply, res)) return;
+      for (final m in [..._messagesOf(conv)]) {
+        if (m.id != reply.id && m.replyTo == run.runId && m.resume != null) {
+          await _setResume(conv, m.id);
+        }
+      }
       await harvestArtifacts(reply, conv: conv);
       await _count(conv, res);
     } on ChatFailure catch (e) {
@@ -6964,6 +7278,7 @@ class AppController extends ChangeNotifier {
     for (final s in schedules) {
       if (s.server != null || s.serverSha != null || s.serverOff) {
         _unserve(s);
+        s.touch();
         changed = true;
       }
     }
@@ -7096,6 +7411,11 @@ class AppController extends ChangeNotifier {
           if (r is Map && r['id'] is String) r['id'] as String: r,
       };
       var changed = false;
+      void mark(Schedule s) {
+        s.touch();
+        changed = true;
+      }
+
       final again = [
         for (final s in schedules)
           if (s.server != null && s.serverSha != null && !s.serverChan && !s.serverOff && listed[s.id] != null) s.id,
@@ -7117,7 +7437,7 @@ class AppController extends ChangeNotifier {
               s.serverSha != null) {
             if (await _claimFired(s, s.nextAt.millisecondsSinceEpoch + 1)) {
               s.enabled = false;
-              changed = true;
+              mark(s);
             }
           }
           continue;
@@ -7125,19 +7445,19 @@ class AppController extends ChangeNotifier {
         final off = r['enabled'] == false;
         if (off != s.serverOff) {
           s.serverOff = off;
-          changed = true;
+          mark(s);
         }
         final expires = r['expiresAt'];
         if (expires is num && expires.toInt() != s.serverExpiresAt) {
           s.serverExpiresAt = expires.toInt();
-          changed = true;
+          mark(s);
         }
         final next = r['nextAt'];
         if (s.server == 'run' && next is num) {
-          if (await _claimFired(s, next.toInt())) changed = true;
+          if (await _claimFired(s, next.toInt())) mark(s);
           if (next.toInt() > s.nextAt.millisecondsSinceEpoch) {
             s.nextAt = DateTime.fromMillisecondsSinceEpoch(next.toInt());
-            changed = true;
+            mark(s);
           }
         }
       }
@@ -7189,15 +7509,21 @@ class AppController extends ChangeNotifier {
           onRumor: (rumor) =>
               link = ChatEngine.linkOf(rumor, data).replyTo);
       final wire = link ?? eventId;
-      await _addTo(
-          conv,
-          ChatMessage(
-            id: bytesToHex(randomBytes(8)),
-            role: ChatRole.self,
-            content: s.prompt.isEmpty ? t('A scheduled prompt') : s.prompt,
-            wire: wire,
-            sched: s.id,
-          ));
+      final fixed = res.wireId;
+      if (fixed != null && _landedBefore(conv, fixed.substring(0, 16))) return;
+      final askedId =
+          fixed == null ? bytesToHex(randomBytes(8)) : fixed.substring(16, 32);
+      if (!_landedBefore(conv, askedId)) {
+        await _addTo(
+            conv,
+            ChatMessage(
+              id: askedId,
+              role: ChatRole.self,
+              content: s.prompt.isEmpty ? t('A scheduled prompt') : s.prompt,
+              wire: wire,
+              sched: s.id,
+            ));
+      }
       final shadow = ChatTurn(conv, msgId: wire)..model = modelOf(conv);
       final reply = _replyOf(shadow, res);
       unawaited(transcripts.scheduled(conv, reply, wire, s.title.isEmpty ? s.prompt : s.title));
@@ -7421,7 +7747,7 @@ class AppController extends ChangeNotifier {
         }
       }
     }
-    remoteRuns = [for (final r in runs) if (!_endedHere(r)) r];
+    remoteRuns = [for (final r in runs) if (!_endedHere(r) && !_compactRuns.contains(r.replyTo)) r];
     transcripts.remote(remoteRuns, _runsRaw, chatOfThread, _isLocal,
         readable: side == null ? null : (c) => c.anon == side && (!side || current?.id == c.id));
     notifyListeners();
@@ -7646,6 +7972,7 @@ class AppController extends ChangeNotifier {
               hasRepos: reposOf(conv).isNotEmpty,
               web: webOn,
               history: ChatEngine.estHistoryOf(_messagesOf(conv)),
+              summary: ChatEngine.estSummaryChars(_messagesOf(conv), catalogPricing),
               pricing: catalogPricing),
       ];
       final pro = ests.any((e) => e.tier == 'pro');
@@ -7796,6 +8123,7 @@ class AppController extends ChangeNotifier {
         hasRepos: reposOf(conv).isNotEmpty,
         web: webOn,
         history: ChatEngine.estHistoryOf(msgs),
+        summary: ChatEngine.estSummaryChars(msgs, catalogPricing),
         held: _heldChars(conv, model ?? modelOf(conv), msgs, body),
         pricing: catalogPricing);
   }
@@ -7909,10 +8237,11 @@ class AppController extends ChangeNotifier {
         research: research,
         runExtras: {
           ..._runExtras(conv),
-          ...await _grantFor(conv, model,
-              research: research,
-              team: turn.team,
-              spent: turn.continuedSpend),
+          if (!turn.noBackground)
+            ...await _grantFor(conv, model,
+                research: research,
+                team: turn.team,
+                spent: turn.continuedSpend),
         },
         onTurn: (eventId) => _watchTurn(turn, eventId),
         onStep: (step) => _localStep(turn, step),
@@ -7920,6 +8249,109 @@ class AppController extends ChangeNotifier {
       if (turn.stopped) throw ChatFailure(t('Stopped.'), cancelled: true);
       return _deliver(turn);
     }, model: model);
+  }
+
+  static TurnResult _pausedAt(String token, {required bool research}) => (
+        reply: '',
+        thinking: null,
+        cost: 0,
+        balance: null,
+        pro: false,
+        modelCalls: 1,
+        lowBalance: false,
+        repos: const <String>[],
+        sources: const <Map<String, dynamic>>[],
+        followUps: const <String>[],
+        free: null,
+        truncated: true,
+        capStopped: false,
+        resumeToken: token,
+        nextReserve: 0,
+        checkpoint: null,
+        pendingTool: null,
+        staged: null,
+        stalled: false,
+        retryAfterMs: 0,
+        eventId: '',
+        serverRunCredits: 0,
+        serverRuns: const <Map<String, dynamic>>[],
+        actions: const <Map<String, dynamic>>[],
+        team: null,
+        ask: null,
+        proposal: null,
+        wireId: null,
+        modelLabel: null,
+        modelKey: null,
+        research: research,
+      );
+
+  bool canCarryOn(ChatMessage m, {Conversation? conv}) {
+    final c = conv ?? current;
+    if (c == null || m.role != ChatRole.bot || !m.resumeFresh) return false;
+    if (m.pendingTool != null || m.ask != null || m.proposal != null) return false;
+    final link = m.replyTo;
+    if (link == null) {
+      if (runsIn(c).isNotEmpty) return false;
+    } else if (turns.values.any((t) =>
+            t.conv.id == c.id && (t.runId == link || t.msgId == link)) ||
+        backgroundRuns.any((r) => r.runId == link)) {
+      return false;
+    }
+    final list = _messagesOf(c);
+    final at = list.indexWhere((x) => x.id == m.id);
+    if (at == -1) return false;
+    return !list
+        .skip(at + 1)
+        .any((x) => x.role == ChatRole.bot && link != null && x.replyTo == link);
+  }
+
+  Future<void> carryOn(ChatMessage m) async {
+    final conv = current;
+    if (conv == null) return;
+    final held = _messagesOf(conv).where((x) => x.id == m.id).firstOrNull;
+    if (held == null || !canCarryOn(held, conv: conv)) return;
+    await _carryFrom(conv, held, manual: true);
+  }
+
+  Future<void> _carryFrom(Conversation conv, ChatMessage held,
+      {required bool manual}) async {
+    final token = held.resumeToken;
+    if (token == null) return;
+    final research = held.resume?['research'] == true;
+    final link = held.replyTo;
+    String? askId;
+    if (link != null) {
+      for (final x in _messagesOf(conv)) {
+        if (x.role == ChatRole.self && x.wire == link) askId = x.id;
+      }
+    }
+    final turn = ChatTurn(conv, askId: askId, msgId: link);
+    turn.sent = true;
+    turn.manual = manual;
+    turn.noBackground = !manual;
+    turn.lastReplyId = held.id;
+    turn.model = _runModel(conv, held);
+    if (research) turn.research = true;
+    turn.kind = research ? 'research' : (reposOf(conv).isNotEmpty ? 'repo' : 'chat');
+    turns[turn.key] = turn;
+    turn.status = t('Carrying on where it left off');
+    turn.control.onStatus = (s) {
+      turn.status = s;
+      notifyListeners();
+    };
+    await _setResume(conv, held.id);
+    notifyListeners();
+    try {
+      await _takeSlot(turn, force: true);
+      await _carryOn(turn, _pausedAt(token, research: research));
+    } on ChatFailure catch (_) {
+    } finally {
+      if (turn.phase != 'claiming') {
+        _stopWatching(turn);
+        turn.status = null;
+        _endTurn(turn);
+      }
+    }
   }
 
   @visibleForTesting
@@ -7975,10 +8407,16 @@ class AppController extends ChangeNotifier {
           conv: conv, replyTo: _linkOf(turn));
       return;
     }
-    await _askBackgroundOnce(turn, model ?? modelOf(conv));
+    if (!turn.noBackground) await _askBackgroundOnce(turn, model ?? modelOf(conv));
     var left = research != null
         ? double.infinity
         : continueBudgetAfter(turn.continuedSpend);
+    if (turn.manual && left <= 0) left = double.infinity;
+    Map<String, dynamic> paused(String token) => {
+          'token': token,
+          'at': DateTime.now().millisecondsSinceEpoch,
+          'research': research != null,
+        };
     if (stall == null && left <= 0) {
       await note(t('That answer stopped early — the task needs more steps than one '
           'turn holds. Set “When a repo task runs out of room” in Settings and '
@@ -8034,6 +8472,7 @@ class AppController extends ChangeNotifier {
             !turn.stopped &&
             stallResumes < maxStallResumes) {
           token = again;
+          await _setResume(conv, turn.lastReplyId, paused(again));
           continue;
         }
         if (again != null &&
@@ -8042,6 +8481,7 @@ class AppController extends ChangeNotifier {
             !turn.stopped) {
           final wait = _legStallWaits[stalls++];
           token = again;
+          await _setResume(conv, turn.lastReplyId, paused(again));
           legs = 0;
           await note(t('That step could not go out — the gateway is busy. '
               'Nothing is lost; trying again in {n} seconds.',
@@ -8050,6 +8490,7 @@ class AppController extends ChangeNotifier {
           continue;
         }
         if (again != null && again.isNotEmpty) {
+          await _setResume(conv, turn.lastReplyId, paused(again));
           await note(t('Stopped there — the gateway stayed busy. The work so '
               'far is saved, so ask it to carry on later.'), conv: conv, replyTo: _linkOf(turn));
           return;
@@ -8059,12 +8500,14 @@ class AppController extends ChangeNotifier {
               conv: conv, replyTo: _linkOf(turn));
           return;
         }
+        await _setResume(conv, turn.lastReplyId);
         await note(e.message, conv: conv, replyTo: _linkOf(turn));
         return;
       } catch (_) {
         _stopWatching(turn);
         turn.status = null;
         if (turn.stopped) return;
+        await _setResume(conv, turn.lastReplyId);
         await note(t('Could not carry on from there.'), conv: conv, replyTo: _linkOf(turn));
         return;
       }
@@ -8082,17 +8525,18 @@ class AppController extends ChangeNotifier {
         }
         return;
       }
+      final by = _answeredBy(next, answered);
       final more = ChatMessage(
-        id: bytesToHex(randomBytes(8)),
+        id: replyIdOf(next),
         role: ChatRole.bot,
         content: next.reply,
         thinking: next.thinking,
         cost: next.cost,
         pro: next.pro,
-        model: next.pro ? (answered?['label'] as String?) : null,
-        modelKey: next.pro ? _maker(answered)?.key : null,
-        modelMaker: next.pro ? _maker(answered)?.slug : null,
-        modelMakerName: next.pro ? _maker(answered)?.name : null,
+        model: by.label,
+        modelKey: by.maker?.key,
+        modelMaker: by.maker?.slug,
+        modelMakerName: by.maker?.name,
         calls: next.modelCalls,
         pendingTool: next.pendingTool,
         checkpoint: next.checkpoint,
@@ -8104,9 +8548,17 @@ class AppController extends ChangeNotifier {
         actions: next.actions,
         team: Team.normalize(next.team),
         replyTo: _linkOf(turn),
+        ask: next.ask,
+        proposal: next.proposal,
+        pick: next.pendingTool != null || next.ask != null || next.proposal != null
+            ? {'pro': turn.model, 'media': null}
+            : null,
+        resume: resumeOf(next, handed: prepared?.background != null),
       );
       turn.outcome = _outcomeOf(next);
-      await _addTo(conv, more);
+      if (!await _placeReply(conv, more, next)) return;
+      await _setResume(conv, turn.lastReplyId);
+      turn.lastReplyId = more.id;
       await harvestArtifacts(more, conv: conv);
       final handed = prepared?.background;
       _bumpSpent(conv, next.cost + next.serverRunCredits, next.pro);
@@ -8155,7 +8607,9 @@ class AppController extends ChangeNotifier {
           'far is saved, so ask it to carry on later.'), conv: conv, replyTo: _linkOf(turn));
       return;
     }
-    if (turn.continuedSpend > 0 && (token == null || token.isEmpty)) {
+    if (turn.continuedSpend > 0 &&
+        (token == null || token.isEmpty) &&
+        (turn.outcome == null || turn.outcome == 'done')) {
       await note(t('Finished. Carrying on cost {n} extra credits.', {'n': creditFigure(turn.continuedSpend)}),
           conv: conv, replyTo: _linkOf(turn));
     }
@@ -8781,6 +9235,7 @@ class AppController extends ChangeNotifier {
       'btcUsd': catalog['btcUsd'],
       'minChargeCredits': catalog['minChargeCredits'],
       'estimate': catalog['estimate'],
+      'standardContext': catalog['standardContext'],
       'bulkBonus': catalog['bulkBonus'],
       'researchByKey': Research.researchByKey(catalog),
       'models': [
@@ -8823,6 +9278,7 @@ class AppController extends ChangeNotifier {
       hasRepos: activeRepos.isNotEmpty,
       pricing: catalogPricing,
       history: ChatEngine.estHistoryOf(messages),
+      summary: ChatEngine.estSummaryChars(messages, catalogPricing),
       held: _heldChars(current, activeModel, messages, wire),
       web: webOn,
       // Priced on the full wire text, which decides how many wraps (and credits) it needs.
@@ -8838,6 +9294,110 @@ class AppController extends ChangeNotifier {
     final attached = attachments.map((a) => a.wireBlock).join();
     final searched = DocLibrary.instance.wireFor(conv.id, text, attachments);
     return '$head$text$attached$searched';
+  }
+
+  int contextRev = 0;
+
+  bool get contextSizesKnown => ChatEngine.estSizes(catalogPricing).isNotEmpty;
+
+  Future<void> setContextSize(String size) async {
+    final conv = current;
+    if (conv == null) return;
+    final next = Conversation.contextSizeOf(size);
+    if (next == ChatEngine.contextSizeOf(conv)) return;
+    conv.contextSize = next;
+    contextRev++;
+    _touch(conv);
+    await store.saveConversations(conversations);
+    notifyListeners();
+  }
+
+  ContextUse contextUse(String text) {
+    final wire = _wireTextNow(text);
+    return ChatEngine.contextUse(
+        text: text,
+        wireText: wire,
+        messages: messages,
+        conv: current,
+        pinned: activeModel,
+        held: _heldChars(current, activeModel, messages, wire),
+        web: webOn,
+        pricing: catalogPricing);
+  }
+
+  final Set<String> _compacting = {};
+  final Set<String> _compactRuns = {};
+
+  bool compactingIn(Conversation? conv) => conv != null && _compacting.contains(conv.id);
+
+  ({bool offered, bool enough, bool ready, bool running}) compactState([Conversation? of]) {
+    final conv = of ?? current;
+    if (conv == null || conv.support) {
+      return (offered: false, enough: false, ready: false, running: false);
+    }
+    final msgs = _messagesOf(conv);
+    final plan = ChatEngine.compactPlan(msgs, catalogPricing,
+        threaded: conv.rootId.isNotEmpty, seed: conv.seed);
+    if (plan == null) return (offered: false, enough: false, ready: false, running: false);
+    final running = _compacting.contains(conv.id);
+    final enough = plan.fold.isNotEmpty &&
+        plan.foldable >= plan.minRows &&
+        msgs.any((m) => m.role == ChatRole.bot);
+    final busy = sendingIn(conv) ||
+        remoteRunsIn(conv).isNotEmpty ||
+        backgroundRuns.any((r) => r.conv == conv.id);
+    return (
+      offered: true,
+      enough: enough,
+      ready: enough && !running && !busy && chat.chanUsable,
+      running: running,
+    );
+  }
+
+  Future<({bool ok, String text})> compactNow() async {
+    final conv = current;
+    final state = compactState(conv);
+    if (conv == null || !state.offered || !state.enough) {
+      return (ok: false, text: t('There is not enough to compact yet.'));
+    }
+    if (state.running) return (ok: false, text: t('Compacting…'));
+    if (!state.ready) return (ok: false, text: ChatEngine.compactLost());
+    if (onFreeReplies) return (ok: false, text: t('Compacting needs credits.'));
+    _compacting.add(conv.id);
+    contextRev++;
+    notifyListeners();
+    try {
+      final res = await chat.compact(
+          conv: conv,
+          proModel: proModelForTurnOf(conv),
+          pricing: catalogPricing,
+          onRun: _compactRuns.add);
+      final list = _messagesOf(conv);
+      final at = list.lastIndexWhere((m) => m.role == ChatRole.bot);
+      if (at < 0) return (ok: false, text: ChatEngine.compactLost());
+      final next = [...list];
+      next[at] = list[at].copyWith(chanSummary: res.summary);
+      await _putMessages(conv, next);
+      if (res.cost > 0) {
+        _bumpSpent(conv, res.cost, res.pro);
+        conv.creditsSpent += res.cost;
+        await store.saveConversations(conversations);
+        await store.recordUsage(res.cost);
+      }
+      _creditBalance(res.pro, res.balance, anonKey: conv.anon, anonPk: conv.anonPk);
+      await note(
+          t('Earlier messages were summarized here. Nymbot reads the summary and the messages after it.'),
+          conv: conv);
+      return (ok: true, text: t('Earlier messages summarized.'));
+    } on ChatFailure catch (e) {
+      return (ok: false, text: e.message);
+    } catch (_) {
+      return (ok: false, text: ChatEngine.compactLost());
+    } finally {
+      _compacting.remove(conv.id);
+      contextRev++;
+      notifyListeners();
+    }
   }
 
   /// Cycles normal, careful, deep; each step is another billed model call.
@@ -9057,6 +9617,21 @@ class AppController extends ChangeNotifier {
     _bgTimer?.cancel();
     _bgTimer = null;
     backgroundRuns = [];
+    _scheduler?.cancel();
+    _scheduler = null;
+    _pendingTimer?.cancel();
+    _pendingTimer = null;
+    _farTimer?.cancel();
+    _farTimer = null;
+    _restockTimer?.cancel();
+    _restockTimer = null;
+    _runsSettle?.cancel();
+    _runsSettle = null;
+    _anonRunsTimer?.cancel();
+    _anonRunsTimer = null;
+    _nymRunsTimer?.cancel();
+    _nymRunsTimer = null;
+    schedules = [];
     await replyNotify.channel.checks(false);
     if (unifiedPushOn) await replyNotify.channel.upUnregister();
     _stopSupport();
@@ -9079,6 +9654,9 @@ class AppController extends ChangeNotifier {
     turns.clear();
     _parked.clear();
     _offlineHeld.clear();
+    _storedReads.clear();
+    _storedAt.clear();
+    _landing.clear();
     remoteRuns = [];
     _mineRuns = [];
     _anonRuns = [];
@@ -9122,10 +9700,15 @@ class ChatTurn {
   final DateTime began = DateTime.now();
 
   DateTime? since;
+  DateTime? leg;
   bool kept = false;
   bool watching = false;
+  int watchGen = 0;
   bool stopped = false;
   String? outcome;
+  String? lastReplyId;
+  bool manual = false;
+  bool noBackground = false;
 
   Object? research;
   Map<String, dynamic>? team;

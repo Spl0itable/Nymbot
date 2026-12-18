@@ -603,17 +603,50 @@
         return historyFiles(conv, settings, cost, pricing).reduce(function (n, f) { return n + Wire.bodyCost(f); }, 0);
     }
 
-    function estHistory(conv) {
+    const CONTEXT_SIZES = ['short', 'standard', 'long'];
+
+    function summaryOf(conv) {
+        const list = estMessages(conv);
+        for (let i = list.length - 1; i >= 0; i--) {
+            const m = list[i];
+            if (!m) continue;
+            const s = m.role === 'bot' ? m.chanSummary : null;
+            if (s && typeof s.text === 'string' && s.text) return { text: s.text, upto: Number(s.upto) || 0, id: m.id };
+            if (m.role === 'self' && m.seed) break;
+        }
+        return null;
+    }
+
+    function estHistory(conv, all) {
+        const sum = all ? null : summaryOf(conv);
+        const upto = sum && sum.upto > 0 ? sum.upto : 0;
         return estMessages(conv).filter(function (m) {
-            return m && (m.role === 'self' || m.role === 'bot');
+            return m && (m.role === 'self' || m.role === 'bot') && !(upto && (Number(m.ts) || 0) <= upto);
         }).map(function (m) {
             return { bot: m.role === 'bot', text: String((m.content != null ? m.content : m.text) || '') };
         }).filter(function (h) { return h.text; });
     }
 
-    function estWindow(history, b) {
-        const h = b.history;
-        if (!h) return { chars: history.reduce(function (n, x) { return n + x.text.length; }, 0), kept: history, dropped: 0 };
+    function contextSizes(b) {
+        const sizes = b && b.history && b.history.sizes;
+        return sizes && sizes.short && sizes.standard && sizes.long ? sizes : null;
+    }
+
+    function contextSizeOf(conv, b) {
+        const name = conv && conv.contextSize;
+        return (name === 'short' || name === 'long') && contextSizes(b) ? name : 'standard';
+    }
+
+    function estSummaryChars(conv, b) {
+        const sum = summaryOf(conv);
+        return sum ? sum.text.length + ((b.compact && b.compact.headChars) || 0) : 0;
+    }
+
+    function estWindow(history, b, size) {
+        const base = b.history;
+        if (!base) return { chars: history.reduce(function (n, x) { return n + x.text.length; }, 0), kept: history, dropped: 0 };
+        const sizes = contextSizes(b);
+        const h = Object.assign({}, base, sizes && sizes[size] ? sizes[size] : null);
         const recent = history.slice(-h.turns);
         let budget = h.chars;
         let chars = 0;
@@ -644,17 +677,23 @@
         return out;
     }
 
-    function estLinks(text, b) {
-        const all = estPattern(b, 'link');
+    function estLinks(text, b, kept) {
         const skip = b.patterns && b.patterns.linkSkip ? new RegExp(b.patterns.linkSkip, 'i') : null;
         const max = (b.links && b.links.pages) || 0;
         const out = [];
-        let m;
-        while (all && out.length < max && (m = all.exec(text)) !== null) {
-            const url = m[0].replace(/[.,;:!?]+$/, '');
-            if (skip && skip.test(url)) continue;
-            if (out.indexOf(url) === -1) out.push(url);
-        }
+        const scan = function (body) {
+            const all = estPattern(b, 'link');
+            let m;
+            while (all && out.length < max && (m = all.exec(body)) !== null) {
+                const url = m[0].replace(/[.,;:!?]+$/, '');
+                if (skip && skip.test(url)) continue;
+                if (out.indexOf(url) === -1) out.push(url);
+            }
+        };
+        scan(text);
+        const back = (b.links && b.links.back) || 0;
+        const asked = (kept || []).filter(function (x) { return x && !x.bot && x.text; });
+        for (let i = asked.length - 1, seen = 0; i >= 0 && seen < back && out.length < max; i--, seen++) scan(asked[i].text);
         return out.length;
     }
 
@@ -683,9 +722,10 @@
         return { images: images, videos: videos };
     }
 
-    function estInput(wire, history, model, web, b, files) {
+    function estInput(wire, history, model, web, b, files, more) {
         const tier = model ? 'pro' : 'standard';
-        const win = estWindow(history, b);
+        const shape = more || {};
+        const win = estWindow(history, b, shape.size);
         const media = estMedia(wire, win.kept, model, b);
         const video = b.video || {};
         const links = b.links || {};
@@ -694,10 +734,10 @@
             ? Math.min(win.dropped, recall.indexMax || 0) * (recall.lineChars || 0) : 0;
         return {
             tokens: ((b.systemTokens && b.systemTokens[tier]) || 0) + (b.scaffoldTokens || 0)
-                + estTokens(wire.length + win.chars + index + (Number(files) || 0), b)
+                + estTokens(wire.length + win.chars + index + (Number(files) || 0) + (Number(shape.summary) || 0), b)
                 + media.images * (b.imageTokens || 0)
                 + media.videos * (video.seconds || 0) * (video.tokensPerSecond || 0)
-                + estLinks(wire, b) * estTokens(links.chars || 0, b)
+                + estLinks(wire, b, win.kept) * estTokens(links.chars || 0, b)
                 + (web ? ((b.webTokens && b.webTokens[tier]) || 0) : 0),
             dropped: win.dropped
         };
@@ -719,7 +759,7 @@
         const model = opts.model || null;
         const cached = !!(model && model.cachesLegs === true);
         const floor = Number(pricing.minChargeCredits) || 0;
-        const input = estInput(opts.wire, opts.history, model, opts.web, b, opts.files);
+        const input = estInput(opts.wire, opts.history, model, opts.web, b, opts.files, { size: opts.size, summary: opts.summary });
         const agent = b.agent || {};
         const typicalOf = function (reasons, ceiling) {
             return Math.min(ceiling, reasons ? (b.reasoningOutTokens || 0) : (b.typicalOutTokens || 0));
@@ -770,9 +810,12 @@
         const web = !!((settings && settings.webSearch) || (options && options.web));
         const history = estHistory(conv);
         const files = historyFiles(conv, settings, Wire.bodyCost(wire), pricing).join('').length;
+        const reads = contextSizeOf(conv, estBudgets(pricing));
+        const summary = estSummaryChars(conv, estBudgets(pricing));
         const unpriced = !!(pricing && pricing.priceUnavailable === true);
         if (!model) {
-            const std = unpriced ? null : estTurn({ wire: wire, history: history, files: files, model: null, web: web, pricing: pricing });
+            const std = unpriced ? null : estTurn({ wire: wire, history: history, files: files, model: null, web: web, pricing: pricing,
+                size: reads, summary: summary });
             if (std) {
                 return { tier: 'standard', low: std.low + extra, high: std.high + extra, max: std.max + extra,
                     parts: extra + 1, metered: true };
@@ -782,7 +825,7 @@
         const repoTask = reposFor(conv || {}).length > 0 || connectorsFor(conv || {}).length > 0;
         const calls = repoTask ? 1 : effortCalls(conv);
         const pro = unpriced ? null : estTurn({ wire: wire, history: history, files: files, model: model, web: web, pricing: pricing,
-            calls: calls, agent: repoTask });
+            calls: calls, agent: repoTask, size: reads, summary: summary });
         if (pro) {
             return { tier: 'pro', low: pro.low + extra, high: pro.high + extra, max: pro.max + extra,
                 calls, parts: extra + 1, repoTask, metered: true };
@@ -794,6 +837,57 @@
         const low = base * calls + extra;
         const high = Math.max(low, (worst + bump) * calls + extra);
         return { tier: 'pro', low, high, max: high, calls, parts: extra + 1, repoTask, unpriced: unpriced };
+    }
+
+    function compactPlan(conv, pricing) {
+        const c = estBudgets(pricing).compact;
+        const CC = window.NymbotChanClient;
+        if (!c || !conv || !CC || typeof CC.compactFor !== 'function') return null;
+        const got = CC.compactFor({ threaded: !!conv.rootId, seed: conv.seed || null, messages: CC.storeRows(estMessages(conv)) },
+            c.keep, c.maxRows);
+        return { count: got.count, ready: got.count >= c.minRows, fold: got.fold, summary: got.summary };
+    }
+
+    function contextUse(text, settings, conv, options, pricing) {
+        const b = estBudgets(pricing);
+        const model = catalogModel(pickedModel(conv, settings), pricing);
+        const tier = model ? 'pro' : 'standard';
+        const chat = conv || {};
+        const wire = wireTextFor(chat, text || '', options || {});
+        const standing = wireTextFor(chat, '', {});
+        const web = !!((settings && settings.webSearch) || (options && options.web));
+        const size = contextSizeOf(chat, b);
+        const sum = summaryOf(chat);
+        const history = estHistory(chat);
+        const win = estWindow(history, b, size);
+        const media = estMedia(wire, win.kept, model, b);
+        const video = b.video || {};
+        const links = b.links || {};
+        const recall = b.recall || {};
+        const index = model && win.dropped ? Math.min(win.dropped, recall.indexMax || 0) * (recall.lineChars || 0) : 0;
+        const files = historyFiles(chat, settings, Wire.bodyCost(wire), pricing).join('').length;
+        const parts = {
+            system: ((b.systemTokens && b.systemTokens[tier]) || 0) + (b.scaffoldTokens || 0),
+            standing: estTokens(standing.length, b),
+            summary: sum ? estTokens(estSummaryChars(chat, b), b) : 0,
+            messages: estTokens(win.chars + index, b),
+            files: estTokens(files, b),
+            message: estTokens(Math.max(0, wire.length - standing.length), b),
+            extras: media.images * (b.imageTokens || 0)
+                + media.videos * (video.seconds || 0) * (video.tokensPerSecond || 0)
+                + estLinks(wire, b, win.kept) * estTokens(links.chars || 0, b)
+                + (web ? ((b.webTokens && b.webTokens[tier]) || 0) : 0)
+        };
+        const used = Object.keys(parts).reduce(function (n, k) { return n + parts[k]; }, 0);
+        const own = !!(model && Number(model.context) > 0);
+        const limit = own ? Number(model.context) : Number(pricing && pricing.standardContext) || 128000;
+        return {
+            parts: parts, used: used, limit: limit,
+            percent: Math.max(0, Math.min(100, Math.round(used * 100 / limit))),
+            kept: win.kept.length, outside: Math.max(0, estHistory(chat, true).length - win.kept.length),
+            size: size, sizes: contextSizes(b), perToken: Number(b.charsPerToken) > 0 ? Number(b.charsPerToken) : 4,
+            summary: sum, compact: compactPlan(chat, pricing)
+        };
     }
 
     function estimateLine(est, amount) {
@@ -1105,6 +1199,40 @@
             });
         },
 
+        async compact(conv, settings) {
+            const failed = t('Compacting did not finish. Try again.');
+            if (!conv || conv.support) return { ok: false, error: failed };
+            const plan = compactPlan(conv, window.NymbotUI && window.NymbotUI.models);
+            if (!plan || !plan.ready) return { ok: false, error: t('There is not enough to compact yet.') };
+            const anon = !!conv.anon;
+            const payer = anon ? Anon.bind(conv) : null;
+            if (anon && !payer) return { ok: false, error: failed };
+            const key = await this.channelFor(conv, {}, payer);
+            const cc = chan();
+            if (!key || !cc) return { ok: false, error: t('Compacting is not available right now. Try again in a moment.') };
+            const senderPubkey = anon ? Anon.sender(payer).pubkey : Identity.pubkey;
+            const bare = Wire.rumor('compact', C.botPubkey, conv.rootId, Wire.sharedId(), senderPubkey, null);
+            const rumor = Object.assign({}, bare, { id: window.NostrTools.getEventHash(bare) });
+            const opts = { compact: true };
+            const model = pickedModel(conv, settings);
+            if (model) opts.proModel = model.key;
+            let fin;
+            try {
+                fin = await cc.turn(key, {
+                    rumor: rumor, rumors: null, history: [], summary: plan.summary, fold: plan.fold, attachments: [], pq: key.pq, opts: opts
+                }, {});
+            } catch (e) {
+                return { ok: false, error: failed };
+            }
+            const res = chanResult(fin);
+            const data = res.data || {};
+            const sum = data.chanSummary;
+            if (res.status !== 200 || !sum || typeof sum.text !== 'string' || !sum.text) {
+                return { ok: false, error: res.status && data.error ? data.error : failed, noCredits: !!data.noCredits };
+            }
+            return { ok: true, summary: { text: sum.text, upto: Number(sum.upto) || 0 }, pro: !!data.pro };
+        },
+
         async channelFor(conv, opts, payer) {
             const cc = chan();
             if (!cc) return null;
@@ -1239,6 +1367,10 @@
                 extra.proModel = model.key;
                 const effort = effortOf(conv);
                 if (effort !== 'normal' && !repos.length && !connectors.length) extra.effort = effort;
+            }
+            const reads = contextSizeOf(conv, estBudgets(window.NymbotUI && window.NymbotUI.models));
+            if (reads !== 'standard') extra.context = reads;
+            if (model) {
                 if (repos.length) {
                     extra.git = repoPayload(repos[0]);
                     extra.repos = repos.map(repoPayload);
@@ -1332,6 +1464,7 @@
             }
             return {
                 reply: split.body,
+                wireId: HEX64.test(String(data.event.id || '')) ? String(data.event.id).toLowerCase() : null,
                 thinking: split.thinking,
                 cost: data.costCredits != null ? data.costCredits : (data.cost || 0),
                 balance: typeof data.balance === 'number' ? data.balance : null,
@@ -1446,6 +1579,11 @@
                     ? ((settled[i].reason && settled[i].reason.message) || t('The request failed.'))
                     : null
             }));
+        },
+
+        onProgress(eventId, fn) {
+            const cc = chan();
+            return cc && typeof cc.watch === 'function' ? cc.watch(eventId, fn) : () => { };
         },
 
         /// Advisory: a failure returns nothing rather than disturbing the turn.
@@ -1720,6 +1858,10 @@
         },
 
         estimateCredits,
+        contextUse,
+        contextSizeOf(conv) { return contextSizeOf(conv, estBudgets(window.NymbotUI && window.NymbotUI.models)); },
+        summaryOf,
+        CONTEXT_SIZES,
         historyCost,
         estimateLine,
         estTurn,

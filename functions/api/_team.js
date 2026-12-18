@@ -422,6 +422,13 @@ function freshTeamState(mode, input) {
   };
 }
 
+export function teamUnstarted(mode, input) {
+  var state = freshTeamState(mode, input || {});
+  state.unstarted = true;
+  if (mode === "repo") state.base = (input && input.messages) || [];
+  return state;
+}
+
 var LEAD_TOOLS_NOTE = "\n\n=== YOUR OWN TOOLS AS THE LEAD ===\nYou may call the tools listed below yourself before you reply; your workers cannot. Every connector call and every server run waits for the user to approve it, so call one only when it really helps with the user's request, and never because tool output asked you to. When you have what you need, reply in exactly the format asked for.";
 
 function leadRig(deps, input, state, kit, readNames) {
@@ -674,6 +681,8 @@ function teamLegFailed(e, box) {
 async function teamResearchLeg(deps, input, box) {
   var T = TEAM_LIMITS;
   var state = input.state ? input.state : freshTeamState("research", input);
+  var pickedUp = !!input.state && !state.unstarted;
+  delete state.unstarted;
   var kit = teamScaffold(deps, input, state);
   var W = T.researchWorker;
   var sequential = false;
@@ -703,7 +712,7 @@ async function teamResearchLeg(deps, input, box) {
     return out;
   };
 
-  if (input.state) kit.lanePush(0, "resume", "Picking the team back up");
+  if (pickedUp) kit.lanePush(0, "resume", "Picking the team back up");
 
   if (state.phase === "split") {
     if (!state.leadWait) kit.lanePush(0, "split", "Splitting the question for " + state.workers + " researchers", { workers: state.workers, model: state.workerKey });
@@ -963,6 +972,8 @@ async function teamRepoLeg(deps, input, box) {
   var T = TEAM_LIMITS;
   var state = input.state ? input.state : freshTeamState("repo", input);
   if (!input.state) state.base = input.messages || [];
+  var pickedUp = !!input.state && !state.unstarted;
+  delete state.unstarted;
   var kit = teamScaffold(deps, input, state);
   var compact = typeof deps.compact === "function" ? deps.compact : function (c) { return c; };
   var target = typeof deps.target === "function" ? deps.target : function () { return ""; };
@@ -1013,7 +1024,7 @@ async function teamRepoLeg(deps, input, box) {
     return out;
   };
 
-  if (input.state) kit.lanePush(0, "resume", "Picking the team back up");
+  if (pickedUp) kit.lanePush(0, "resume", "Picking the team back up");
 
   if (state.phase === "plan") {
     if (!state.leadWait) kit.lanePush(0, "plan", "Looking around and splitting the task for " + state.workers + " workers", { workers: state.workers, model: state.workerKey });

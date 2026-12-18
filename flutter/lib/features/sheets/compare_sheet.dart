@@ -234,8 +234,8 @@ class _CompareSheetState extends State<_CompareSheet> {
                 const SizedBox(height: 8),
                 Text(
                   ModelPicker.pairLabel(_byKey(_a)!, _byKey(_b)!, _catalog),
-                  style: const TextStyle(
-                      fontSize: 12, color: NymbotColors.lightning),
+                  style: TextStyle(
+                      fontSize: 12, color: Theme.of(context).lightning),
                 ),
               ],
               const SizedBox(height: 12),

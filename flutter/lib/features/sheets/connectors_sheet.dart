@@ -350,7 +350,7 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
                       ].join(' · '),
                       style: TextStyle(
                           fontSize: 11,
-                          color: tool.destructive ? NymbotColors.lightning : theme.hintColor),
+                          color: tool.destructive ? theme.lightning : theme.hintColor),
                     ),
                     secondary: Row(
                       mainAxisSize: MainAxisSize.min,

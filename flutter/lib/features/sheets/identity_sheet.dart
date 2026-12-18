@@ -154,7 +154,7 @@ class _IdentitySheetState extends State<_IdentitySheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              t('Shown on your messages and here instead of the generated name. Only you see it: it syncs between your devices end-to-end encrypted, and is never published or sent to the model. Anonymous chats always show Anon.'),
+              t('Shown here instead of the generated name. Only you see it: it syncs between your devices end-to-end encrypted, and is never published or sent to the model. Anonymous chats always show Anon.'),
               style: const TextStyle(fontSize: 11),
             ),
             if (_nicknameStatus != null) ...[
@@ -252,7 +252,7 @@ class _IdentitySheetState extends State<_IdentitySheet> {
                       'hold the same post-quantum key.'),
               style: TextStyle(
                 fontSize: 11,
-                color: identity.rootLocked ? NymbotColors.lightning : null,
+                color: identity.rootLocked ? Theme.of(context).lightning : null,
               ),
             ),
             const SizedBox(height: 14),

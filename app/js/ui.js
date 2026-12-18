@@ -19,6 +19,9 @@
         'research', 'image', 'video', 'speak', 'review']);
 
     const LEG_GAP_MS = 3500;
+    const CARRY_FRESH_MS = 27 * 60 * 1000;
+    const SHOWN_STEP = 120;
+    const CONTEXT_FULL = 80;
     const LEG_GAP_JITTER_MS = 1500;
     const LEG_STALL_WAITS_MS = [8000, 20000, 45000];
     const NOTICE_EVERY_MS = 15 * 60 * 1000;
@@ -127,6 +130,7 @@
         { keys: [MODIFIER, 'F'], what: t('Find in this chat') },
         { keys: [MODIFIER, 'Shift', 'O'], what: t('New chat') },
         { keys: [MODIFIER, 'B'], what: t('Show or hide the chat list — bold, while writing') },
+        { keys: [MODIFIER, '\\'], what: t('Show or hide the sidebar') },
         { keys: [MODIFIER, 'I'], what: t('Italic, while writing') },
         { keys: [MODIFIER, 'E'], what: t('Code, while writing') },
         { keys: [MODIFIER, 'Shift', 'E'], what: t('Code block, while writing') },
@@ -307,6 +311,7 @@
             this.refreshToolbar();
             this.refreshMic();
             this.restoreLibrary();
+            this.restoreSidebar();
             if (ServerRun) ServerRun.load().catch(() => { });
 
             // Neither blocks the first message.
@@ -650,6 +655,16 @@
             return conv;
         },
 
+        dropUntouched(id) {
+            const c = Store.conversation(id);
+            if (!c || c.support || c.pinned || c.archived || c.title || c.seed || c.updatedAt !== c.createdAt) return false;
+            if (Store.messages(id).length || Store.draft(id)) return false;
+            if (this._held && this._held.has(id)) return false;
+            if ([...this.turns.values()].some(x => x.convId === id)) return false;
+            Store.deleteConversation(id);
+            return true;
+        },
+
         startingChat() {
             const m = /(?:^|[#&])chat=([A-Za-z0-9_-]{1,64})/.exec(location.hash || '');
             const id = m ? m[1] : Store.read('view_chat', null);
@@ -680,6 +695,7 @@
             }
             const held = !same && this._held && this._held.get(conv.id);
             if (held) this._held.delete(conv.id);
+            if (this.conv && !same) this.dropUntouched(this.conv.id);
             this.conv = conv;
             this.showChatInUrl(conv);
             Notify.viewingChat(conv.id);
@@ -829,6 +845,7 @@
             const pk = anon ? payer.pk : Identity.pubkey;
             if (anon) {
                 return {
+                    anon: true,
                     pubkey: pk,
                     name: t('Anon'),
                     colour: Avatar.colorClass(pk),
@@ -893,13 +910,19 @@
             }
             const ends = new Map();
             const tail = [];
+            let from = this.firstShown(msgs);
             for (const turn of live) {
                 const end = this.anchorIndex(msgs, { asked: turn.asked, replyTo: turn.runId });
                 if (end === -1) tail.push(turn);
-                else ends.set(end, (ends.get(end) || []).concat([turn]));
+                else {
+                    ends.set(end, (ends.get(end) || []).concat([turn]));
+                    if (end < from) from = end;
+                }
             }
+            if (from > 0) box.appendChild(this.earlierRow(from));
             let lastDay = null;
             msgs.forEach((m, i) => {
+                if (i < from) return;
                 const day = new Date(m.ts || Date.now()).toDateString();
                 if (day !== lastDay) {
                     lastDay = day;
@@ -920,6 +943,83 @@
             } else {
                 this.scrollToBottom(true);
             }
+        },
+
+        otherTab(e) {
+            const prefix = C.storagePrefix;
+            if (!e || !e.key || e.key.indexOf(prefix) !== 0 || !this.conv) return;
+            const key = e.key.slice(prefix.length);
+            const seen = this._tabSeen || (this._tabSeen = new Set());
+            if (key === 'conversations') seen.add('chats');
+            else if (key === 'settings') seen.add('settings');
+            else if (key === 'msgs_' + this.conv.id) seen.add('chat');
+            else return;
+            clearTimeout(this._tabTimer);
+            this._tabTimer = setTimeout(() => this.followTab(), 300);
+        },
+
+        followTab() {
+            const seen = this._tabSeen || new Set();
+            this._tabSeen = new Set();
+            if (!this.conv) return;
+            if (seen.has('settings')) {
+                this.settings = Store.settings();
+                this.applyAppearance();
+            }
+            if (seen.has('chats')) {
+                const mine = Store.conversation(this.conv.id);
+                if (!mine && !Store.isGhost(this.conv.id) && !this.turnsIn(this.conv.id).length) {
+                    this.open(Store.conversations().filter(c => !c.archived)[0] || this.newConversation());
+                    return;
+                }
+                this.renderList();
+            }
+            if (seen.has('chat') && !this.turnsIn(this.conv.id).length && !this.dialogOpen()) {
+                this.renderMessages({ keep: true });
+            }
+            if (seen.has('settings') || seen.has('chats')) this.refreshToolbar();
+        },
+
+        firstShown(msgs) {
+            const id = this.conv.id;
+            if (!this._shown || this._shown.id !== id) this._shown = { id, count: SHOWN_STEP };
+            return Math.max(0, msgs.length - this._shown.count);
+        },
+
+        earlierRow(hidden) {
+            const row = el('div', 'earlier-row');
+            const b = el('button', 'btn btn-ghost btn-small', hidden === 1
+                ? t('Show 1 earlier message')
+                : t('Show {n} earlier messages', { n: Math.min(hidden, SHOWN_STEP) }));
+            b.type = 'button';
+            b.dataset.act = 'show-earlier';
+            row.appendChild(b);
+            return row;
+        },
+
+        showEarlier(upTo) {
+            const msgs = Store.messages(this.conv.id);
+            const from = this.firstShown(msgs);
+            if (!(from > 0)) return false;
+            const want = upTo == null ? from - SHOWN_STEP : Math.min(upTo, from - 1) - 20;
+            this._shown.count = msgs.length - Math.max(0, want);
+            const box = $('messages');
+            const below = box.scrollHeight - box.scrollTop;
+            this.renderMessages({ keep: true });
+            const before = box.style.scrollBehavior;
+            box.style.scrollBehavior = 'auto';
+            box.scrollTop = Math.max(0, box.scrollHeight - below);
+            box.style.scrollBehavior = before;
+            return true;
+        },
+
+        shownNode(id) {
+            const find = () => $('messages').querySelector(`.chat-message[data-id="${id}"]`);
+            const node = find();
+            if (node || !this.conv) return node;
+            const at = Store.messages(this.conv.id).findIndex(m => m.id === id);
+            if (at === -1 || !this.showEarlier(at)) return null;
+            return find();
         },
 
         attachCard(turn, box) {
@@ -1133,14 +1233,16 @@
                     if (m.model) who.appendChild(this.modelTitle(m));
                 } else {
                     const me = this.selfIdentity();
-                    who.classList.add(me.colour);
-                    const myName = el('span', 'author-name', me.name);
-                    myName.dataset.i18nSkip = '';
-                    who.appendChild(myName);
+                    if (me.anon) {
+                        who.classList.add(me.colour);
+                        const myName = el('span', 'author-name', me.name);
+                        myName.dataset.i18nSkip = '';
+                        who.appendChild(myName);
+                    }
                     if (m.edited) who.appendChild(el('span', 'author-model', t('edited')));
                     if (m.scheduled) who.appendChild(el('span', 'author-model', t('Scheduled')));
                 }
-                node.appendChild(who);
+                if (who.childNodes.length) node.appendChild(who);
             }
 
             const body = el('span', 'message-content');
@@ -1271,6 +1373,7 @@
             const crew = m.role === 'bot' ? Team.summaryNode(this, m) : null;
             if (crew) body.appendChild(crew);
             if (m.role === 'bot' && m.steerOffer && !m.steerOffer.sent && m.steerOffer.text) body.appendChild(this.steerOfferCard(m));
+            if (m.role === 'bot' && this.canCarryOn(m)) body.appendChild(this.carryCard(m));
 
 
             const made = m.role === 'bot'
@@ -1572,6 +1675,8 @@
 
         /// Spends the user's budget one leg at a time, reporting each leg's cost.
         async continueRun(turn, res) {
+            if (turn.stopped) return;
+            if (turn.noCarry && !res.background) return;
             const convId = turn.convId;
             let token = res.resumeToken;
             const research = res.research ? (turn.research || true) : null;
@@ -1590,6 +1695,7 @@
                 return;
             }
             let left = research ? Infinity : this.continueBudget(turn);
+            if (turn.manual && !(left > 0)) left = Infinity;
             if (stall == null && left <= 0) {
                 this.runNote(turn, t('That answer stopped early — the task needs more steps than one turn holds. Set “When a repo task runs out of room” in Settings and Nymbot will carry on by itself.'));
                 return;
@@ -1656,12 +1762,14 @@
                     if (stall != null && e && e.resumable && e.resumeToken && !turn.stopped
                         && stallResumes < GitRun.MAX_STALL_RESUMES) {
                         token = e.resumeToken;
+                        this.keepResume(turn, token, research);
                         continue;
                     }
                     if (e && e.resumable && e.resumeToken && stalls < LEG_STALL_WAITS_MS.length
                         && !turn.stopped) {
                         const wait = LEG_STALL_WAITS_MS[stalls++];
                         token = e.resumeToken;
+                        this.keepResume(turn, token, research);
                         legs = 0;
                         this.runNote(turn, t('That step could not go out — the gateway is busy. Nothing is lost; trying again in {n} seconds.',
                             { n: Math.round(wait / 1000) }), 'retry');
@@ -1669,6 +1777,7 @@
                         continue;
                     }
                     if (e && e.resumable) {
+                        if (e.resumeToken) this.keepResume(turn, e.resumeToken, research);
                         this.runNote(turn, t('Stopped there — the gateway stayed busy. The work so far is saved, so ask it to carry on later.'));
                         return;
                     }
@@ -1676,6 +1785,7 @@
                         this.runNote(turn, t('Stopped: carrying on could go past this chat\'s spending cap.'));
                         return;
                     }
+                    this.keepResume(turn, null);
                     this.runNote(turn, (e && e.message) || t('Could not carry on from there.'));
                     return;
                 }
@@ -1722,8 +1832,12 @@
             const convId = turn.convId;
             const label = next.modelLabel
                 || (next.pro ? ((conv.proModel || this.settings.proModel || {}).label || null) : null);
+            const rid = this.replyIdFor(next);
+            if (this.landedBefore(convId, rid)) return;
+            if (turn.lastReplyId) Store.patchMessage(convId, turn.lastReplyId, { resume: undefined });
             const more = {
-                id: Store.uid(),
+                id: rid,
+                resume: this.resumeFrom(next),
                 role: 'bot',
                 content: next.reply,
                 thinking: next.thinking || null,
@@ -1929,11 +2043,15 @@
             let after = 0;
             let draftAfter = 0;
             let alive = true;
-            turn.watch = () => { alive = false; };
+            let wake = null;
+            let missed = false;
+            const off = Chat.onProgress(eventId, () => { if (wake) wake(60); else missed = true; });
+            turn.watch = () => { alive = false; off(); if (wake) wake(0); };
             const remote = !signer && Identity.isRemote;
             const tick = async () => {
                 while (alive) {
                     let draft = null;
+                    missed = false;
                     const steps = await Chat.progress(eventId, after, {
                         signer, draftAfter,
                         onDraft: (d) => { draft = d; },
@@ -1969,7 +2087,16 @@
                         this.renderDraft(turn);
                     }
                     const fast = !!turn.draft && !turn.research;
-                    await new Promise(r => setTimeout(r, remote ? 5000 : (fast ? 600 : 2000)));
+                    await new Promise((r) => {
+                        const pause = missed ? 60 : (remote ? 5000 : (fast ? 600 : 2000));
+                        missed = false;
+                        let timer = setTimeout(() => { wake = null; r(); }, pause);
+                        wake = (ms) => {
+                            wake = null;
+                            clearTimeout(timer);
+                            timer = setTimeout(r, ms);
+                        };
+                    });
                 }
             };
             tick().catch(() => { });
@@ -2117,8 +2244,22 @@
             let follow = true;
             let placed = box.scrollTop;
             return new Promise((resolve) => {
+                const whole = () => {
+                    clearTimeout(this._typeTimer);
+                    if (this._typeFinish === whole) this._typeFinish = null;
+                    if (node.isConnected) {
+                        text.innerHTML = MD.render(target, {
+                            wrap: this.settings.codeWrap,
+                            lineNumbers: this.settings.lineNumbers,
+                            media: message.task || null
+                        });
+                        if (window.NymbotRunner) window.NymbotRunner.decorate(text);
+                    }
+                    resolve();
+                };
+                this._typeFinish = whole;
                 const tick = () => {
-                    if (!node.isConnected) { resolve(); return; }
+                    if (!node.isConnected || document.hidden) { whole(); return; }
                     if (follow && Math.abs(box.scrollTop - placed) > 2) follow = false;
                     at = Math.min(target.length, at + Math.max(2, Math.round(target.length / 90)));
                     const partial = target.slice(0, at);
@@ -2131,6 +2272,7 @@
                     if (follow) placed = this.pinReply(node);
                     if (at >= target.length) {
                         caret.remove();
+                        if (this._typeFinish === whole) this._typeFinish = null;
                         if (window.NymbotRunner) window.NymbotRunner.decorate(text);
                         resolve();
                         return;
@@ -2463,7 +2605,7 @@
                     this.runCapRefused(turn, live, mine, e, ctx);
                 } else if (e && e.offline) {
                     if (navigator.onLine === false) {
-                        Store.patchMessage(live.id, mine.id, { pending: 'offline' });
+                        Store.patchMessage(live.id, mine.id, Object.assign({ pending: 'offline' }, turn.eventId ? { sentAs: turn.eventId } : {}));
                         this.clearInflight(mine.id);
                         if (here()) this.renderMessages({ keep: true });
                     } else {
@@ -2551,6 +2693,84 @@
             this.renderCard(turn);
         },
 
+        touchTyping() {
+            if (!window.matchMedia) return false;
+            return window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-hover: hover)').matches;
+        },
+
+        enterSends() {
+            if (this.settings.sendOnEnter === false) return false;
+            return !this.touchTyping() || !!this.settings.enterToSendOnMobile;
+        },
+
+        replyIdFor(res) {
+            return res && res.wireId ? String(res.wireId).slice(0, 16) : Store.uid();
+        },
+
+        landedBefore(convId, id) {
+            if (Store.messages(convId).some(x => x.id === id)) return true;
+            const Sync = window.NymbotSync;
+            return !!(Sync && typeof Sync.graves === 'function' && Sync.graves()[id]);
+        },
+
+        resumeFrom(res) {
+            if (!res || !res.truncated || !res.resumeToken || res.background) return null;
+            return { token: res.resumeToken, at: Date.now(), research: !!res.research };
+        },
+
+        keepResume(turn, token, research) {
+            if (!turn || !turn.lastReplyId) return;
+            const last = Store.messages(turn.convId).find(x => x.id === turn.lastReplyId);
+            if (!last) return;
+            Store.patchMessage(turn.convId, last.id, {
+                resume: token ? { token, at: Date.now(), research: !!research } : undefined
+            });
+        },
+
+        canCarryOn(m) {
+            const r = m && m.resume;
+            if (!r || !r.token || m.role !== 'bot' || m.pendingTool || m.ask || m.proposal || !this.conv) return false;
+            if (Date.now() - (Number(r.at) || 0) > CARRY_FRESH_MS) return false;
+            const same = (x) => (m.askedBy && x.askedBy === m.askedBy) || (m.replyTo && x.replyTo === m.replyTo);
+            if ([...this.turns.values()].some(x => x.convId === this.conv.id
+                && ((m.askedBy && x.asked === m.askedBy) || (m.replyTo && x.runId === m.replyTo)))) return false;
+            const msgs = Store.messages(this.conv.id);
+            const at = msgs.findIndex(x => x.id === m.id);
+            return at !== -1 && !msgs.slice(at + 1).some(x => x.role === 'bot' && same(x));
+        },
+
+        carryCard(m) {
+            const card = el('div', 'steer-offer carry-offer');
+            card.appendChild(el('span', 'carry-hint', t('This task paused with more to do.')));
+            const b = el('button', 'btn btn-small', t('Carry on'));
+            b.type = 'button';
+            b.dataset.act = 'msg-carry';
+            b.dataset.id = m.id;
+            card.appendChild(b);
+            return card;
+        },
+
+        async carryOn(m) {
+            const conv = this.conv;
+            if (!conv || !this.canCarryOn(m)) return;
+            const token = m.resume.token;
+            const research = !!m.resume.research;
+            const kept = Store.patchMessage(conv.id, m.id, { resume: undefined }) || m;
+            const turn = this.beginTurn(conv, t('Carrying on where it left off'),
+                { asked: m.askedBy || null, runId: m.replyTo || null, resumed: true });
+            turn.sent = true;
+            turn.manual = true;
+            turn.lastReplyId = m.id;
+            if (m.pick) turn.pick = m.pick;
+            this.replaceMessage(kept);
+            this.renderCard(turn);
+            try {
+                await this.continueRun(turn, { truncated: true, resumeToken: token, research });
+            } finally {
+                this.endTurn(turn);
+            }
+        },
+
         async acceptReply(turn, live, res) {
             if (Array.isArray(res.plan)) turn.plan = res.plan;
             if (res.stopped) {
@@ -2560,11 +2780,14 @@
                 this.chargeFrom(live, res);
                 return;
             }
+            const rid = this.replyIdFor(res);
+            if (this.landedBefore(live.id, rid)) return Store.messages(live.id).find(x => x.id === rid) || null;
             const asked = turn.askedModel || null;
             const label = res.modelLabel
                 || (res.pro ? (((turn.pick && turn.pick.pro) || asked || live.proModel || this.settings.proModel || {}).label || null) : null);
             const reply = {
-                id: Store.uid(),
+                id: rid,
+                resume: this.resumeFrom(res),
                 role: 'bot',
                 content: res.reply,
                 thinking: res.thinking || null,
@@ -2601,6 +2824,7 @@
             if (node && lifted.length) this.renderArtifactStrip();
             if (node && this.settings.typewriter && !turn.drafted && !this.reducedMotion() && reply.content.length < 12000
                 && Store.messages(live.id).slice(-1)[0].id === reply.id) {
+                this._typeMore = !!(res.truncated || res.background);
                 await this.typeInto(node, reply);
             }
             this.chargeFrom(live, res, reply);
@@ -2791,6 +3015,14 @@
                             if (navigator.onLine === false) return;
                             const target = Store.conversation(id);
                             if (!target) break;
+                            if (m.sentAs) {
+                                const had = await this.sentBefore(target, m);
+                                if (had === 'wait') {
+                                    setTimeout(() => { this.flushPending().catch(() => { }); }, 30000);
+                                    return;
+                                }
+                                if (had) continue;
+                            }
                             const opts = Object.assign(this.carriedFrom(m.attachments, m.quote), {
                                 reuse: m, unattended: !!m.unattended, bare: !!m.bare
                             });
@@ -2804,6 +3036,26 @@
             } finally {
                 this._flushing = false;
             }
+        },
+
+        async sentBefore(conv, m) {
+            const payer = conv.anon && Anon.forConv(conv);
+            let res = null;
+            try {
+                res = await Api.claimRun(m.sentAs, { signer: payer ? Anon.signer(payer) : null, timeout: 15000 });
+            } catch (_) {
+                res = null;
+            }
+            if (!res || !res.status) return 'wait';
+            if (res.status === 404 || res.status === 400 || res.status === 403 || res.status === 405) {
+                Store.patchMessage(conv.id, m.id, { sentAs: undefined });
+                return false;
+            }
+            const kept = Store.patchMessage(conv.id, m.id, { pending: undefined, sentAs: undefined }) || m;
+            if (this.conv && this.conv.id === conv.id) this.renderMessages({ keep: true });
+            this.markInflight(conv.id, m.id, m.sentAs, m.wire || null);
+            this.claimRun(conv, kept, m.sentAs).catch(() => { });
+            return true;
         },
 
         editPending(m) {
@@ -3368,6 +3620,10 @@
                 }).catch(() => { });
             }
             if (had && turn.asked && !turn.resumed) this.clearInflight(turn.asked);
+            if (had && turn.lastReplyId && this.conv && this.conv.id === turn.convId) {
+                const last = Store.messages(turn.convId).find(x => x.id === turn.lastReplyId);
+                if (last && last.resume) this.replaceMessage(last);
+            }
             if (turn.node) {
                 turn.node.remove();
                 turn.node = null;
@@ -3649,6 +3905,12 @@
         },
 
         stop() {
+            const finish = this._typeFinish;
+            if (finish) {
+                const more = this._typeMore;
+                finish();
+                if (!more) return;
+            }
             clearTimeout(this._typeTimer);
             const conv = this.conv;
             if (!conv) return;
@@ -3659,6 +3921,7 @@
             if (!turn || turn.stopped) return;
             turn.stopped = true;
             this.stopWatchingTurn(turn);
+            this.keepResume(turn, null);
             try { turn.controller.abort(); } catch (_) { }
             if (turn.runId && turn.sent && !turn.waiting) {
                 const conv = Store.conversation(turn.convId);
@@ -3741,7 +4004,7 @@
                 return;
             }
             if (!m) return;
-            const node = $('messages').querySelector(`.chat-message[data-id="${m.id}"]`);
+            const node = this.shownNode(m.id);
             if (!node) return;
             node.scrollIntoView({ block: 'center', behavior: this.reducedMotion() ? 'auto' : 'smooth' });
             node.classList.add('is-hit');
@@ -3797,6 +4060,7 @@
                 if (had && had.p) { jobs.push(had.p); continue; }
                 if (had && now - had.at < 20000) continue;
                 const rec = { at: now, p: null };
+                const own = this.inflight().some(x => x.id === m.id);
                 let live = null;
                 const onLive = () => {
                     if (busy(m)) return null;
@@ -3823,7 +4087,12 @@
                     if (live) this.stopWatchingTurn(live);
                     turn.eventId = m.wire;
                     turn.sent = true;
-                    await this.acceptReply(turn, Store.conversation(conv.id) || conv, res);
+                    turn.noCarry = !own;
+                    try {
+                        await this.acceptReply(turn, Store.conversation(conv.id) || conv, res);
+                    } finally {
+                        this.endTurn(turn);
+                    }
                 }).catch(() => null).finally(() => { rec.p = null; rec.at = rec.running ? 0 : Date.now(); });
                 seen.set(m.wire, rec);
                 jobs.push(rec.p);
@@ -4025,6 +4294,9 @@
                 case 'msg-cap-wait':
                     this.capChoice(m, act.slice(8));
                     return;
+                case 'msg-carry':
+                    this.carryOn(m).catch(() => { });
+                    return;
                 case 'msg-steer-offer':
                     Promise.resolve(this.sendSteerOffer(m)).catch(() => { });
                     return;
@@ -4037,10 +4309,15 @@
                 case 'msg-retry':
                     if (this.retryRun(m)) return;
                     if (m.retry) {
+                        const before = Store.messages(this.conv.id);
+                        const spot = before.findIndex(x => x.id === m.id);
+                        const asked = this.askedBefore(before, spot);
+                        const again = this.carriedFrom(m.retryAttachments, m.retryQuote);
+                        if (asked && asked.content === m.retry && this.lastExchange(before, spot)) again.reuse = asked;
                         Store.deleteMessage(this.conv.id, m.id);
                         Store.bury(m.id);
                         this.renderMessages();
-                        this.send(m.retry, null, this.carriedFrom(m.retryAttachments, m.retryQuote));
+                        this.send(m.retry, null, again);
                     }
                     return;
                 case 'msg-rewind':
@@ -4063,15 +4340,27 @@
         async regenerate(botMessage) {
             const msgs = Store.messages(this.conv.id);
             const at = msgs.findIndex(m => m.id === botMessage.id);
-            let question = null;
-            for (let i = at - 1; i >= 0; i--) {
-                if (msgs[i].role === 'self') { question = msgs[i]; break; }
-            }
+            const question = this.askedBefore(msgs, at);
             if (!question) { this.toast(t('There is nothing to ask again.')); return; }
-            Store.deleteMessage(this.conv.id, botMessage.id);
-            Store.bury(botMessage.id);
-            this.renderMessages();
-            await this.send(question.content, null, this.carriedFrom(question.attachments, question.quote));
+            const again = this.carriedFrom(question.attachments, question.quote);
+            if (this.lastExchange(msgs, at)) {
+                again.reuse = question;
+                Store.deleteMessage(this.conv.id, botMessage.id);
+                Store.bury(botMessage.id);
+                this.renderMessages();
+            }
+            await this.send(question.content, null, again);
+        },
+
+        askedBefore(msgs, at) {
+            for (let i = at - 1; i >= 0; i--) {
+                if (msgs[i].role === 'self') return msgs[i];
+            }
+            return null;
+        },
+
+        lastExchange(msgs, at) {
+            return at >= 0 && !msgs.slice(at + 1).some(x => x.role === 'self' || x.role === 'bot');
         },
 
         /// Edits branch by default so the original conversation is kept.
@@ -4756,6 +5045,7 @@
                 hint.textContent = '';
             }
             $('costHintAct').hidden = !pickPro;
+            this.contextChipSoon();
             const room = text.trim() ? Caps.roomLine(this.conv, this.models) : '';
             if (room) hint.textContent = hint.textContent ? hint.textContent + ' · ' + room : room;
             const len = $('lenHint');
@@ -4882,6 +5172,8 @@
                 item.appendChild(x);
                 tray.appendChild(item);
             }
+            const blind = this.blindNote();
+            if (blind) tray.appendChild(el('span', 'attach-note', blind));
             tray.hidden = false;
         },
 
@@ -5119,6 +5411,7 @@
         // Toolbar
 
         refreshToolbar() {
+            this.railFadeSoon();
             Caps.renderBadge(this);
             const conv = this.conv || {};
             const picked = this.chatModel(conv);
@@ -5199,6 +5492,13 @@
 
             const webChip = $('chipWeb');
             webChip.classList.toggle('is-active', !!this.settings.webSearch);
+            this.refreshContextChip();
+            const tray = $('attachTray');
+            const noted = tray.querySelector('.attach-note');
+            const blind = this.blindNote();
+            if (noted && !blind) noted.remove();
+            else if (noted) noted.textContent = blind;
+            else if (blind && !tray.hidden) tray.appendChild(el('span', 'attach-note', blind));
             Research.refreshChip(this);
             Team.refreshChip(this);
 
@@ -5239,7 +5539,9 @@
                     : (media.kind === 'speech'
                         ? t('Type what to read aloud')
                         : t('Describe the picture to make')))
-                : t('Ask something, or type ? for commands');
+                : (window.matchMedia && window.matchMedia('(max-width: 520px)').matches
+                    ? t('Ask Nymbot anything')
+                    : t('Ask something, or type ? for commands'));
         },
 
         mentionOf(text) {
@@ -5273,6 +5575,165 @@
         },
 
         /// Each step adds a model call the balance pays for.
+        contextNow() {
+            if (!this.conv || this.conv.support || !this.models) return null;
+            const input = $('input');
+            return Chat.contextUse(input ? input.value : '', this.turnSettings(), this.withPick(this.conv, this.chatModel()),
+                { attachments: this.attachments, quote: this.quote }, this.models);
+        },
+
+        refreshContextChip() {
+            const chip = $('chipContext');
+            if (!chip) return;
+            let use = null;
+            try { use = this.contextNow(); } catch (_) { use = null; }
+            chip.hidden = !use;
+            if (!use) return;
+            chip.querySelector('.chip-label').textContent = t('Context') + ' ' + num(use.percent) + '%';
+            chip.classList.toggle('is-active', use.size !== 'standard' || !!use.summary);
+            chip.classList.toggle('is-full', use.percent >= CONTEXT_FULL);
+        },
+
+        contextChipSoon() {
+            clearTimeout(this._ctxChip);
+            this._ctxChip = setTimeout(() => this.refreshContextChip(), 300);
+        },
+
+        openContext() {
+            if (!this.conv || this.conv.support) return;
+            if (!this.renderContext()) return;
+            this.openModal('modalContext');
+        },
+
+        renderContext() {
+            let use = null;
+            try { use = this.contextNow(); } catch (_) { use = null; }
+            if (!use) return false;
+            const bar = $('ctxBar');
+            const legend = $('ctxLegend');
+            bar.textContent = '';
+            legend.textContent = '';
+            const names = {
+                system: t("Nymbot's instructions"), standing: t('Your instructions and memory'),
+                summary: t('Summary of earlier messages'), messages: t('Messages'), files: t('Files'),
+                message: t('This message'), extras: t('Pictures, links and search')
+            };
+            for (const key of Object.keys(names)) {
+                const n = use.parts[key] || 0;
+                if (!n) continue;
+                const seg = el('span', 'ctx-seg ctx-seg-' + key);
+                seg.style.setProperty('flex-grow', String(n));
+                bar.appendChild(seg);
+                const row = el('li', 'ctx-row');
+                row.appendChild(el('span', 'ctx-dot ctx-seg-' + key));
+                row.appendChild(el('span', 'ctx-name', names[key]));
+                row.appendChild(el('span', 'ctx-n', num(n)));
+                legend.appendChild(row);
+            }
+            const free = el('span', 'ctx-seg ctx-seg-free');
+            free.style.setProperty('flex-grow', String(Math.max(0, use.limit - use.used)));
+            bar.appendChild(free);
+            const total = t('{used} of {limit} tokens ({percent}%)', { used: num(use.used), limit: num(use.limit), percent: num(use.percent) });
+            bar.setAttribute('aria-label', total);
+            $('ctxTotal').textContent = total;
+            const outside = $('ctxOutside');
+            outside.hidden = !use.outside;
+            outside.textContent = use.outside === 1
+                ? t('1 earlier message is outside what Nymbot reads.')
+                : t('{n} earlier messages are outside what Nymbot reads.', { n: num(use.outside) });
+
+            const sizeBlock = $('ctxSizeBlock');
+            const sizes = $('ctxSizes');
+            sizeBlock.hidden = !use.sizes;
+            sizes.textContent = '';
+            if (use.sizes) {
+                const labels = { short: t('Short'), standard: t('Standard'), long: t('Long') };
+                for (const name of Chat.CONTEXT_SIZES) {
+                    const spec = use.sizes[name];
+                    const btn = el('button', 'ctx-size' + (use.size === name ? ' is-active' : ''));
+                    btn.type = 'button';
+                    btn.dataset.act = 'context-size';
+                    btn.dataset.size = name;
+                    btn.setAttribute('role', 'radio');
+                    btn.setAttribute('aria-checked', use.size === name ? 'true' : 'false');
+                    btn.appendChild(el('span', 'ctx-size-name', labels[name]));
+                    btn.appendChild(el('span', 'ctx-size-hint', t('Up to {n} messages, about {k} tokens.', {
+                        n: num(spec.turns), k: Math.max(1, Math.round(spec.chars / use.perToken / 1000)) + 'K'
+                    })));
+                    sizes.appendChild(btn);
+                }
+            }
+
+            const compactBlock = $('ctxCompactBlock');
+            compactBlock.hidden = !use.compact;
+            if (use.compact) {
+                const busy = this._compacting === this.conv.id;
+                const live = this.turnsIn(this.conv.id).length > 0;
+                const btn = $('ctxCompact');
+                btn.textContent = busy ? t('Compacting…') : t('Compact now');
+                btn.disabled = busy || live || !use.compact.ready;
+                $('ctxCompactHint').textContent = use.compact.ready || busy
+                    ? t('Summarizes the older messages so replies cost less. The messages stay on screen.')
+                    : t('There is not enough to compact yet.');
+            }
+
+            const summary = $('ctxSummary');
+            summary.hidden = !use.summary;
+            $('ctxSummaryText').textContent = use.summary ? use.summary.text : '';
+            return true;
+        },
+
+        contextShown() {
+            const modal = $('modalContext');
+            return !!modal && !modal.hidden;
+        },
+
+        setContextSize(size) {
+            if (!this.conv || Chat.CONTEXT_SIZES.indexOf(size) === -1) return;
+            this.conv = this.patchCurrent({ contextSize: size === 'standard' ? null : size });
+            this.refreshContextChip();
+            this.updateHints();
+            if (this.contextShown()) this.renderContext();
+        },
+
+        async compactNow() {
+            const conv = this.conv;
+            if (!conv || conv.support || this._compacting) return;
+            if (this.freeOnly()) {
+                this.toast(t('Compacting needs credits.'));
+                return;
+            }
+            if (this.turnsIn(conv.id).length) return;
+            const here = () => !!this.conv && this.conv.id === conv.id;
+            this._compacting = conv.id;
+            if (this.contextShown()) this.renderContext();
+            let res;
+            try {
+                res = await Chat.compact(this.withPick(conv, this.chatModel()), this.turnSettings());
+            } catch (_) {
+                res = { ok: false, error: t('Compacting did not finish. Try again.') };
+            }
+            this._compacting = null;
+            const list = Store.messages(conv.id);
+            let last = null;
+            for (let i = list.length - 1; i >= 0 && !last; i--) {
+                if (list[i] && list[i].role === 'bot' && !list[i].pending) last = list[i];
+            }
+            if (res.ok && last) {
+                Store.patchMessage(conv.id, last.id, { chanSummary: res.summary });
+                this.note(t('Earlier messages were summarized here. Nymbot reads the summary and the messages after it.'), conv.id);
+                this.toast(t('Earlier messages summarized.'));
+                this.refreshBalance().catch(() => { });
+            } else {
+                this.toast(res.ok ? t('Compacting did not finish. Try again.') : res.error);
+            }
+            if (here()) {
+                this.refreshContextChip();
+                this.updateHints();
+                if (this.contextShown()) this.renderContext();
+            }
+        },
+
         cycleEffort(to) {
             const order = ['normal', 'careful', 'deep'];
             const at = order.indexOf(Chat.effortOf(this.conv));
@@ -5337,12 +5798,63 @@
         },
 
         restoreLibrary() {
-            if (Store.read('libraryOpen', true) !== false) return;
             const links = $('sidebarLinks');
             const head = $('libraryToggle');
             if (!links || !head) return;
-            links.hidden = true;
-            head.setAttribute('aria-expanded', 'false');
+            const open = Store.read('libraryOpen', false) === true;
+            links.hidden = !open;
+            head.setAttribute('aria-expanded', open ? 'true' : 'false');
+        },
+
+        sidebarDocked() {
+            return !(window.matchMedia && window.matchMedia('(max-width: 720px)').matches);
+        },
+
+        restoreSidebar() {
+            const side = $('sidebar');
+            if (!side) return;
+            side.classList.toggle('is-collapsed', Store.read('sidebarCollapsed', false) === true);
+            this.refreshSidebarToggle();
+            if (window.matchMedia && !this._sidebarWatch) {
+                this._sidebarWatch = window.matchMedia('(max-width: 720px)');
+                const again = () => this.refreshSidebarToggle();
+                if (this._sidebarWatch.addEventListener) this._sidebarWatch.addEventListener('change', again);
+                else if (this._sidebarWatch.addListener) this._sidebarWatch.addListener(again);
+            }
+        },
+
+        refreshSidebarToggle() {
+            const button = $('sidebarToggle');
+            const side = $('sidebar');
+            if (!button || !side) return;
+            if (!this.sidebarDocked()) {
+                button.setAttribute('aria-label', t('Chats'));
+                button.removeAttribute('title');
+                button.removeAttribute('aria-expanded');
+                return;
+            }
+            const shown = !side.classList.contains('is-collapsed');
+            const label = shown ? t('Hide sidebar') : t('Show sidebar');
+            button.setAttribute('aria-label', label);
+            button.title = label;
+            button.setAttribute('aria-expanded', shown ? 'true' : 'false');
+        },
+
+        railFade() {
+            const rail = $('toolbarRail');
+            if (!rail) return;
+            const max = rail.scrollWidth - rail.clientWidth;
+            const at = Math.abs(rail.scrollLeft);
+            rail.classList.toggle('more-start', max > 1 && at > 1);
+            rail.classList.toggle('more-end', max > 1 && at < max - 1);
+        },
+
+        railFadeSoon() {
+            if (this._railFadeQueued) return;
+            this._railFadeQueued = true;
+            const run = () => { this._railFadeQueued = false; this.railFade(); };
+            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+            else setTimeout(run, 0);
         },
 
         groupChips() {
@@ -5806,6 +6318,29 @@
             return true;
         },
 
+        modelCaps(m) {
+            if (!m || m.command || (m.kind || 'chat') !== 'chat') return [];
+            const caps = [];
+            if (m.vision === true) caps.push({ text: m.video ? t('sees images and video') : t('sees images') });
+            else if (m.vision === false) caps.push({ text: t('text only'), off: true });
+            if (m.reasoning) caps.push({ text: t('reasoning') });
+            const ctx = Number(m.context) || 0;
+            if (ctx >= 1000) {
+                caps.push({ text: ctx >= 1000000
+                    ? t('{n}M context', { n: Math.round(ctx / 100000) / 10 })
+                    : t('{n}K context', { n: Math.round(ctx / 1000) }) });
+            }
+            return caps;
+        },
+
+        blindNote() {
+            if (!this.attachments.some(a => a.kind === 'image')) return '';
+            const pro = this.chatModel().pro;
+            const row = pro && pro.key ? this.catalogRow(pro.key) : null;
+            if (!row || (row.kind || 'chat') !== 'chat' || row.vision !== false) return '';
+            return t('{name} cannot see pictures, so it would answer without this one. Pick a model marked "sees images" to have it looked at.', { name: row.label || pro.key });
+        },
+
         setModelFilter(filter) {
             this.modelFilter = filter || 'all';
             for (const b of document.querySelectorAll('#modelFilters .pill')) {
@@ -5977,6 +6512,12 @@
                     if (m.edit) name.appendChild(el('span', 'model-edit', m.needsImage ? t('Edits a picture you send') : t('Can also edit a picture you send')));
                     const rates = own ? null : this.modelRates(m);
                     if (rates) name.appendChild(el('span', 'model-rates', rates));
+                    const caps = own ? [] : this.modelCaps(m);
+                    if (caps.length) {
+                        const strip = el('span', 'model-caps');
+                        for (const cap of caps) strip.appendChild(el('span', 'model-cap' + (cap.off ? ' is-off' : ''), cap.text));
+                        name.appendChild(strip);
+                    }
                     if (blocked) name.appendChild(el('span', 'model-taken', taken.note));
                     row.appendChild(name);
                     if (own) {
@@ -6945,7 +7486,7 @@
         },
 
         jumpToMessage(id) {
-            const node = $('messages').querySelector(`.chat-message[data-id="${id}"]`);
+            const node = this.shownNode(id);
             if (!node) return;
             node.scrollIntoView({ block: 'center' });
             node.classList.add('is-hit');
@@ -7079,6 +7620,8 @@
             $('setCodeWrap').checked = !!s.codeWrap;
             $('setMotion').checked = !!s.reduceMotion;
             $('setEnter').checked = s.sendOnEnter !== false;
+            $('setEnterTouch').checked = !!s.enterToSendOnMobile;
+            $('setEnterTouchField').hidden = !this.touchTyping();
             $('setEstimate').checked = s.showTokenEstimate !== false;
             $('setSound').checked = !!s.soundOnReply;
             $('setHaptic').checked = !!s.hapticOnReply;
@@ -7107,7 +7650,7 @@
             $('setRate').value = String(s.speechRate || 1);
             $('setAutoDelete').value = String(s.autoDeleteDays || 0);
             $('setAutoContinue').value = String(s.autoContinue || 0);
-            $('setBackground').checked = s.backgroundJobs === true;
+            $('setBackground').checked = s.backgroundJobs !== false;
             $('setServerSchedules').checked = s.serverSchedules === true;
             $('setScheduleDailyCap').value = String(Background ? Background.dailyCap(this) : 50);
             $('setProgress').checked = s.showProgress !== false;
@@ -7172,6 +7715,7 @@
                 codeWrap: $('setCodeWrap').checked,
                 reduceMotion: $('setMotion').checked,
                 sendOnEnter: $('setEnter').checked,
+                enterToSendOnMobile: $('setEnterTouch').checked,
                 showTokenEstimate: $('setEstimate').checked,
                 soundOnReply: $('setSound').checked,
                 hapticOnReply: $('setHaptic').checked,
@@ -7190,7 +7734,7 @@
                 speechRate: Number($('setRate').value) || 1,
                 autoDeleteDays: Number($('setAutoDelete').value) || 0,
                 autoContinue: Number($('setAutoContinue').value) || 0,
-                backgroundJobs: bgOn ? true : (bgWas === true || bgWas === false ? false : bgWas),
+                backgroundJobs: bgOn ? (bgWas === false ? true : bgWas) : false,
                 serverSchedules: schedulesOn,
                 scheduleDailyCap: Number($('setScheduleDailyCap').value) || 50,
                 showProgress: $('setProgress').checked,
@@ -7550,6 +8094,9 @@
                 list.addEventListener('scroll', () => this.updateConvFade(), { passive: true });
                 if (window.ResizeObserver) new ResizeObserver(() => this.updateConvFade()).observe(list);
                 window.addEventListener('resize', () => this.updateConvFade());
+                window.addEventListener('resize', () => this.railFadeSoon());
+                const rail = $('toolbarRail');
+                if (rail) rail.addEventListener('scroll', () => this.railFade(), { passive: true });
             }
             const left = list.scrollHeight - list.scrollTop - list.clientHeight;
             fade.classList.toggle('is-visible', list.clientHeight > 0 && left > 2);
@@ -10934,7 +11481,8 @@
                 'rename-chat': 'pencil', 'pin-chat': 'pin', 'archive-chat': 'archive', 'fork-chat': 'branch',
                 'open-system': 'person', 'open-tags': 'workspace', 'open-stats': 'chart', 'open-caps': 'wallet', 'open-policy': 'tools',
                 'export-md': 'artifacts', 'export-txt': 'terse', 'export-json': 'code',
-                'copy-transcript': 'copy', 'share-chat': 'link', 'clear-chat': 'broom', 'delete-chat': 'close'
+                'copy-transcript': 'copy', 'share-chat': 'link', 'clear-chat': 'broom', 'delete-chat': 'trash',
+                'export-menu': 'save'
             };
             menu.querySelectorAll('button[data-act]').forEach((button) => {
                 const name = icons[button.dataset.act];
@@ -10969,10 +11517,27 @@
             menu.style.top = '';
             menu.style.left = '';
             this.menuConvId = null;
+            this.foldExports(false);
         },
 
         menuChat() {
             return (this.menuConvId && Store.conversation(this.menuConvId)) || this.conv;
+        },
+
+        foldExports(open) {
+            const group = $('menuExports');
+            const head = $('menuExport');
+            if (!group || !head) return;
+            group.hidden = !open;
+            head.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (!open) return;
+            const menu = $('chatMenu');
+            if (menu && menu.classList.contains('is-floating')) {
+                const box = menu.getBoundingClientRect();
+                if (box.bottom > innerHeight - 8) menu.style.top = Math.max(8, innerHeight - box.height - 8) + 'px';
+            }
+            const last = group.lastElementChild;
+            if (last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
         },
 
         /// Keeps the on-screen copy in step when it is the same chat.
@@ -11206,6 +11771,14 @@
 
         /// On a phone the drawer covers its button, so the scrim is its way out.
         toggleSidebar(force) {
+            if (force === undefined && window.matchMedia && !window.matchMedia('(max-width: 720px)').matches) {
+                const hide = !$('sidebar').classList.contains('is-collapsed');
+                $('sidebar').classList.toggle('is-collapsed', hide);
+                Store.write('sidebarCollapsed', hide);
+                this.refreshSidebarToggle();
+                this.railFadeSoon();
+                return;
+            }
             const open = force === undefined
                 ? !$('sidebar').classList.contains('is-open')
                 : force;
@@ -11401,6 +11974,8 @@
         ask(options) {
             const o = options || {};
             this.settleDialog(false);
+            const from = document.activeElement;
+            this._dialogFrom = from && from !== document.body ? from : null;
             $('dialogTitle').textContent = o.title || '';
             const body = $('dialogBody');
             body.textContent = o.body || '';
@@ -11475,6 +12050,15 @@
             this._dialogResolve = null;
             $('dialog').hidden = true;
             $('dialogScrim').hidden = true;
+            const from = this._dialogFrom;
+            this._dialogFrom = null;
+            setTimeout(() => {
+                if (this.dialogOpen() || !from || !from.isConnected || typeof from.focus !== 'function') return;
+                const now = document.activeElement;
+                if (now && now !== document.body && !$('dialog').contains(now)) return;
+                if (from.closest && from.closest('[hidden], [inert]')) return;
+                from.focus({ preventScroll: true });
+            }, 0);
             if (ok === 'alt') {
                 resolve('alt');
                 return;
@@ -11483,6 +12067,19 @@
         },
 
         dialogOpen() { return !$('dialog').hidden; },
+
+        holdDialogFocus(e) {
+            const box = $('dialog');
+            const stops = [...box.querySelectorAll('input, select, textarea, button, [href], [tabindex]:not([tabindex="-1"])')]
+                .filter(n => !n.disabled && n.getClientRects().length);
+            if (!stops.length) { e.preventDefault(); return; }
+            const first = stops[0];
+            const last = stops[stops.length - 1];
+            const now = document.activeElement;
+            if (!box.contains(now)) { e.preventDefault(); first.focus(); return; }
+            if (e.shiftKey && now === first) { e.preventDefault(); last.focus(); return; }
+            if (!e.shiftKey && now === last) { e.preventDefault(); first.focus(); }
+        },
 
         modalStatus(id, text, kind) {
             const node = $(id);
@@ -11670,6 +12267,7 @@
                 'open-tags': () => { const c = this.menuChat(); this.closeChatMenu(); this.openTags(c); },
                 'open-stats': () => { const c = this.menuChat(); this.closeChatMenu(); this.openStats(c); },
                 'open-caps': () => { const c = this.menuChat(); this.closeChatMenu(); Caps.openEditor(this, c); },
+                'export-menu': () => { const group = $('menuExports'); this.foldExports(!!(group && group.hidden)); },
                 'export-md': () => { const c = this.menuChat(); this.closeChatMenu(); Exporter.conversation(c, 'md'); },
                 'export-txt': () => { const c = this.menuChat(); this.closeChatMenu(); Exporter.conversation(c, 'txt'); },
                 'export-json': () => { const c = this.menuChat(); this.closeChatMenu(); Exporter.conversation(c, 'json'); },
@@ -11764,6 +12362,9 @@
                 'skill-reset': () => window.NymbotSkills.resetForm(this),
                 'open-pinned': () => this.openPinned(),
                 'cycle-effort': () => this.cycleEffort(),
+                'open-context': () => this.openContext(),
+                'context-size': (target) => this.setContextSize(target.dataset.size),
+                'context-compact': () => this.compactNow(),
                 'open-memory': () => this.openMemory(),
                 'memory-save': () => this.saveMemory(),
                 'memory-reset': () => this.resetMemoryForm(),
@@ -11778,6 +12379,7 @@
                 'cost-add': (target) => this.openCredits({ tier: target.dataset.tier === 'pro' ? 'pro' : 'standard' }),
                 'model-add-pro': () => this.runOffer('add-pro'),
                 'toggle-research': () => Research.toggle(this),
+                'show-earlier': () => this.showEarlier(),
                 'toggle-web': () => {
                     this.saveSettings({ webSearch: !this.settings.webSearch });
                     this.refreshToolbar();
@@ -11947,21 +12549,37 @@
             for (const m of document.querySelectorAll('.modal')) watch.observe(m, { attributes: true, attributeFilter: ['hidden'] });
             $('dialogScrim').addEventListener('click', () => this.settleDialog(false));
 
+            window.addEventListener('storage', (e) => this.otherTab(e));
+
+            window.addEventListener('nymbot:chats-trimmed', (e) => {
+                const n = (e && e.detail && e.detail.count) || 1;
+                clearTimeout(this._trimNote);
+                this._trimNote = setTimeout(() => {
+                    this.toast(n === 1
+                        ? t('This device keeps 500 chats, so the oldest unpinned one was removed here.')
+                        : t('This device keeps 500 chats, so the {n} oldest unpinned ones were removed here.', { n }));
+                    this.renderList();
+                }, 50);
+            });
+
             document.addEventListener('keydown', (e) => {
                 const mod = e.metaKey || e.ctrlKey;
                 const inField = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || ''))
                     || !!(e.target.closest && e.target.closest('[contenteditable="true"]'));
+
+                if (e.key === 'Tab' && this.dialogOpen()) { this.holdDialogFocus(e); return; }
 
                 if (e.key === 'Escape') {
                     if (e.shiftKey && this.sending) { this.stop(); return; }
                     if (this._appleCancel) { this.cancelAppleSignIn(); return; }
                     if (this.dictation && !this.dialogOpen()) { this.cancelDictation(); return; }
                     if (this.dialogOpen()) this.settleDialog(false);
-                    else if (this.artifact && !document.querySelector('.modal:not([hidden])')
-                        && $('palette').hidden) this.closeArtifact();
                     else if (!$('palette').hidden) this.closePalette();
-                    else if (!$('findBar').hidden && document.activeElement === $('findInput')) this.closeFind();
+                    else if (document.querySelector('.modal:not([hidden])')) this.closeTop();
+                    else if (!$('chatMenu').hidden) this.closeChatMenu();
                     else if ($('suggest').hidden === false) this.hideSuggest();
+                    else if (!$('findBar').hidden && document.activeElement === $('findInput')) this.closeFind();
+                    else if (this.artifact) this.closeArtifact();
                     else this.closeTop();
                     return;
                 }
@@ -11971,6 +12589,7 @@
                 if (mod && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); this.openFind(); return; }
                 if (mod && (e.key.toLowerCase() === 'n' || (e.shiftKey && e.key.toLowerCase() === 'o'))) { e.preventDefault(); this.open(this.newConversation()); return; }
                 if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); this.toggleSidebar(); return; }
+                if (mod && !e.shiftKey && !e.altKey && e.key === '\\') { e.preventDefault(); this.toggleSidebar(); return; }
                 if (mod && e.shiftKey && e.key.toLowerCase() === 'm') { e.preventDefault(); this.paidOnly(() => this.openModels())(); return; }
                 if (mod && e.shiftKey && e.key.toLowerCase() === 'g') { e.preventDefault(); this.paidOnly(() => this.openRepos())(); return; }
                 if (mod && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); this.openPrompts(); return; }
@@ -12050,7 +12669,7 @@
                     this.send();
                     return;
                 }
-                if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && this.settings.sendOnEnter !== false) {
+                if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && this.enterSends()) {
                     e.preventDefault();
                     this.send();
                     return;

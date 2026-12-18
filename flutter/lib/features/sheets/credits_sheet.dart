@@ -173,7 +173,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
             const SizedBox(height: 4),
             Text(
               t('{n} sats per credit', {'n': figure(NymbotConfig.satsPerCredit[tier] ?? 10)}),
-              style: const TextStyle(fontSize: 12, color: NymbotColors.lightning),
+              style: TextStyle(fontSize: 12, color: Theme.of(context).lightning),
             ),
             const SizedBox(height: 10),
             SizedBox(
@@ -347,7 +347,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
               if (app.creditsCredited(n, _tier) > n)
                 Text(
                   t('+{n} bonus', {'n': figure(app.creditsCredited(n, _tier) - n)}),
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: NymbotColors.lightning),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Theme.of(context).lightning),
                 ),
             ],
           ),

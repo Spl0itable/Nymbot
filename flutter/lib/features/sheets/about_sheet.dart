@@ -140,7 +140,7 @@ Color buildIntegrityColor(ThemeData theme, BuildIntegrityState state) =>
       BuildIntegrityState.provenanceUnreachable ||
       BuildIntegrityState.notPublished ||
       BuildIntegrityState.storeRepackaged =>
-        NymbotColors.lightning,
+        theme.lightning,
       BuildIntegrityState.unsupported => theme.colorScheme.onSurface,
     };
 
@@ -446,7 +446,7 @@ class _AboutSheetState extends State<_AboutSheet> {
         case CanaryState.stale:
           if (r.overdue) {
             status = t('Update overdue');
-            color = NymbotColors.lightning;
+            color = theme.lightning;
             note = t('The canary was not refreshed on schedule, so a silenced '
                 'request such as a National Security Letter or FISA order '
                 'cannot be ruled out.');
@@ -468,7 +468,7 @@ class _AboutSheetState extends State<_AboutSheet> {
               'key. Do not trust this canary.');
         case CanaryState.unsigned:
           status = t('Not signed yet');
-          color = NymbotColors.lightning;
+          color = theme.lightning;
           note = t('The canary has not been signed by the Nymbot developer '
               'yet, so it does not vouch for anything.');
       }

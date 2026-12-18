@@ -48,6 +48,7 @@ import 'compose_controller.dart';
 import 'sheets/bots_sheet.dart';
 import 'sheets/compare_sheet.dart';
 import 'sheets/connectors_sheet.dart';
+import 'sheets/context_sheet.dart';
 import 'progress_lines.dart';
 import 'research_view.dart';
 import 'run_card.dart';
@@ -165,7 +166,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const double _tasksBadgeRoom = 36;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _drawerKey = GlobalKey<_ChatDrawerState>();
+  static const _sidebarHiddenKey = 'sidebarHidden';
   bool _drawerOpen = false;
+  bool _sidebarHidden = false;
   // Styles markdown in the composer as you type.
   final _input = MarkdownEditingController();
   late final _inputFocus = FocusNode(onKeyEvent: _composerKey);
@@ -213,6 +216,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _mouse = mousePointer();
+    _sidebarHidden = AppScope.read(context).store.getBool(_sidebarHiddenKey);
     mouseTracker.addListener(_mouseChanged);
     _scroll.addListener(() {
       if (!_scroll.hasClients) return;
@@ -250,7 +254,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         if (mounted) unawaited(showCreditsSheet(context));
       };
       unawaited(Incoming.listen(_incoming));
+      _focusComposer();
     });
+  }
+
+  void _focusComposer() {
+    if (!mounted || !desktopLayout(context) || !mousePointer()) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    _inputFocus.requestFocus();
+  }
+
+  void _toggleSidebar() {
+    if (!desktopLayout(context)) {
+      final scaffold = _scaffoldKey.currentState;
+      if (scaffold == null) return;
+      if (scaffold.isDrawerOpen) {
+        scaffold.closeDrawer();
+      } else {
+        scaffold.openDrawer();
+      }
+      return;
+    }
+    _holdBottom();
+    setState(() => _sidebarHidden = !_sidebarHidden);
+    unawaited(AppScope.read(context).store.setBool(_sidebarHiddenKey, _sidebarHidden));
+  }
+
+  double _tasksRoom() {
+    final width = MediaQuery.sizeOf(context).width;
+    return desktopLayout(context) && !_sidebarHidden ? width - kSidebarWidth - 1 : width;
   }
 
   @override
@@ -260,8 +292,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!identical(app, _app)) {
       _app?.modelNote.removeListener(_sayModel);
       app.modelNote.addListener(_sayModel);
+      _app?.landed.removeListener(_replyLanded);
+      app.landed.addListener(_replyLanded);
     }
     _app = app;
+  }
+
+  void _replyLanded() {
+    final app = _app;
+    final got = app?.landed.value;
+    if (app == null || got == null || !mounted) return;
+    unawaited(_landed(app, got.conv));
   }
 
   void _sayModel() {
@@ -570,6 +611,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     _app?.modelNote.removeListener(_sayModel);
+    _app?.landed.removeListener(_replyLanded);
     RunOutputs.toComposer.removeListener(_takeRunOutput);
     Incoming.stop();
     WidgetsBinding.instance.removeObserver(this);
@@ -596,11 +638,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final mouse = mousePointer();
     if (mouse == _mouse) return;
     _mouse = mouse;
-    if (!mounted || !mouse || !_atBottom.value || !_scroll.hasClients) return;
+    if (mounted) setState(() {});
+    if (!mounted || !mouse) return;
+    _holdBottom();
+  }
+
+  void _holdBottom() {
+    if (!_atBottom.value || !_scroll.hasClients) return;
     final position = _scroll.position;
     if (position is! _ThreadPosition) return;
     position.holdEnd = position.pixels;
     WidgetsBinding.instance.addPostFrameCallback((_) => position.holdEnd = null);
+  }
+
+  void _setTasksOpen(bool open) {
+    if (_tasksOpen == open) return;
+    _holdBottom();
+    setState(() => _tasksOpen = open);
   }
 
   void _toBottom({bool animate = true}) {
@@ -633,6 +687,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _openActions = null;
     _stopReveal();
     _settleBottom(++_settling, 8);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focusComposer());
+  }
+
+  void _toggleActions(String id) {
+    final opening = _openActions != id;
+    setState(() => _openActions = opening ? id : null);
+    if (!opening) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _keys[id]?.currentContext;
+      if (!mounted || ctx == null) return;
+      Scrollable.ensureVisible(ctx,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: reducedMotion(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 180));
+    });
   }
 
   void _stopReveal() {
@@ -1227,6 +1297,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     both(LogicalKeyboardKey.keyK, _palette);
     both(LogicalKeyboardKey.keyN, () => app.newConversation());
+    both(LogicalKeyboardKey.backslash, _toggleSidebar);
     both(LogicalKeyboardKey.keyF, () => setState(() => _findTerm = ''));
     both(LogicalKeyboardKey.keyF, () => _openSearch(), shift: true);
     both(LogicalKeyboardKey.keyM, () => showModelsSheet(context), shift: true);
@@ -1243,8 +1314,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     bindings[const SingleActivator(LogicalKeyboardKey.escape)] = () {
       if (_findTerm != null) {
         setState(() => _findTerm = null);
-      } else if (_tasksOpen && tasksBeside(context)) {
-        setState(() => _tasksOpen = false);
+      } else if (_tasksOpen && tasksBeside(context, room: _tasksRoom())) {
+        _setTasksOpen(false);
       }
     };
     bindings[const SingleActivator(LogicalKeyboardKey.escape, shift: true)] =
@@ -1376,9 +1447,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   String _composerHint(Map<String, dynamic>? media,
-      [List<Attachment> attachments = const []]) {
+      [List<Attachment> attachments = const [], bool? enterSends]) {
     if (PictureEdit.pinnedImage(media) && PictureEdit.hasPicture(attachments)) {
       return PictureEdit.hint();
+    }
+    if (media == null && enterSends != null) {
+      return t('Ask something, or type ? for commands. {keys} sends.',
+          {'keys': enterSends ? 'Enter' : shortcutLabel('Enter')});
+    }
+    if (media == null && MediaQuery.sizeOf(context).width <= 520) {
+      return t('Ask Nymbot anything');
     }
     if (media == null) return t('Ask something, or type ? for commands');
     return switch (media['kind']) {
@@ -1529,8 +1607,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } else {
       _toBottom();
     }
-    if (!mounted || !went) return;
-    await _landed(app, asked);
   }
 
   Future<String> _capPrompt(CapPrompt prompt) async {
@@ -1648,13 +1724,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           if (saved != null) _sayUndo(t('Remembered.'), () => app.deleteMemory(saved.id));
         }
       case MessageAction.retry:
-        if (m.retryEvent != null) {
-          await app.retryMessage(m);
-          return;
-        }
-        final again = m.retry;
-        await app.deleteMessage(m);
-        if (again != null) await _send(again);
+        await app.retryMessage(m);
+        _toReply();
       case MessageAction.rewind:
         await _rewind(m);
       case MessageAction.delete:
@@ -2067,10 +2138,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _tasksOpen = false;
 
   void _openTasks(BuildContext context) {
-    if (tasksBeside(context)) {
-      setState(() => _tasksOpen = !_tasksOpen);
+    if (tasksBeside(context, room: _tasksRoom())) {
+      _setTasksOpen(!_tasksOpen);
       return;
     }
+    _setTasksOpen(false);
     unawaited(showTasksSheet(context, onJump: _jumpFromTasks));
   }
 
@@ -2156,7 +2228,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
 
     final desktop = desktopLayout(context);
+    final docked = desktop && !_sidebarHidden;
     final size = MediaQuery.sizeOf(context);
+    final tasksShown = _tasksOpen && tasksBeside(context, room: _tasksRoom());
     final regions = DuoRegions.of(context);
     final strip = desktop ? null : duoOuterStrip(regions, size);
     final barClear = strip != null
@@ -2167,7 +2241,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 regions) -
             MediaQuery.paddingOf(context).right;
     final searchName = t('Search');
-    final barRoom = (desktop ? size.width - kSidebarWidth - 1 : size.width - kToolbarHeight) -
+    final barRoom = (docked ? size.width - kSidebarWidth - 1 : size.width) -
+        kToolbarHeight -
         barClear -
         2 * NavigationToolbar.kMiddleSpacing -
         kMinInteractiveDimension -
@@ -2186,7 +2261,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       child: Focus(
         autofocus: true,
         skipTraversal: true,
-        child: _beside(desktop, DuoRailFrame(
+        child: _beside(docked, DuoRailFrame(
           strip: strip,
           rail: (context) => _duoRail(context, app),
           child: Scaffold(
@@ -2197,11 +2272,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               : _ChatDrawer(
                   key: _drawerKey,
                   onJump: _jumpFromLibrary,
+                  onMenu: _rowMenu,
                   railed: strip != null),
           drawerEdgeDragWidth: desktop ? null : MediaQuery.sizeOf(context).width * 0.5,
           appBar: AppBar(
             actionsPadding:
                 barClear > 0 ? EdgeInsets.only(right: barClear) : null,
+            leading: desktop
+                ? IconButton(
+                    key: const ValueKey('sidebar-toggle'),
+                    icon: const NymGlyph('menu', size: 20),
+                    tooltip: docked ? t('Hide sidebar') : t('Show sidebar'),
+                    onPressed: _toggleSidebar,
+                  )
+                : null,
             title: Semantics(
               button: true,
               hint: t('Rename this chat'),
@@ -2212,6 +2296,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 48),
                   child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Flexible(
                         child: Text(
@@ -2223,12 +2308,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                       ),
                       if (conv?.pinned ?? false)
-                        const Padding(
-                          padding: EdgeInsets.only(left: 6),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 6),
                           child: NymGlyph('pin',
                               size: 14,
                               filled: true,
-                              color: NymbotColors.lightning),
+                              color: Theme.of(context).lightning),
                         ),
                       if (conv != null) CapBadge(conv: conv),
                     ],
@@ -2238,7 +2323,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             actions: strip != null ? const [] : [
               TasksButton(
-                  open: _tasksOpen,
+                  open: tasksShown,
                   labelled: wideBar,
                   onPressed: () => _openTasks(context)),
               LabelButton(
@@ -2250,17 +2335,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 plain: true,
                 onPressed: () => _openSearch(),
               ),
-              IconButton(
-                icon: const NymGlyph('more', size: 20, filled: true),
-                tooltip: t('Chat options'),
-                onPressed: () => _menu(app),
+              Builder(
+                builder: (button) => IconButton(
+                  key: const ValueKey('header-more'),
+                  icon: const NymGlyph('more', size: 20, filled: true),
+                  tooltip: t('Chat options'),
+                  onPressed: () => _menu(app, at: chatMenuAnchor(button)),
+                ),
               ),
             ],
           ),
           body: TasksSplit(
             open: _tasksOpen,
             onJump: _jumpFromTasks,
-            onClose: () => setState(() => _tasksOpen = false),
+            onClose: () => _setTasksOpen(false),
             child: Column(
             children: [
               const NoticeBanner(),
@@ -2275,6 +2363,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 Builder(builder: (context) => _findBar(context, AppScope.of(context))),
               Expanded(
                 child: Stack(
+                  fit: StackFit.expand,
                   children: [
                     Positioned.fill(
                         child: Builder(
@@ -2343,7 +2432,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ]);
     }
     return DuoRail(pinned: nymbotRailBalance(context), children: [
-      TasksButton(open: _tasksOpen, onPressed: () => _openTasks(context)),
+      TasksButton(
+          open: _tasksOpen && tasksBeside(context, room: _tasksRoom()),
+          onPressed: () => _openTasks(context)),
       DuoRailButton(
         key: const ValueKey('duo-search'),
         icon: const NymGlyph('search', size: 20),
@@ -2369,7 +2460,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           SizedBox(
             key: const ValueKey('docked-sidebar'),
             width: kSidebarWidth,
-            child: _ChatDrawer(onJump: _jumpFromLibrary, docked: true),
+            child: _ChatDrawer(
+                onJump: _jumpFromLibrary, onMenu: _rowMenu, docked: true),
           ),
           const VerticalDivider(width: 1),
         ],
@@ -2545,7 +2637,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final previous = messages[j - 1];
       final together = previous.role == m.role &&
           (m.role == ChatRole.self || m.role == ChatRole.bot) &&
-          m.at.difference(previous.at).inMinutes.abs() < 10;
+          m.at.difference(previous.at).inMinutes.abs() < 10 &&
+          DayMark.sameDay(m.at, previous.at);
       groupStart[j] = together ? groupStart[j - 1] : j;
     }
     final before = <int, List<ChatTurn>>{};
@@ -2569,7 +2662,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final entries = <Object>[];
     for (var i = 0; i <= messages.length; i++) {
       entries.addAll(before[i] ?? const <ChatTurn>[]);
-      if (i < messages.length) entries.add(i);
+      if (i < messages.length) {
+        if (i == 0 || !DayMark.sameDay(messages[i].at, messages[i - 1].at)) {
+          entries.add(messages[i].at);
+        }
+        entries.add(i);
+      }
     }
     final latest = runs.isEmpty ? null : runs.last;
     final conv = app.current;
@@ -2577,6 +2675,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ? (ids: <String>{}, runs: <String>{})
         : app.transcripts.index(conv.id);
 
+    final inset = readingInset(context);
     _trackDraft(app);
     if (_bubbleConv != conv?.id || _bubbles.length > messages.length * 2 + 64) {
       _bubbleConv = conv?.id;
@@ -2590,10 +2689,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+          padding: EdgeInsets.fromLTRB(inset, 12, inset, 16),
           itemCount: entries.length,
           itemBuilder: (context, e) {
             final entry = entries[e];
+            if (entry is DateTime) {
+              return SelectionContainer.disabled(child: DayMark(day: entry));
+            }
             if (entry is ChatTurn) {
               return SelectionContainer.disabled(
                   child: _runEntry(context, app, entry, messages, selfPubkey,
@@ -2613,7 +2715,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 m.proposal == null &&
                 m.ask == null &&
                 m.staged == null;
+            final carries = m.resume != null && app.canCarryOn(m);
             final sig = [
+              carries,
               _openActions == m.id,
               _voice.speakingId == m.id,
               _highlighted == m.id,
@@ -2627,6 +2731,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               me?.picture,
               selfName,
               selfPubkey,
+              anonymous,
               app.mentionCatalog,
               app.artifactsOf(m.id).length,
               covered,
@@ -2639,8 +2744,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               message: m,
               artifacts: app.artifactsOf(m.id),
               actionsOpen: _openActions == m.id,
-              onToggleActions: () => setState(
-                  () => _openActions = _openActions == m.id ? null : m.id),
+              onToggleActions: () => _toggleActions(m.id),
               onOpenArtifact: (a) => showArtifact(this.context, a),
               onUndoCheckpoint: m.checkpoint == null ? null : () => _undo(m),
               onBranchAction: m.checkpoint == null ? null : (job, op) => _branch(m, job, op),
@@ -2664,6 +2768,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               onDiscardStaged: m.staged == null ? null : () => app.discardStaged(m),
               selfPubkey: selfPubkey,
               selfName: selfName,
+              showSelfName: anonymous,
               selfPicture: me?.picture ?? '',
               settings: app.settings,
               grouped: grouped,
@@ -2686,9 +2791,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ? RunCapActions(message: m)
                     : m.role == ChatRole.bot && m.steerOffer != null
                         ? SteerOfferActions(message: m)
-                        : credit != null
-                            ? CreditActions(message: m, note: credit)
-                            : null;
+                        : carries
+                            ? CarryOnActions(message: m)
+                            : credit != null
+                                ? CreditActions(message: m, note: credit)
+                                : null;
             final out = KeyedSubtree(
               key: key,
               child: extra == null
@@ -2725,22 +2832,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           physics: const AlwaysScrollableScrollPhysics(),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.all(20),
-          child: Column(
-            key: const ValueKey('support-empty'),
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 20),
-              Text(t('Nymbot support'),
-                  style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 8),
-              Text(
-                t('Messages here go to the Nymbot developer as end-to-end '
-                    'encrypted private messages from your own key. Replies show '
-                    'up here.'),
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Theme.of(context).hintColor, fontSize: 13),
-              ),
-            ],
+          child: ReadingColumn(
+            child: Column(
+              key: const ValueKey('support-empty'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 20),
+                Text(t('Nymbot support'),
+                    style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                Text(
+                  t('Messages here go to the Nymbot developer as end-to-end '
+                      'encrypted private messages from your own key. Replies show '
+                      'up here.'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Theme.of(context).hintColor, fontSize: 13),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -2776,7 +2885,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         physics: const AlwaysScrollableScrollPhysics(),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.all(20),
-        child: Column(
+        child: ReadingColumn(
+          key: const ValueKey('empty-column'),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(height: 20),
@@ -2806,6 +2917,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   onTap: () {
                     _input.setMarkdown(s.$2);
                     setState(() {});
+                    _focusComposer();
                   },
                 ),
               ),
@@ -2821,11 +2933,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     onPressed: () {
                       _input.setMarkdown(tip);
                       setState(() => _suggestTerm = tip);
+                      _focusComposer();
                     },
                   ),
               ],
             ),
           ],
+          ),
         ),
       ),
     );
@@ -2834,14 +2948,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _composer(BuildContext context, AppController app) {
     final support = app.current?.support ?? false;
     final estimate = app.estimate(_input.markdown);
+    final beside = desktopLayout(context) && !_sidebarHidden;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
     return SafeArea(
       top: false,
+      left: !beside || rtl,
+      right: !beside || !rtl,
       child: Container(
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
         ),
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-        child: Column(
+        padding: EdgeInsets.fromLTRB(12, 8, 12, support ? 8 : 0),
+        child: ReadingColumn(
+          key: const ValueKey('composer-column'),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -3028,7 +3148,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       decoration: InputDecoration(
                         hintText: support
                             ? t('Write to the Nymbot developer')
-                            : _composerHint(app.activeMediaModel, app.attachments),
+                            : _composerHint(app.activeMediaModel, app.attachments,
+                                desktopLayout(context) && _mouse
+                                    ? app.settings.sendOnEnter
+                                    : null),
                         hintMaxLines: 1,
                         hintStyle: TextStyle(
                           fontSize: 12,
@@ -3072,103 +3195,136 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   const SizedBox(width: 6),
                 ],
                 IconButton.filledTonal(
-                  onPressed: () => _send(),
+                  key: const ValueKey('send'),
+                  onPressed: _inputEmpty ? null : () => _send(),
                   tooltip: t('Send'),
                   icon: const NymGlyph('send', size: 20),
                 ),
               ],
             ),
-            if (support)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  t('Sent to the developer as an encrypted private message. Free.'),
-                  key: const ValueKey('support-hint'),
-                  style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
-                ),
-              )
-            else if (app.researchHint(_input.markdown) != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  app.researchHint(_input.markdown)!,
-                  key: const ValueKey('research-hint'),
-                  style:
-                      TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
-                ),
-              )
-            else if (_mentionFor(app) case final mentioned?)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  mentionHint(mentioned, app.catalogPricing),
-                  style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
-                ),
-              )
-            else if (PictureEdit.editing(
-                    _input.markdown, app.attachments, app.activeMediaModel) &&
-                PictureEdit.instruction(_input.markdown).isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  PictureEdit.hint(),
-                  style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
-                ),
-              )
-            else if (app.repoNeedsPro)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 6,
-                  children: [
-                    Text(
-                      t('Only a Pro model can read a repository — pick one with ?model, or this chat answers without it.'),
-                      style:
-                          TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
-                    ),
-                    TextButton(
-                      key: const ValueKey('repo-pick-pro'),
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        textStyle: const TextStyle(fontSize: 12),
+            LayoutBuilder(
+              builder: (context, box) => Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                    if (support)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          t('Sent to the developer as an encrypted private message. Free.'),
+                          key: const ValueKey('support-hint'),
+                          style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                        ),
+                      )
+                    else if (app.researchHint(_input.markdown) != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          app.researchHint(_input.markdown)!,
+                          key: const ValueKey('research-hint'),
+                          style:
+                              TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                        ),
+                      )
+                    else if (_mentionFor(app) case final mentioned?)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          mentionHint(mentioned, app.catalogPricing),
+                          style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                        ),
+                      )
+                    else if (PictureEdit.editing(
+                            _input.markdown, app.attachments, app.activeMediaModel) &&
+                        PictureEdit.instruction(_input.markdown).isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          PictureEdit.hint(),
+                          style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                        ),
+                      )
+                    else if (app.repoNeedsPro)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          children: [
+                            Text(
+                              t('Only a Pro model can read a repository — pick one with ?model, or this chat answers without it.'),
+                              style:
+                                  TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                            ),
+                            TextButton(
+                              key: const ValueKey('repo-pick-pro'),
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                textStyle: const TextStyle(fontSize: 12),
+                              ),
+                              onPressed: () => unawaited(showModelsSheet(context)),
+                              child: Text(t('Pick a Pro model')),
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (app.settings.showCostEstimate &&
+                        _input.markdown.trim().isNotEmpty &&
+                        app.onFreeReplies)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          app.freeLeft == null
+                              ? t('Free reply')
+                              : t('Free reply · {n} left today', {'n': figure(app.freeLeft)}),
+                          key: const ValueKey('free-hint'),
+                          style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                        ),
+                      )
+                    else if (app.settings.showCostEstimate && _input.markdown.trim().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          withCapRoom(app, ChatEngine.estimateLine(estimate)),
+                          style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                        ),
+                      )
+                    else if (_input.markdown.trim().isNotEmpty && app.capRoomLine.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          app.capRoomLine,
+                          style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                        ),
+                      )
+                    else if (_inputEmpty && app.attachments.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          t('Write a message to send with the attachment.'),
+                          key: const ValueKey('attachment-only-hint'),
+                          style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                        ),
                       ),
-                      onPressed: () => unawaited(showModelsSheet(context)),
-                      child: Text(t('Pick a Pro model')),
+                    ],
+                  ),
+                ),
+                if (!support)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: box.maxWidth * 0.6),
+                    child: ContextMeter(
+                      use: app.contextUse(_input.markdown),
+                      onTap: () => unawaited(showContextSheet(context, draft: _input.markdown)),
                     ),
-                  ],
-                ),
-              )
-            else if (app.settings.showCostEstimate &&
-                _input.markdown.trim().isNotEmpty &&
-                app.onFreeReplies)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  app.freeLeft == null
-                      ? t('Free reply')
-                      : t('Free reply · {n} left today', {'n': figure(app.freeLeft)}),
-                  key: const ValueKey('free-hint'),
-                  style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
-                ),
-              )
-            else if (app.settings.showCostEstimate && _input.markdown.trim().isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  withCapRoom(app, ChatEngine.estimateLine(estimate)),
-                  style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
-                ),
-              )
-            else if (_input.markdown.trim().isNotEmpty && app.capRoomLine.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  app.capRoomLine,
-                  style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
-                ),
+                  ),
+              ],
               ),
+            ),
           ],
+          ),
         ),
       ),
     );
@@ -3181,18 +3337,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await renameChatDialog(context, app, conv);
   }
 
-  Future<void> _menu(AppController app, {Conversation? target}) async {
+  Future<void> _menu(AppController app, {Conversation? target, Offset? at}) async {
     final conv = target ?? app.current;
     if (conv == null) return;
-    final choice = await showChatMenu(context, conv);
+    final choice = await showChatMenu(context, conv, at: at);
     if (choice == null || !mounted) return;
     if (choice == 'find') {
       if (conv.id != app.current?.id) await app.open(conv);
-      if (mounted) setState(() => _findTerm = '');
+      if (!mounted) return;
+      _scaffoldKey.currentState?.closeDrawer();
+      setState(() => _findTerm = '');
       return;
     }
     await runChatMenuChoice(context, app, conv, choice);
   }
+
+  Future<void> _rowMenu(Conversation conv, Offset? at) =>
+      _menu(AppScope.read(context), target: conv, at: at);
 }
 
 /// Runs a chat-menu item against [conv], which may not be the chat on screen.
@@ -3299,12 +3460,19 @@ Future<void> exportChat(
 Future<void> renameChatDialog(
     BuildContext context, AppController app, Conversation conv) async {
   final controller = TextEditingController(text: conv.title);
+  controller.selection =
+      TextSelection(baseOffset: 0, extentOffset: controller.text.length);
   final value = await showNymDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
       scrollable: true,
       title: Text(t('Name this chat')),
-      content: TextField(controller: controller, autofocus: true),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (value) => Navigator.pop(context, value),
+      ),
       actions: [
         TextButton(
             onPressed: () => Navigator.pop(context), child: Text(t('Cancel'))),
@@ -3344,9 +3512,15 @@ Future<void> confirmDeleteChat(
 
 class _ChatDrawer extends StatefulWidget {
   const _ChatDrawer(
-      {super.key, required this.onJump, this.docked = false, this.railed = false});
+      {super.key,
+      required this.onJump,
+      this.onMenu,
+      this.docked = false,
+      this.railed = false});
 
   final bool railed;
+
+  final Future<void> Function(Conversation conv, Offset? at)? onMenu;
 
   final Future<void> Function(ArtifactJump jump) onJump;
   final bool docked;
@@ -3362,17 +3536,38 @@ class _ChatDrawerState extends State<_ChatDrawer> {
   static const double _headGap = 16;
   static const double _markSize = 26;
   static const double _markGap = 6;
-  bool _libraryOpen = true;
+  bool _libraryOpen = false;
   int? _artifactCount;
+  late final TextEditingController _search;
 
   @override
   void initState() {
     super.initState();
-    _libraryOpen = AppScope.read(context).store.getBool(_menuOpenKey, fallback: true);
+    final app = AppScope.read(context);
+    _libraryOpen = app.store.getBool(_menuOpenKey);
+    _search = TextEditingController(text: app.convSearch);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       setState(() => _artifactCount = artifactIndex(AppScope.read(context)).length);
     });
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _chatMenu(Conversation conv, Offset? at) async {
+    final app = AppScope.read(context);
+    final menu = widget.onMenu;
+    if (menu != null) {
+      await menu(conv, at);
+      return;
+    }
+    final choice = await showChatMenu(context, conv, at: at);
+    if (choice == null || !mounted) return;
+    await runChatMenuChoice(context, app, conv, choice);
   }
 
   Future<void> _refresh() async {
@@ -3460,12 +3655,17 @@ class _ChatDrawerState extends State<_ChatDrawer> {
       final bits = <String>[];
       if (repos.isNotEmpty) bits.add(repos.map((r) => r.display).join(', '));
       if (conv.tags.isNotEmpty) bits.add(conv.tags.map((x) => '#$x').join(' '));
-      rows.add(ListTile(
+      rows.add(GestureDetector(
+        excludeFromSemantics: true,
+        onSecondaryTapUp: (details) => _chatMenu(conv, details.globalPosition),
+        child: ListTile(
         dense: true,
         selected: conv.id == app.current?.id,
+        selectedTileColor:
+            Theme.of(context).colorScheme.primary.withValues(alpha: 0.10),
         leading: conv.pinned
-            ? const NymGlyph('pin',
-                size: 15, filled: true, color: NymbotColors.lightning)
+            ? NymGlyph('pin',
+                size: 15, filled: true, color: Theme.of(context).lightning)
             : null,
         horizontalTitleGap: conv.pinned ? null : 0,
         title: Text(
@@ -3509,17 +3709,15 @@ class _ChatDrawerState extends State<_ChatDrawer> {
                 padding: const EdgeInsets.only(left: 4),
                 child: UnreadBadge(count: conv.unread),
               ),
-            IconButton(
-              icon: const NymGlyph('more', size: 18, filled: true),
-              tooltip: t('Chat options'),
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-              onPressed: () async {
-                final choice = await showChatMenu(context, conv);
-                if (choice == null || !context.mounted) return;
-                await runChatMenuChoice(context, app, conv, choice);
-              },
+            Builder(
+              builder: (button) => IconButton(
+                icon: const NymGlyph('more', size: 18, filled: true),
+                tooltip: t('Chat options'),
+                visualDensity: const VisualDensity(horizontal: -1, vertical: -1),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                onPressed: () => _chatMenu(conv, chatMenuAnchor(button)),
+              ),
             ),
           ],
         ),
@@ -3527,6 +3725,7 @@ class _ChatDrawerState extends State<_ChatDrawer> {
           await app.open(conv);
           _close();
         },
+        ),
       ));
     }
 
@@ -3598,16 +3797,35 @@ class _ChatDrawerState extends State<_ChatDrawer> {
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: TextField(
+          key: const ValueKey('drawer-search'),
+          controller: _search,
           decoration: InputDecoration(
-              isDense: true, hintText: t('Search chats')),
-          onChanged: app.setSearch,
+            isDense: true,
+            hintText: t('Search chats'),
+            suffixIcon: _search.text.isEmpty
+                ? null
+                : IconButton(
+                    key: const ValueKey('drawer-search-clear'),
+                    icon: const NymGlyph('close', size: 16),
+                    tooltip: t('Clear search'),
+                    onPressed: () {
+                      _search.clear();
+                      app.setSearch('');
+                      setState(() {});
+                    },
+                  ),
+          ),
+          onChanged: (term) {
+            app.setSearch(term);
+            setState(() {});
+          },
         ),
       ),
       SizedBox(
-        height: 42 * scale,
+        height: math.max(44, 42 * scale),
         child: ListView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           children: [
             for (final filter in <(String, String)>[
               ('all', t('All')),
@@ -3621,7 +3839,8 @@ class _ChatDrawerState extends State<_ChatDrawer> {
                 child: ChoiceChip(
                   label: Text(filter.$2, style: const TextStyle(fontSize: 11)),
                   selected: app.convFilter == filter.$1,
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: const VisualDensity(horizontal: -2, vertical: -1),
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
                   onSelected: (_) => app.setFilter(filter.$1),
                 ),
               ),
@@ -3803,11 +4022,14 @@ class _ChatDrawerState extends State<_ChatDrawer> {
       ),
     );
 
+    final rtl = Directionality.of(context) == TextDirection.rtl;
     return Drawer(
       width: widget.docked ? kSidebarWidth : null,
       elevation: widget.docked ? 0 : null,
       shape: widget.docked ? const RoundedRectangleBorder() : null,
       child: SafeArea(
+        left: !rtl,
+        right: rtl,
         child: LayoutBuilder(
           builder: (context, box) {
             final needed = 380.0 * scale;
@@ -4013,6 +4235,9 @@ List<Object?> _composerPick(AppController app) {
     app.repoNeedsPro,
     app.capRoomLine,
     app.messages.isEmpty,
+    app.messages.length,
+    c?.contextSize,
+    app.contextRev,
     for (final a in app.attachments) a,
   ];
 }

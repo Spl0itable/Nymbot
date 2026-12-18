@@ -421,7 +421,7 @@ export async function runResearch(deps, input) {
     };
   };
 
-  if (resumed) progress({ kind: "research", stage: "resume", round: state.round, of: L.maxRounds });
+  if (resumed && state.calls > 0) progress({ kind: "research", stage: "resume", round: state.round, of: L.maxRounds });
 
   if (state.phase === "plan") {
     if (!fits([stepCost(planMessages(state), L.planTokens), reportStep(SUBS_CHARS)])) throw spentError(new Error(RESEARCH_BUDGET_ERROR));

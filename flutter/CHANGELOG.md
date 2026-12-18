@@ -7,7 +7,105 @@ release needs a block here and a matching `version:` in `pubspec.yaml`.
 
 ## [1.0.11] - 2026-12-17
 
+Added
+- A reply that paused with more to do now shows a Carry on button, so the task
+  can be picked up from where it stopped instead of being asked again.
+- A link you sent earlier in a chat is read again when a follow-up message is
+  about it, with Web search off. The three most recent questions are covered.
+- Context, in the composer of every chat: a meter of how much of the model's
+  window the chat fills and what takes the space, a choice of how much of the
+  chat is read on each reply (Short, Standard or Long), and Compact now, which
+  folds the older messages into a summary so later replies cost less.
+- On a wide window, a button at the start of the chat header hides and shows the
+  sidebar, also with Ctrl or Cmd and the backslash key; the choice is remembered.
+- Day labels (Today, Yesterday or the date) between messages from different days.
+  Message times follow the device's 12 or 24 hour setting and show the full date
+  on hover.
+- Right-click a chat in the list for its options, and a clear button in Search
+  chats.
+
+Changed
+- The Menu section of the sidebar starts folded, so the chat list has the room;
+  opening it is remembered.
+- The chat options are grouped, with the three exports behind one Export entry
+  and Clear and Delete last, marked as destructive.
+- Your own name is no longer repeated above your messages. Anonymous chats still
+  show Anon, and the edited and Scheduled marks stay.
+- On a wide window the chat is a centered reading column and replies use all of
+  it, sheets open as centered dialogs with a close button, chat options open as
+  a menu next to the pointer when a mouse is in use, and Tasks opens over the
+  chat when there is not room for both side by side.
+- The composer takes the keyboard when a chat opens on a computer and says which
+  key sends. Send is off until there is something to send.
+- The row of options under the header fades at the edge where more can be
+  scrolled to.
+- The model picker's fine print scrolls with the list, the picker is taller on a
+  wide window, and a model list that failed to load offers Try again.
+- Rename selects the current name and Enter saves it.
+- The command palette keeps the highlighted row in view.
+- Keyboard shortcuts lists the shortcuts that were missing from it.
+- Larger tap targets for the chat filters, chat options, code block buttons and
+  the Context meter.
+- Repository, research and Team tasks now run on Nymbot's server from their first
+  step, so they carry on when the app is closed or the connection drops. Turn it
+  off under Settings, Keep long tasks going on the server; other long tasks still
+  ask first.
+- A follow-up in a chat that already has an unmerged task branch continues that
+  branch for a day, instead of starting again from the default branch.
+- With models that offer it, the unchanged start of a chat (instructions and
+  earlier messages) is charged at the lower cached rate on a quick follow-up.
+
 Fixed
+- Opening or closing Tasks beside the chat no longer sends the chat back to its
+  first message. The chat stays where it was, and stays on the newest message
+  when it was there; the same holds when the sidebar is hidden or shown.
+- With the chat list docked on a wide screen, the list and the composer no
+  longer leave an empty strip for a notch or status cluster on the far edge.
+  On the iPhone Duo inner display the chat list now uses its whole width.
+- iPhone Duo: on the inner display, Tasks docked beside the chat keeps its
+  Close and its first row clear of the status cluster.
+- In the light theme, the orange labels and the colors of generated names are
+  now dark enough to read.
+- Opening the actions of the newest message scrolls them into view instead of
+  leaving them below the composer.
+- Find in this chat, chosen from a chat's options in the list, now opens that
+  chat with the find bar.
+- A persona, saved prompt, folder, schedule or repository edited on two devices
+  now keeps the newer edit, and a schedule that ran on one device no longer runs
+  again on the other.
+- A reply could land twice in a chat when it was collected by two routes.
+- The run limit card and Try again on a reply that never came work again after
+  the app was restarted.
+- A task on the server that paused with budget left carries on by itself, and
+  one that never reported an end time is no longer followed forever.
+- Regenerate and Retry keep the question's attachments and quote, and no longer
+  add the question a second time.
+- The reply sound, typing effect and read-aloud now follow replies that land
+  after a task carried on, and the reply names the model that answered.
+- Answering a question or plan while the server is still working no longer puts
+  the card back to waiting.
+- Signing out stops the schedules and timers of the account that left.
+- Repository changes that could not be committed at the end of a step are kept
+  and tried again, and a file that changed on the branch since Nymbot read it is
+  not overwritten.
+- Code search says when it stopped early, and large GitLab and Gitea
+  repositories list all of their files.
+- The Tasks pane no longer offers Approve or Answer for a plan or question you
+  already decided in the chat while Nymbot is carrying on with it.
+- A plan or question that Nymbot raises after a task has carried on by itself now
+  shows its card, and a card left on Sending when the app was closed can be
+  answered again.
+- A task running on the server is no longer marked as collected when the server
+  answered with an error, so the reply is fetched on the next try.
+- Stopping a repository task that also uses connectors no longer commits its
+  unfinished changes or opens a pull request.
+- With several repositories in a chat, a change that does not say which
+  repository it is for, or names one ambiguously, is refused instead of landing
+  in the first one.
+- Edits to files with Windows line endings keep those line endings, and a
+  failed edit no longer makes Nymbot treat what it read as out of date.
+- Naming the task's own branch in a change now adds to the task's pending work
+  instead of starting a separate set of changes.
 - A repository task no longer stops after its first few reads with a pricier
   model. Carrying on used to need a whole turn's worst-case reserve to fit inside
   the carry-on budget, which a top model's reserve never did; now the budget is

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../app.dart';
 import '../models/workspace.dart';
@@ -78,7 +79,7 @@ class NymbotToolbar extends StatelessWidget {
           glyph: app.spendingAnon ? 'anon' : 'bolt',
           label: face.label,
           active: false,
-          color: app.spendingAnon ? theme.colorScheme.secondary : NymbotColors.lightning,
+          color: app.spendingAnon ? theme.colorScheme.secondary : theme.lightning,
           onTap: () => showCreditsSheet(context),
         ),
       ),
@@ -89,16 +90,18 @@ class NymbotToolbar extends StatelessWidget {
         decoration: BoxDecoration(
           border: Border(bottom: BorderSide(color: theme.dividerColor)),
         ),
-        child: SingleChildScrollView(
-          key: const ValueKey('toolbar-scroll'),
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: spaced([
-            _TierSwitch(pro: pro, accent: accent),
-            _ChipMenuButton(on: on, off: off),
-            ...chipRow,
-            balance,
-          ]),
+        child: EdgeFade(
+          child: SingleChildScrollView(
+            key: const ValueKey('toolbar-scroll'),
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: spaced([
+              _TierSwitch(pro: pro, accent: accent),
+              _ChipMenuButton(on: on, off: off),
+              ...chipRow,
+              balance,
+            ]),
+          ),
         ),
       );
     }
@@ -130,15 +133,91 @@ class NymbotToolbar extends StatelessWidget {
             ),
             LayoutId(
               id: _ToolbarSlot.chips,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: spaced(chipRow),
+              child: EdgeFade(
+                child: SingleChildScrollView(
+                  key: const ValueKey('toolbar-chips'),
+                  scrollDirection: Axis.horizontal,
+                  child: spaced(chipRow),
+                ),
               ),
             ),
             LayoutId(id: _ToolbarSlot.balance, child: balance),
           ],
         ),
       ),
+    );
+  }
+}
+
+class EdgeFade extends StatefulWidget {
+  const EdgeFade({super.key, required this.child});
+
+  final Widget child;
+
+  static const double extent = 24;
+
+  @override
+  State<EdgeFade> createState() => EdgeFadeState();
+}
+
+class EdgeFadeState extends State<EdgeFade> {
+  final _inner = GlobalKey();
+  bool left = false;
+  bool right = false;
+
+  bool _note(ScrollMetrics m) {
+    if (m.axis != Axis.horizontal) return false;
+    final before = m.extentBefore > 1;
+    final after = m.extentAfter > 1;
+    final reversed = m.axisDirection == AxisDirection.left;
+    final nextLeft = reversed ? after : before;
+    final nextRight = reversed ? before : after;
+    if (nextLeft == left && nextRight == right) return false;
+    void apply() {
+      if (!mounted) return;
+      setState(() {
+        left = nextLeft;
+        right = nextRight;
+      });
+    }
+
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => apply());
+    } else {
+      apply();
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final listening = NotificationListener<ScrollMetricsNotification>(
+      key: _inner,
+      onNotification: (n) => n.depth == 0 && _note(n.metrics),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) => n.depth == 0 && _note(n.metrics),
+        child: widget.child,
+      ),
+    );
+    if (!left && !right) return listening;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) {
+        final edge = rect.width <= 0
+            ? 0.0
+            : (EdgeFade.extent / rect.width).clamp(0.0, 0.5);
+        return LinearGradient(
+          colors: [
+            left ? const Color(0x00FFFFFF) : const Color(0xFFFFFFFF),
+            const Color(0xFFFFFFFF),
+            const Color(0xFFFFFFFF),
+            right ? const Color(0x00FFFFFF) : const Color(0xFFFFFFFF),
+          ],
+          stops: [0, edge, 1 - edge, 1],
+        ).createShader(rect);
+      },
+      child: listening,
     );
   }
 }
@@ -451,7 +530,7 @@ Widget nymbotRailBalance(BuildContext context, {bool account = false}) {
     key: ValueKey(account ? 'duo-account-balance' : 'duo-balance'),
     icon: NymGlyph(anon ? 'anon' : 'bolt',
         size: 20,
-        color: anon ? theme.colorScheme.secondary : NymbotColors.lightning),
+        color: anon ? theme.colorScheme.secondary : theme.lightning),
     label: label,
     caption: caption,
     onTap: () => showCreditsSheet(context),
@@ -885,7 +964,7 @@ class ContextBar extends StatelessWidget {
                       widthFactor: 1,
                       child: face(
                         '${r.display}${r.branch.isEmpty ? '' : '@${r.branch}'}',
-                        NymbotColors.lightning,
+                        Theme.of(context).lightning,
                         badge: r.allowWrites ? 'pencil' : null,
                       ),
                     ),
@@ -897,7 +976,7 @@ class ContextBar extends StatelessWidget {
               key: ValueKey('repo-remove-${r.id}'),
               icon: NymGlyph('close',
                   size: 14,
-                  color: NymbotColors.lightning.withValues(alpha: 0.8)),
+                  color: Theme.of(context).lightning.withValues(alpha: 0.8)),
               tooltip: t('Remove {repo} from this chat', {'repo': r.repo}),
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               padding: EdgeInsets.zero,

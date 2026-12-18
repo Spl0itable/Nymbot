@@ -374,7 +374,7 @@ class _TranscriptViewState extends State<TranscriptView> {
     final line = transcriptEntryLine(e);
     final color = switch (type) {
       'error' => NymbotColors.danger,
-      'retry' => NymbotColors.lightning,
+      'retry' => theme.lightning,
       'state' || 'omitted' || 'cost' => theme.hintColor,
       'end' when e['state'] == 'failed' => NymbotColors.danger,
       _ => null,

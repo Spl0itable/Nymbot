@@ -584,7 +584,7 @@ class AccountSync {
     if (record is! Map) return 0;
     for (final key in const ['updatedAt', 'at', 'createdAt', 'ts']) {
       final v = record[key];
-      if (v is num) return v.toInt();
+      if (v is num && v != 0) return v.toInt();
     }
     return 0;
   }
@@ -603,6 +603,38 @@ class AccountSync {
       if (held == null || (_stamp(record) >= _stamp(held) && !(record['cut'] != null && held['cut'] == null))) out[id] = record;
     }
     return out.values.toList();
+  }
+
+  static List<Map<String, dynamic>> mergeSchedules(
+    List<Map<String, dynamic>> mine,
+    List<Map<String, dynamic>> theirs,
+    Map<String, int> graves,
+  ) {
+    final sides = <Object?, List<Map<String, dynamic>>>{};
+    for (final record in [...theirs, ...mine]) {
+      (sides[record['id']] ??= []).add(record);
+    }
+    return [
+      for (final kept in _mergeById(mine, theirs, graves))
+        () {
+          var ran = kept;
+          for (final r in sides[kept['id']] ?? const <Map<String, dynamic>>[]) {
+            if (_num(r['lastRunAt']) > _num(ran['lastRunAt'])) ran = r;
+          }
+          final ranAt = _num(ran['lastRunAt']);
+          if (identical(ran, kept) || ranAt <= _num(kept['lastRunAt'])) {
+            return kept;
+          }
+          final out = {...kept, 'lastRunAt': ranAt};
+          final runs = _num(ran['runs']);
+          out['runs'] = _num(kept['runs']) > runs ? _num(kept['runs']) : runs;
+          if (_num(kept['nextAt']) <= ranAt) {
+            out['nextAt'] = ran['nextAt'];
+            out['enabled'] = ran['enabled'];
+          }
+          return out;
+        }()
+    ];
   }
 
   static int _num(Object? v) => v is num ? v.toInt() : 0;
@@ -809,7 +841,9 @@ class AccountSync {
       'credits': conv.creditsSpent,
       if (conv.satsSpent != null) 'sats': conv.satsSpent,
     };
-    return _overlay(raw, mine);
+    final out = _overlay(raw, mine);
+    if (!mine.containsKey('contextSize')) out.remove('contextSize');
+    return out;
   }
 
   static Conversation _convFromWire(Map<String, dynamic> j) {
@@ -826,7 +860,9 @@ class AccountSync {
   static Map<String, dynamic> _msgToWire(ChatMessage msg, Map<String, dynamic>? raw) {
     final mine = msg.toJson();
     mine['ts'] = msg.at.millisecondsSinceEpoch;
-    return _overlay(raw, mine);
+    final out = _overlay(raw, mine);
+    if (msg.resume == null) out.remove('resume');
+    return out;
   }
 
   static ChatMessage _msgFromWire(Map<String, dynamic> j) {
@@ -1094,7 +1130,9 @@ class AccountSync {
       ) async {
         final theirs = library[name];
         if (theirs is! List) return;
-        await save(_mergeById(mine, _maps(theirs), graves));
+        await save(name == 'schedules'
+            ? mergeSchedules(mine, _maps(theirs), graves)
+            : _mergeById(mine, _maps(theirs), graves));
         touched.add(name);
       }
 

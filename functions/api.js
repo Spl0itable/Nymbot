@@ -64,6 +64,9 @@ async function forwardResponse(id, resp, send) {
   send(['RES', id, status, data]);
 }
 
+const SOCKET_BUSY_MAX_MS = 900000;
+const SOCKET_BUSY_CHECK_MS = 5000;
+
 export async function onRequest(context) {
   const { request, env } = context;
 
@@ -79,6 +82,8 @@ export async function onRequest(context) {
   server.accept();
 
   const reqUrl = request.url;
+  const born = Date.now();
+  let working = 0;
   let authedPubkey = null;
 
   const send = (arr) => {
@@ -150,6 +155,7 @@ export async function onRequest(context) {
       };
 
       let resp;
+      working++;
       try {
         if (BOT_ACTIONS[action]) {
           const privkey = env.BOT_PRIVKEY;
@@ -161,6 +167,7 @@ export async function onRequest(context) {
         }
       } catch (e) {
         // Don't leave a crashed turn holding its de-duplication claim.
+        working--;
         await botReleaseStrandedTurn(ctx);
         send(['RES', id, 500, { error: 'Internal server error' }]);
         return;
@@ -169,6 +176,8 @@ export async function onRequest(context) {
         await forwardResponse(id, resp, send);
       } catch (e) {
         send(['RES', id, 500, { error: 'Stream failed' }]);
+      } finally {
+        working--;
       }
       return;
     }
@@ -184,7 +193,14 @@ export async function onRequest(context) {
   };
   server.addEventListener('close', closeLifetime);
   server.addEventListener('error', closeLifetime);
-  setTimeout(closeLifetime, 280000);
+  const renewDue = () => {
+    if ((working > 0 || chan.busy()) && Date.now() - born < SOCKET_BUSY_MAX_MS) {
+      setTimeout(renewDue, SOCKET_BUSY_CHECK_MS);
+      return;
+    }
+    closeLifetime();
+  };
+  setTimeout(renewDue, 280000);
   waitUntil(lifetime);
 
   return new Response(null, { status: 101, webSocket: client });

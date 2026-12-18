@@ -440,24 +440,33 @@
         return null;
     }
 
+    const WIPE_WAIT_MS = 4000;
     let dbp = null;
 
     function db() {
         if (dbp) return dbp;
-        dbp = new Promise((resolve) => {
+        const opening = new Promise((resolve) => {
             try {
                 const req = indexedDB.open(DB_NAME, 1);
                 req.onupgradeneeded = () => {
                     const s = req.result.createObjectStore(STORE, { keyPath: 'key' });
                     s.createIndex('conv', 'convId');
                 };
-                req.onsuccess = () => resolve(req.result);
+                req.onsuccess = () => {
+                    const d = req.result;
+                    d.onversionchange = () => {
+                        try { d.close(); } catch (_) { }
+                        if (dbp === opening) dbp = null;
+                    };
+                    resolve(d);
+                };
                 req.onerror = () => resolve(null);
                 req.onblocked = () => resolve(null);
             } catch (_) {
                 resolve(null);
             }
         });
+        dbp = opening;
         return dbp;
     }
 
@@ -698,7 +707,7 @@
                 const req = indexedDB.deleteDatabase(DB_NAME);
                 req.onsuccess = () => resolve(true);
                 req.onerror = () => resolve(false);
-                req.onblocked = () => resolve(false);
+                req.onblocked = () => setTimeout(() => resolve(false), WIPE_WAIT_MS);
             } catch (_) {
                 resolve(false);
             }

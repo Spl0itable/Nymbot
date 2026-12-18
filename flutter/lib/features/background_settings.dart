@@ -84,13 +84,13 @@ class _BackgroundSettingsState extends State<BackgroundSettings> {
           dense: true,
           contentPadding: EdgeInsets.zero,
           controlAffinity: ListTileControlAffinity.leading,
-          value: s.backgroundJobs == true,
+          value: s.backgroundJobs != false,
           title: Text(t('Keep long tasks going on the server while the app is closed'),
               style: const TextStyle(fontSize: 13)),
           onChanged: (v) => app.setBackgroundJobs(v == true),
         ),
         Text(
-            t("Off unless you turn it on. When a task runs out of room, Nymbot's server carries it on by itself instead of waiting for this device. To do that it keeps what the next step needs, sealed with a key the server holds, for at most 6 hours: the task's saved progress and its settings, including the tokens for the repositories and connectors it uses. It spends no more than the budget above and deletes it all when the task ends. Never for anonymous chats or the free allowance."),
+            t("On for repository, research and Team tasks unless you turn it off; other long tasks ask first. Nymbot's server runs the task itself instead of relying on this device staying connected. To do that it keeps what the next step needs, sealed with a key the server holds, for at most 6 hours: the task's saved progress and its settings, including the tokens for the repositories and connectors it uses. It spends no more than the budget above and deletes it all when the task ends. Never for anonymous chats or the free allowance."),
             style: hint),
         const SizedBox(height: 8),
         CheckboxListTile(

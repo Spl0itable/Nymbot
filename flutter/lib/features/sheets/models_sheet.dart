@@ -5,6 +5,7 @@ import '../../core/theme/theme.dart';
 import '../../services/chat_engine.dart';
 import '../../state/app_controller.dart';
 import '../brand_tile.dart';
+import '../desktop_layout.dart';
 import '../../models/model_maker.dart';
 import '../i18n/i18n.dart';
 import '../purchase_policy.dart';
@@ -332,8 +333,8 @@ class ModelSlot extends StatelessWidget {
                           ModelPicker.turnLabel(m, catalog),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 12, color: NymbotColors.lightning),
+                          style: TextStyle(
+                              fontSize: 12, color: Theme.of(context).lightning),
                         )
                       else if (m == null && emptyNote != null)
                         Text(
@@ -450,6 +451,8 @@ class ModelList extends StatefulWidget {
     this.unavailable = const {},
     this.scrollController,
     this.footer = const [],
+    this.endNote = const [],
+    this.onRetry,
     this.resolutionOf,
     this.onPickResolution,
     this.price,
@@ -479,6 +482,8 @@ class ModelList extends StatefulWidget {
   final Map<String, String> unavailable;
   final ScrollController? scrollController;
   final List<Widget> footer;
+  final List<Widget> endNote;
+  final VoidCallback? onRetry;
   final String? Function(Map<String, dynamic> model)? resolutionOf;
   final void Function(Map<String, dynamic> model, Map<String, dynamic> group,
       String resolution)? onPickResolution;
@@ -601,8 +606,8 @@ class _ModelListState extends State<ModelList> {
             Text(desc, maxLines: 2, overflow: TextOverflow.ellipsis),
           if (cost.isNotEmpty)
             Text(cost,
-                style: const TextStyle(
-                    fontSize: 12, color: NymbotColors.lightning)),
+                style: TextStyle(
+                    fontSize: 12, color: Theme.of(context).lightning)),
           if (res != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
@@ -650,7 +655,7 @@ class _ModelListState extends State<ModelList> {
             icon: NymGlyph('star',
                 size: 16,
                 filled: starred,
-                color: starred ? NymbotColors.lightning : null),
+                color: starred ? Theme.of(context).lightning : null),
             tooltip: t('Star this model'),
             onPressed: () async {
               await app.toggleFavouriteModel(key);
@@ -683,23 +688,44 @@ class _ModelListState extends State<ModelList> {
 
     return LayoutBuilder(
         builder: (context, box) => _layout(
-            context, rows, box.maxHeight < ModelList.roomyHeight));
+            context,
+            rows,
+            box.maxHeight <
+                ModelList.roomyHeight *
+                    MediaQuery.textScalerOf(context).scale(1)));
   }
 
-  Widget _message(String text, bool scrolls) => scrolls
-      ? Padding(
-          padding: const EdgeInsets.symmetric(vertical: 24),
-          child: Center(child: Text(text)),
-        )
-      : Center(child: Text(text));
+  Widget _message(String text, bool scrolls, {VoidCallback? retry}) {
+    final Widget body = retry == null
+        ? Text(text, textAlign: TextAlign.center)
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(text, textAlign: TextAlign.center),
+              const SizedBox(height: 10),
+              OutlinedButton(
+                key: const ValueKey('models-retry'),
+                onPressed: retry,
+                child: Text(t('Try again')),
+              ),
+            ],
+          );
+    return scrolls
+        ? Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: body),
+          )
+        : Center(child: body);
+  }
 
   Widget _body(List<Widget> rows, bool tight) {
     final trailing = tight ? widget.footer : const <Widget>[];
-    final scrolls = trailing.isNotEmpty;
+    final scrolls = trailing.isNotEmpty || widget.endNote.isNotEmpty;
     final Widget? note = widget.loading
         ? null
         : widget.catalog == null
-            ? _message(t('The model catalog is unavailable right now.'), scrolls)
+            ? _message(t('The model catalog is unavailable right now.'), scrolls,
+                retry: widget.onRetry)
             : rows.isEmpty
                 ? _message(t('Nothing matches that.'), scrolls)
                 : null;
@@ -720,6 +746,7 @@ class _ModelListState extends State<ModelList> {
           note
         else
           ...rows,
+        ...widget.endNote,
         ...trailing,
       ],
     );
@@ -793,7 +820,7 @@ class _ModelListState extends State<ModelList> {
         const SizedBox(height: 8),
         if (_filters.isNotEmpty) ...[
           SizedBox(
-            height: 34,
+            height: 14 + 20 * MediaQuery.textScalerOf(context).scale(1),
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
@@ -850,6 +877,11 @@ class _ModelsSheetState extends State<_ModelsSheet> {
       _catalog = catalog;
       _loading = false;
     });
+  }
+
+  void _retry() {
+    setState(() => _loading = true);
+    _load();
   }
 
   Future<void> _pick(AppController app, Map<String, dynamic> m,
@@ -909,7 +941,7 @@ class _ModelsSheetState extends State<_ModelsSheet> {
 
     return DraggableScrollableSheet(
       expand: false,
-      initialChildSize: 0.75,
+      initialChildSize: desktopLayout(context) ? 0.95 : 0.75,
       maxChildSize: 0.95,
       builder: (context, controller) => LayoutBuilder(
         builder: (context, box) => Padding(
@@ -919,12 +951,14 @@ class _ModelsSheetState extends State<_ModelsSheet> {
             children: [
               Text(t('Nymbot Pro model'),
                   style: Theme.of(context).textTheme.titleMedium),
-              if (box.maxHeight >= _balanceFrom) ...[
+              if (box.maxHeight >=
+                  _balanceFrom *
+                      MediaQuery.textScalerOf(context).scale(1)) ...[
                 const SizedBox(height: 6),
                 Row(
                   key: const ValueKey('models-pro-balance'),
                   children: [
-                    const NymGlyph('bolt', size: 14, color: NymbotColors.lightning),
+                    NymGlyph('bolt', size: 14, color: Theme.of(context).lightning),
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
@@ -956,7 +990,8 @@ class _ModelsSheetState extends State<_ModelsSheet> {
                       : null,
                   onPickResolution: (m, group, res) =>
                       _pick(app, m, group, resolution: res),
-                  footer: [
+                  onRetry: _retry,
+                  endNote: [
                     const SizedBox(height: 8),
                     Text(
                       creditPurchasesDisabled
@@ -975,8 +1010,11 @@ class _ModelsSheetState extends State<_ModelsSheet> {
                       style: TextStyle(
                           fontSize: 11, color: Theme.of(context).hintColor),
                     ),
+                  ],
+                  footer: [
                     const SizedBox(height: 8),
                     OutlinedButton(
+                      key: const ValueKey('models-use-standard'),
                       onPressed: () async {
                         await app.dropProMedia();
                         await app.setProModel(null);
