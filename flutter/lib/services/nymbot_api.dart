@@ -314,6 +314,10 @@ class NymbotApi {
       call('pm-cancel', signer,
           extra: {'replyTo': runId}, timeout: const Duration(seconds: 10));
 
+  Future<ApiResult> reclaimRun(EventSigner signer, String runId) =>
+      call('pm-reclaim', signer,
+          extra: {'run': runId}, timeout: const Duration(seconds: 20));
+
   Future<ApiResult> steerRun(EventSigner signer, String runId, String text) =>
       call('pm-steer', signer,
           extra: {'replyTo': runId, 'text': text},

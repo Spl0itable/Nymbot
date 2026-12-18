@@ -1604,10 +1604,13 @@
                 const ask = options.run
                     ? { run: eventId, leg: options.leg || undefined, after: after || 0, draftAfter: options.draftAfter || 0 }
                     : { eventId, after: after || 0, draftAfter: options.draftAfter || 0 };
-                const { data } = await Api.call('pm-progress', ask, { timeout: 8000, signer: options.signer || null });
+                const res = await Api.call('pm-progress', ask, { timeout: 8000, signer: options.signer || null });
+                const data = res && res.status === 200 && res.data && typeof res.data === 'object' ? res.data : null;
+                if (!data) return [];
                 if (options.run && typeof options.onLeg === 'function') {
                     options.onLeg(data && HEX64.test(String(data.leg || '')) ? String(data.leg).toLowerCase() : null);
                 }
+                if (options.run && data && data.stalled === true && typeof options.onStall === 'function') options.onStall();
                 const draft = data && data.draft;
                 if (typeof options.onDraft === 'function' && draft && typeof draft.text === 'string'
                     && Number(draft.seq) > 0) {

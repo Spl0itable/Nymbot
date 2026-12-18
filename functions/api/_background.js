@@ -1,5 +1,6 @@
 import { apnsSendReply, pushParseOpts, pushResolve } from "./_apns.js";
 import { webPushSendReply, webPushToken, unifiedPushSend, unifiedPushParse } from "./_webpush.js";
+import { runMarkGet, runMarkPut, runMarkClaim } from "./_runs.js";
 
 export var BG_MAX_LEGS = 40;
 export var BG_MIN_LEGS = 2;
@@ -296,7 +297,7 @@ export function bgParseGrant(raw, isPrivate) {
     notify = bgParsePush(raw.notify, isPrivate);
     if (!notify) return { error: "Invalid push registration", push: true };
   }
-  return { grant: { maxLegs: legs, maxCredits: credits, notify: notify } };
+  return { grant: { maxLegs: legs, maxCredits: credits, notify: notify, follow: raw.follow === true } };
 }
 
 export async function bgDriver(env, pk, msg) {
@@ -314,6 +315,85 @@ export async function bgDriver(env, pk, msg) {
   } catch (e) {
     return null;
   }
+}
+
+export var BG_DRIVER_PROOF_MS = 3 * 3600000;
+export var BG_DRIVER_CANARY_MS = 120000;
+export var BG_DRIVER_CANARY_WAIT_MS = 3000;
+export var BG_DRIVER_CANARY = "canary";
+var BG_DRIVER_SEEN_KEY = "driver-seen";
+var BG_DRIVER_CANARY_KEY = "driver-canary";
+var BG_DRIVER_READ_MS = 15000;
+var BG_DRIVER_WRITE_MS = 60000;
+var driverMemos = new WeakMap();
+
+function driverMemo(env) {
+  var db = env && env.DB_BOT;
+  if (!db || typeof db !== "object") return { seen: 0, read: 0 };
+  var m = driverMemos.get(db);
+  if (!m) {
+    m = { seen: 0, read: 0 };
+    driverMemos.set(db, m);
+  }
+  return m;
+}
+
+export async function bgDriverSeen(env, now) {
+  var at = now || Date.now();
+  var m = driverMemo(env);
+  m.seen = at;
+  m.read = at;
+  m.doubted = 0;
+  return await runMarkPut(env && env.DB_BOT, BG_DRIVER_SEEN_KEY, at);
+}
+
+export async function bgDriverDoubt(env) {
+  var m = driverMemo(env);
+  var now = Date.now();
+  var known = m.seen === 0 && now - (m.doubted || 0) < BG_DRIVER_WRITE_MS;
+  m.seen = 0;
+  m.read = now;
+  if (known) return true;
+  m.doubted = now;
+  return await runMarkPut(env && env.DB_BOT, BG_DRIVER_SEEN_KEY, 0);
+}
+
+async function driverSeenAt(env, now, fresh) {
+  var m = driverMemo(env);
+  if (fresh || now - m.read >= BG_DRIVER_READ_MS) {
+    m.seen = Number(await runMarkGet(env && env.DB_BOT, BG_DRIVER_SEEN_KEY)) || 0;
+    m.read = now;
+  }
+  return m.seen;
+}
+
+function driverNum(env, name, fallback) {
+  var n = Number(env && env[name]);
+  return env && env[name] != null && env[name] !== "" && Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+export async function bgDriverProven(env, pk, now) {
+  if (!bgDriverReady(env)) return false;
+  var at = now || Date.now();
+  var proofMs = driverNum(env, "BG_DRIVER_PROOF_MS", BG_DRIVER_PROOF_MS);
+  var seen = await driverSeenAt(env, at, false);
+  if (seen > 0 && at - seen < proofMs) return true;
+  if (!/^[0-9a-f]{64}$/i.test(String(pk || ""))) return false;
+  var mine = await runMarkClaim(env.DB_BOT, BG_DRIVER_CANARY_KEY, at, driverNum(env, "BG_DRIVER_CANARY_MS", BG_DRIVER_CANARY_MS));
+  if (!mine) return false;
+  var put = await bgDriver(env, pk, {
+    drive: "run-put", runId: hex(crypto.getRandomValues(new Uint8Array(32))), blob: BG_DRIVER_CANARY, leg: 2,
+    until: at + 15 * 60000, at: at
+  });
+  if (!put || !put.ok) return false;
+  var waitMs = driverNum(env, "BG_DRIVER_CANARY_WAIT_MS", BG_DRIVER_CANARY_WAIT_MS);
+  var until = Date.now() + waitMs;
+  while (Date.now() < until) {
+    await new Promise(function (r) { setTimeout(r, Math.min(250, Math.max(1, until - Date.now()))); });
+    var got = await driverSeenAt(env, Date.now(), true);
+    if (got > 0 && Date.now() - got < proofMs) return true;
+  }
+  return false;
 }
 
 export function schedParse(raw, now, isPrivate) {

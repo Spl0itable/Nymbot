@@ -92,7 +92,7 @@ import { liveNotices } from "./_notices.js";
 import { capMaxCost, capMilli, capRefusal, capClampCharge, capGuard, capStoppedReply, capNextUsage, capBudget, capBudgetMilli } from "./_caps.js";
 import { bgConfigured, bgDriverReady, bgSealReady, bgSeal, bgOpen, bgResumeSeal, bgResumeOpen, bgVerify, bgLegIds, bgSchedIds,
   bgRequestOf, bgParseGrant, bgParsePush, bgPushSend, bgDriver, schedParse, sha256Hex, BG_MAX_MS, BG_KEEP_AFTER_MS, BG_LEG_GAP_MS,
-  SCHED_FAIL_MAX } from "./_background.js";
+  SCHED_FAIL_MAX, BG_DRIVER_CANARY, bgDriverSeen, bgDriverDoubt, bgDriverProven } from "./_background.js";
 import { runResearch, freshState as researchFreshState, researchEstimate, researchPublicLimits, researchCommand,
   researchWanted, researchStatedMax, researchFloor, RESEARCH_LIMITS, RESEARCH_REPORT_PROMPT } from "./_research.js";
 import { teamParse, teamModeOf, teamEstimate, teamRoomMilli, runTeamResearch, runTeamRepo, teamUnstarted,
@@ -7188,9 +7188,98 @@ function botTurnKey(pubkey, eventId) {
 }
 
 var BOT_LEG_POINTER_TTL_S = 1800;
+var BOT_LEG_IDLE_TTL_S = 7 * 3600;
+var BOT_LEG_TAKEN_TTL_S = 900;
+var BOT_STALL_CHECK_MS = 8000;
+var BOT_STALL_SLOW_MS = 90000;
 
 function botLegPointerKey(pubkey, runId) {
   return "bgleg:" + String(pubkey).toLowerCase() + ":" + String(runId).toLowerCase();
+}
+
+function botLegTakenKey(pubkey, runId) {
+  return "bgtaken:" + String(pubkey).toLowerCase() + ":" + String(runId).toLowerCase();
+}
+
+function botTakenKey(runId) {
+  return "t:" + String(runId).toLowerCase();
+}
+
+async function botTakenHeld(env, pubkey, runId, row) {
+  var pk = String(pubkey).toLowerCase();
+  var run = String(runId).toLowerCase();
+  var held = row || await runGet(env.DB_BOT, pk, run);
+  if (!held || held.state !== "parked" || !held.resume || Number(held.cancel) > 0) return null;
+  var kept = await runResultGet(env.DB_BOT, pk, botTakenKey(run));
+  if (!kept || kept.token !== held.resume) return null;
+  var left = (Number(kept.exp) || 0) - Math.floor((Date.now() - (Number(kept.at) || 0)) / 1000);
+  if (!(left > 0)) return null;
+  return { token: held.resume, left: left, chan: kept.chan === true, research: kept.research === true };
+}
+
+async function botLegIdle(env, pubkey, runId, leg, now) {
+  try {
+    await ledgerCall(env, {
+      op: "side-put", keys: [botLegPointerKey(pubkey, runId)],
+      side: { leg: leg || null, at: now || Date.now(), idle: true }, ttl: BOT_LEG_IDLE_TTL_S
+    });
+  } catch (e) { }
+}
+
+async function botLegStalled(env, pubkey, runId, side, now) {
+  if (!side || side.idle !== true) return null;
+  var since = Number(side.at) || 0;
+  if (!(since > 0) || now - since < BOT_STALL_CHECK_MS) return null;
+  var pk = String(pubkey).toLowerCase();
+  var run = String(runId).toLowerCase();
+  var list = await bgDriver(env, pk, { drive: "run-list" });
+  if (!list || !Array.isArray(list.runs)) return null;
+  var row = null;
+  for (var i = 0; i < list.runs.length; i++) {
+    if (list.runs[i] && String(list.runs[i].run_id) === run) row = list.runs[i];
+  }
+  var due = row ? Math.max(since, Number(row.next_at) || 0) : since;
+  var dropped = Array.isArray(list.ended) && list.ended.indexOf(run) >= 0;
+  var why = !row ? (dropped ? "refused" : "gone") : (Number(row.tries) >= 1 ? "refused" : (row.state !== "waiting" && now - due >= BOT_STALL_SLOW_MS ? "slow" : null));
+  if (!why) return null;
+  if (!row) {
+    var kept = await runGet(env.DB_BOT, pk, run);
+    if (!kept || kept.resume || Number(kept.cancel) > 0 || kept.state === "failed" || kept.state === "done" || kept.state === "stopped") return null;
+  }
+  var again = null;
+  try { again = await ledgerCall(env, { op: "side-get", key: botLegPointerKey(pk, run) }); } catch (e) { again = null; }
+  var cur = again && again.side ? again.side : null;
+  if (!cur || cur.idle !== true || Number(cur.at) !== since) return null;
+  return why;
+}
+
+async function botLegLost(env, pubkey, runId, now) {
+  var pk = String(pubkey).toLowerCase();
+  var run = String(runId).toLowerCase();
+  var row = await runGet(env.DB_BOT, pk, run);
+  if (!row || Number(row.cancel) > 0) return false;
+  if (row.resume) {
+    if (!(await botTakenHeld(env, pk, run, row))) return false;
+    try {
+      await ledgerCall(env, {
+        op: "side-put", keys: [botLegPointerKey(pk, run)],
+        side: { leg: null, at: now || Date.now(), given: true }, ttl: BOT_LEG_POINTER_TTL_S
+      });
+    } catch (e) { }
+    return true;
+  }
+  var running = row.state === "running";
+  if (!running && row.state !== "parked") return false;
+  if (running && now - (Number(row.beat_at) || 0) < RUN_LIVE_MS) return false;
+  var list = await bgDriver(env, pk, { drive: "run-list" });
+  if (!list || !Array.isArray(list.runs)) return false;
+  var held = null;
+  for (var i = 0; i < list.runs.length; i++) {
+    if (list.runs[i] && String(list.runs[i].run_id) === run) held = list.runs[i];
+  }
+  if (held && held.state === "waiting") return false;
+  await botLegIdle(env, pk, run, null, now);
+  return true;
 }
 
 // Keyed by the rumor's `x` id, since re-wrapping the same rumor mints a new wrap id.
@@ -7385,7 +7474,17 @@ async function botBackgroundStart(env, userPubkey, o) {
     drive: "run-put", runId: o.runId, blob: blob, leg: 2, until: until,
     at: now + Math.max(BG_LEG_GAP_MS, Number(o.retryAfter) || 0)
   });
-  if (!put || !put.ok) return null;
+  if (!put || !put.ok) {
+    var undone = await bgDriver(env, pk, { drive: "run-cancel", runId: o.runId });
+    if (!undone || !undone.ok) {
+      try {
+        await ledgerCall(env, { op: "side-put", keys: [botLegTakenKey(pk, o.runId)], side: { at: Date.now(), done: true }, ttl: BOT_LEG_IDLE_TTL_S });
+      } catch (e) { }
+    }
+    return null;
+  }
+  try { await ledgerCall(env, { op: "side-put", keys: [botLegTakenKey(pk, o.runId)], side: { at: 0 }, ttl: 1 }); } catch (e) { }
+  await botLegIdle(env, pk, o.runId, null, now);
   return { runId: o.runId, until: until };
 }
 
@@ -9768,6 +9867,10 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
   // The WebSocket's pinned pubkey replaces per-request signatures; the Ledger DO still enforces money invariants.
   var bgInternal = BOT_BG_INTERNAL[body.action] === true;
   if (bgInternal && !(await bgVerify(env, body))) return json({ error: "Authentication failed", fatal: true }, 401);
+  if (bgInternal) {
+    await bgDriverSeen(env);
+    if (body.action === "pm-bgleg" && body.blob === BG_DRIVER_CANARY) return json({ ok: true, end: "canary" });
+  }
   var wsAuthed = context._wsAuthedPubkey && context._wsAuthedPubkey === userPubkey;
   if (!wsAuthed && !bgInternal) {
     if (!verifyClientAuth(body.auth, userPubkey, { url: context.request.url, action: body.action, body: body })) {
@@ -9855,7 +9958,19 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       var progPointer = null;
       try { progPointer = await ledgerCall(env, { op: "side-get", key: botLegPointerKey(userPubkey, body.run) }); } catch (e) { progPointer = null; }
       progId = progPointer && progPointer.side && isHex64(progPointer.side.leg) ? String(progPointer.side.leg).toLowerCase() : null;
-      if (!progId) return json({ steps: [], leg: null });
+      if (progPointer && !progPointer.side && !progPointer._noLedger) await botLegLost(env, userPubkey, body.run, Date.now());
+      if (progPointer && progPointer.side && progPointer.side.given === true) {
+        if (await botTakenHeld(env, userPubkey, body.run)) return json({ steps: [], leg: null, stalled: true });
+        try {
+          await ledgerCall(env, {
+            op: "side-put", keys: [botLegPointerKey(userPubkey, body.run)],
+            side: { leg: null, at: Date.now() }, ttl: BOT_LEG_POINTER_TTL_S
+          });
+        } catch (e) { }
+      }
+      var progStall = progPointer && progPointer.side ? await botLegStalled(env, userPubkey, body.run, progPointer.side, Date.now()) : null;
+      if (progStall) await bgDriverDoubt(env);
+      if (!progId) return json(progStall ? { steps: [], leg: null, stalled: true } : { steps: [], leg: null });
       progSame = String(body.leg || "").toLowerCase() === progId;
     }
     var progRead = await ledgerCall(env, {
@@ -9864,9 +9979,10 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       after: progSame ? Number(body.after) || 0 : 0,
       draftAfter: progSame ? Number(body.draftAfter) || 0 : 0
     });
-    if (!progRead || progRead._noLedger) return json(progOfRun ? { steps: [], leg: progId } : { steps: [] });
+    if (!progRead || progRead._noLedger) return json(progOfRun ? { steps: [], leg: progId, stalled: progStall ? true : undefined } : { steps: [] });
     var progOut = { steps: Array.isArray(progRead.steps) ? progRead.steps : [] };
     if (progOfRun) progOut.leg = progId;
+    if (progOfRun && progStall) progOut.stalled = true;
     for (var pgi = progOut.steps.length - 1; pgi >= 0; pgi--) {
       var pgs = progOut.steps[pgi];
       if (pgs && pgs.kind === "plan" && Array.isArray(pgs.items)) { progOut.plan = pgs.items; break; }
@@ -9935,8 +10051,20 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     delete anNext.left;
     var anBlob = await bgSeal(env, anPk, anRun, anNext, { job: true });
     if (!anBlob) return json({ error: "Background tasks are not available right now.", unavailable: true }, 503);
+    var anWas = null;
+    try { anWas = await ledgerCall(env, { op: "side-get", key: botLegPointerKey(anPk, anRun) }); } catch (e) { anWas = null; }
+    await botLegIdle(env, anPk, anRun, null, anNow);
     var anPut = await bgDriver(env, anPk, { drive: "run-answer", runId: anRun, tok: anPeek.tok, blob: anBlob, until: anUntil });
-    if (!anPut || !anPut.ok) return json(anGone, 409);
+    if (!anPut || !anPut.ok) {
+      var anKept = anWas && anWas.side ? anWas.side : null;
+      try {
+        await ledgerCall(env, {
+          op: "side-put", keys: [botLegPointerKey(anPk, anRun)],
+          side: anKept || { leg: null, at: anNow }, ttl: anKept ? BOT_LEG_POINTER_TTL_S : 1
+        });
+      } catch (e) { }
+      return json(anGone, 409);
+    }
     await runEnd(env.DB_BOT, anPk, anRun, "running", null, null, anNow);
     return json({ ok: true, runId: anRun, pendingId: anSettled.id, until: anUntil, decision: anSettled.decision || undefined });
   }
@@ -11429,9 +11557,11 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     var pendingReply = null;
     if (resumeState && resumeState.pending) {
       var heldPending = resumeState.pending;
+      var heldAnswer = !(leg && leg.bg) && body.pendingAnswer == null && resumeState.answered && typeof resumeState.answered === "object"
+        && resumeState.answered.id === heldPending.id && typeof resumeState.answered.text === "string" ? resumeState.answered : null;
       var settledPending = leg && leg.bg
         ? (leg.answer && leg.answer.id === heldPending.id && typeof leg.answer.text === "string" ? leg.answer : { error: "id" })
-        : pendingSettle(heldPending, body.pendingAnswer);
+        : (heldAnswer || pendingSettle(heldPending, body.pendingAnswer));
       if (settledPending.error) {
         var pendingBack = await resumeGiveBack();
         await turnRelease();
@@ -11808,6 +11938,8 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         function (timeoutSec) { return botTurnKeepAlive(env, turnKeys.slice(), serverRunKeepAliveMs(timeoutSec)); },
         runPolicy.serverRuns === "allow", botArtifactHost(env, botPrivkey, botPubkey), message)
       : null;
+    var bgProof = !!(bgAsk && !freeTurn && !(leg && leg.bg) && (bgAsk.maxCredits != null || researchRun || teamRun))
+      && await bgDriverProven(env, userPubkey);
     var chatResult;
     var fileOut = fileSession({ upload: botFileHost(env), progress: function (f) { pushProgress({ kind: "tool", tool: FILE_TOOL, target: f.name }); } });
     try {
@@ -11846,7 +11978,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         ask: askOn,
         pendingReply: pendingReply,
         planFirst: runPolicy.planFirst,
-        handOff: !!(bgAsk && (bgAsk.maxCredits != null || researchRun || teamRun) && proModel && !freeTurn && !(leg && leg.bg) && bgDriverReady(env))
+        handOff: !!(bgProof && proModel && bgAsk.follow === true && !(resumeState && resumeState.handedBack === true))
       });
     } catch (e) {
       if (!(e && e.botStopped) && !(runCtl && runCtl.cancel)) {
@@ -12036,8 +12168,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         leg.spentMilli = (costMilli > 0 ? costMilli : cost * BOT_MILLI_PER_CREDIT) + runMilli;
         bgPark = { runId: runRoot, until: leg.until, waiting: true };
       }
-      var bgWanted = !chatResult.pendingTool && (leg && leg.bg ? true
-        : !!(bgAsk && !freeTurn && bgDriverReady(env) && (bgAsk.maxCredits != null || researchRun || teamRun)));
+      var bgWanted = !chatResult.pendingTool && (leg && leg.bg ? true : bgProof);
       if (bgWanted) {
         var bgSpent = (costMilli > 0 ? costMilli : cost * BOT_MILLI_PER_CREDIT) + runMilli;
         var bgNextReserve = researchNext || (proModel ? proRequired : stdRequired);
@@ -12054,6 +12185,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
             chan: chanCtx ? { pq: chanCtx.pq || null, c: chanCtx.ctl ? chanCtx.ctl() || undefined : undefined } : undefined,
             spent: continuing && !body.pendingAnswer ? bgSpent : 0, next: bgNextReserve, grant: bgAsk, retryAfter: bgRetry, fresh: chatResult.handedOff === true
           });
+          if (!bgPark) chatResult.resumeState.handedBack = true;
         }
         if (bgPark && runCtl) runCtl.bg = bgPark.until;
       }
@@ -12230,12 +12362,35 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     var bgKeepAt = Number(bgEnv.until) + BG_KEEP_AFTER_MS - RUN_RESULT_KEEP_MS;
     var bgLegList = botRunLegIds(bgEnv.ids).concat([bgIds.eventId]);
     var bgEnd = async function (control, state) {
+      if (control.next) await botLegIdle(env, bgPk, bgRun, bgIds.eventId, Date.now());
       if (state && state !== "stopped") await botBgNotify(bgEnv.notify, bgFields(state));
       if (control.end) await runResultDrop(env.DB_BOT, bgPk, "b:" + bgRun + ":");
       if (control.end && bgEnv.chan) await chanRunEnd(env, bgPk, bgRun);
       await botResultPut(env, bgPk, [bgCtlKey], { body: control, status: 200 }, Date.now());
       return json(control);
     };
+    try {
+      await ledgerCall(env, { op: "side-put", keys: [botLegPointerKey(bgPk, bgRun)], side: { leg: bgIds.eventId, at: Date.now() }, ttl: BOT_LEG_POINTER_TTL_S });
+    } catch (e) { }
+    var bgTaken = null;
+    try { bgTaken = await ledgerCall(env, { op: "side-get", key: botLegTakenKey(bgPk, bgRun) }); } catch (e) { bgTaken = null; }
+    if (bgTaken && bgTaken.side && Number(bgTaken.side.at) > 0) {
+      var bgSettled = bgTaken.side.done === true;
+      if (!bgSettled) {
+        await botLegIdle(env, bgPk, bgRun, null, Date.now());
+        try { bgTaken = await ledgerCall(env, { op: "side-get", key: botLegTakenKey(bgPk, bgRun) }); } catch (e) { bgTaken = null; }
+        bgSettled = !!(bgTaken && bgTaken.side && bgTaken.side.done === true);
+      }
+      if (bgSettled) {
+        try {
+          await ledgerCall(env, {
+            op: "side-put", keys: [botLegPointerKey(bgPk, bgRun)],
+            side: bgTaken.side.taken === true ? { leg: null, at: Date.now(), given: true } : { leg: null, at: Date.now() }, ttl: BOT_LEG_POINTER_TTL_S
+          });
+        } catch (e) { }
+      }
+      return json({ error: "That step could not run.", retry: true }, 503);
+    }
     var bgNow = Date.now();
     var bgLeft = bgEnv.maxCredits != null ? Number(bgEnv.maxCredits) * BOT_MILLI_PER_CREDIT - (Number(bgEnv.spent) || 0) : null;
     var capWhy = null;
@@ -12272,9 +12427,6 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       resumeToken: bytesToHex(crypto.getRandomValues(new Uint8Array(16))), message: "Continue.", msgId: bgIds.msgId,
       threadRoot: bgEnv.thread || null, keepAt: bgKeepAt
     };
-    try {
-      await ledgerCall(env, { op: "side-put", keys: [botLegPointerKey(bgPk, bgRun)], side: { leg: bgIds.eventId }, ttl: BOT_LEG_POINTER_TTL_S });
-    } catch (e) { }
     var legOut = await botLegResult(await botRunLeg(legBody, legRun));
     var legObj = legOut.obj;
     if (legObj && (legObj.event || legObj.selfEvent)) await botBgPublish(legObj);
@@ -12337,6 +12489,175 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     }
     await botBgRepack(bgPk, bgRun, bgLegList, "failed", null);
     return await bgEnd({ ok: true, end: "failed" }, "failed");
+  };
+
+  var botReclaim = async function () {
+    var rcPk = String(userPubkey).toLowerCase();
+    var rcRun = isHex64(body.run) ? String(body.run).toLowerCase() : "";
+    if (!rcRun) return json({ error: "Missing the id of the message that started the request." }, 400);
+    if (!(await botRateOk("reclaim", rcPk, 60, 60000))) {
+      return json({ error: "Slow down \u2014 too many requests. Try again in a minute." }, 429);
+    }
+    if (!bgDriverReady(env)) return json({ error: "Background tasks are not available right now.", unavailable: true }, 503);
+    var rcSide = async function () {
+      var got = null;
+      try { got = await ledgerCall(env, { op: "side-get", key: botLegPointerKey(rcPk, rcRun) }); } catch (e) { got = null; }
+      return got && got.side ? got.side : null;
+    };
+    var rcMark = async function (at, ttl, done, kept) {
+      try {
+        await ledgerCall(env, {
+          op: "side-put", keys: [botLegTakenKey(rcPk, rcRun)],
+          side: done ? Object.assign({ at: at, done: true }, kept || {}) : { at: at }, ttl: ttl
+        });
+      } catch (e) { }
+    };
+    var rcBusy = function () { return json({ ok: false, busy: true }); };
+    var rcAgain = async function (row) {
+      var given = await botTakenHeld(env, rcPk, rcRun, row);
+      if (!given) return null;
+      return json({
+        ok: true, taken: true, chan: given.chan || undefined,
+        resumeToken: given.chan ? undefined : given.token, resumeExpiresIn: given.chan ? undefined : given.left,
+        research: given.research || undefined
+      });
+    };
+    var rcOver = function (row) {
+      return !row || Number(row.cancel) > 0 || row.state === "failed" || row.state === "done" || row.state === "stopped";
+    };
+    var rcSettle = async function (kept) {
+      await rcMark(Date.now(), Math.max(BOT_LEG_TAKEN_TTL_S, Number(kept && kept.exp) || 0), true, kept);
+      try {
+        await ledgerCall(env, {
+          op: "side-put", keys: [botLegPointerKey(rcPk, rcRun)],
+          side: kept ? { leg: null, at: Date.now(), given: true } : { leg: null, at: Date.now() }, ttl: BOT_LEG_POINTER_TTL_S
+        });
+      } catch (e) { }
+    };
+    var rcGiven = await rcAgain(null);
+    if (rcGiven) return rcGiven;
+    var rcWas = await rcSide();
+    if (!rcWas || rcWas.idle !== true) return rcBusy();
+    var rcRow = await runGet(env.DB_BOT, rcPk, rcRun);
+    if (rcOver(rcRow) || rcRow.resume) return rcBusy();
+    var rcLock = "take:" + rcRun;
+    var rcMine = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+    var rcHeld = await runLockTake(env.DB_BOT, rcPk, rcLock, rcMine, Date.now());
+    if (!rcHeld || !rcHeld.ok) return rcBusy();
+    var rcTake = async function () {
+      rcRow = await runGet(env.DB_BOT, rcPk, rcRun);
+      if (rcOver(rcRow)) return rcBusy();
+      if (rcRow.resume) return (await rcAgain(rcRow)) || rcBusy();
+      await rcMark(Date.now(), BOT_LEG_TAKEN_TTL_S);
+      var rcNow = await rcSide();
+      if (!rcNow || rcNow.idle !== true || Number(rcNow.at) !== Number(rcWas.at)) {
+        await rcMark(0, 1);
+        return rcBusy();
+      }
+      var rcTook = await bgDriver(env, rcPk, { drive: "run-take", runId: rcRun });
+      if (!rcTook || rcTook.waiting) {
+        await rcMark(0, 1);
+        return rcTook ? rcBusy() : json({ error: "Background tasks are not available right now.", unavailable: true }, 503);
+      }
+      if (!rcTook.ok && rcTook.gone !== true) {
+        var rcList = await bgDriver(env, rcPk, { drive: "run-list" });
+        var rcKnown = !rcList || !Array.isArray(rcList.runs) || (Array.isArray(rcList.ended) && rcList.ended.indexOf(rcRun) >= 0)
+          || rcList.runs.some(function (r) { return r && String(r.run_id) === rcRun; });
+        if (rcKnown) {
+          await rcMark(0, 1);
+          return rcBusy();
+        }
+      }
+      if (!rcTook.ok) {
+        var rcLate = await runGet(env.DB_BOT, rcPk, rcRun);
+        if (rcOver(rcLate) || rcLate.resume) {
+          var rcOther = rcLate && rcLate.resume ? await rcAgain(rcLate) : null;
+          await rcSettle(rcOther ? { taken: true } : null);
+          return rcOther || rcBusy();
+        }
+        await bgDriver(env, rcPk, { drive: "run-cancel", runId: rcRun });
+      }
+      var rcBlob = rcTook.ok && typeof rcTook.blob === "string" ? rcTook.blob : "";
+      var rcEnv = rcBlob ? await bgOpen(env, rcPk, rcRun, rcBlob) : null;
+      if (rcEnv && rcEnv.run !== rcRun) rcEnv = null;
+      var rcBack = false;
+      var rcEnded = false;
+      for (var rcHop = 0; rcEnv && rcHop < 4; rcHop++) {
+        var rcStep = Math.floor(Number(rcEnv.legs) || 0) + 1;
+        var rcKept = await botResultGet(env, rcPk, "b:" + rcRun + ":" + rcStep);
+        var rcCtl = rcKept && rcKept.body && typeof rcKept.body === "object" ? rcKept.body : null;
+        var rcNewer = rcCtl && rcCtl.next && typeof rcCtl.next.blob === "string" ? await bgOpen(env, rcPk, rcRun, rcCtl.next.blob) : null;
+        if (rcNewer && rcNewer.run === rcRun) {
+          rcBlob = rcCtl.next.blob;
+          rcEnv = rcNewer;
+          continue;
+        }
+        if (rcCtl && !rcCtl.next) {
+          rcEnded = !!rcCtl.end;
+          rcBack = !rcEnded;
+        } else {
+          var rcPoll = null;
+          try { rcPoll = await ledgerCall(env, { op: "turn-poll", key: botTurnKey(rcPk, (await bgLegIds(rcRun, rcStep)).eventId) }); } catch (e) { rcPoll = null; }
+          rcBack = !!(rcPoll && rcPoll.state === "running");
+        }
+        break;
+      }
+      if (rcEnded) {
+        await rcSettle();
+        return rcBusy();
+      }
+      if (rcEnv && rcEnv.pending && !rcBack) rcEnv = null;
+      var rcToken = null;
+      var rcPut = null;
+      if (rcEnv && !rcBack) {
+        if (rcEnv.chan && !chanCtx) chanCtx = chanLegHooks(env, botPrivkey, rcPk, rcRun, rcEnv.chan.pq, rcEnv.chan.c);
+        if (chanCtx && chanCtx.cipher) runCipher = chanCtx.cipher;
+        rcToken = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+        var rcState = rcEnv.resume;
+        if (rcState && rcState.pending && rcEnv.answer && typeof rcEnv.answer === "object") rcState = Object.assign({}, rcState, { answered: rcEnv.answer });
+        try { rcPut = await botResumePut(env, rcToken, rcPk, rcRun, rcState, chanCtx, true); } catch (e) { rcPut = null; }
+        if (rcPut && rcPut.ok) rcToken = rcPut.id || rcToken;
+        else {
+          rcToken = null;
+          rcBack = true;
+        }
+      }
+      if (rcBack) {
+        await rcMark(0, 1);
+        var rcAgainPut = await bgDriver(env, rcPk, {
+          drive: "run-put", runId: rcRun, blob: rcBlob, leg: Math.floor(Number(rcEnv.legs) || 0) + 1, until: Number(rcEnv.until), at: Date.now()
+        });
+        if (rcAgainPut && rcAgainPut.ok) {
+          await botLegIdle(env, rcPk, rcRun, isHex64(rcWas.leg) ? rcWas.leg : null, Date.now());
+          return rcBusy();
+        }
+      }
+      if (!rcToken) {
+        await runEnd(env.DB_BOT, rcPk, rcRun, "failed", null, null, Date.now());
+        await chanRunEnd(env, rcPk, rcRun);
+        await rcSettle();
+        return json({ ok: false, failed: true });
+      }
+      var rcChan = !!(chanCtx && chanCtx.finish);
+      if (rcChan) await botBgPublish({ event: { chanText: "" }, background: { state: "paused" } });
+      await botBgRepack(rcPk, rcRun, botRunLegIds(rcEnv.ids), "parked", rcToken);
+      var rcResearch = !!(rcEnv.req && rcEnv.req.research);
+      var rcExp = Number(rcPut.expiresIn) || 0;
+      await runResultPut(env.DB_BOT, rcPk, [botTakenKey(rcRun)],
+        { token: rcToken, at: Date.now(), exp: rcExp, chan: rcChan || undefined, research: rcResearch || undefined },
+        Date.now() + rcExp * 1000 - RUN_RESULT_KEEP_MS);
+      await rcSettle({ taken: true, chan: rcChan || undefined, research: rcResearch || undefined, exp: rcExp });
+      return json({
+        ok: true, taken: true, chan: rcChan || undefined,
+        resumeToken: rcChan ? undefined : rcToken, resumeExpiresIn: rcChan ? undefined : rcExp,
+        research: rcResearch || undefined
+      });
+    };
+    try {
+      return await rcTake();
+    } finally {
+      await runLockDrop(env.DB_BOT, rcPk, rcLock, rcMine);
+    }
   };
 
   var botScheduleFire = async function () {
@@ -12736,6 +13057,8 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
 
   if (body.action === "pm") return await botRunLeg(body, null);
 
+  if (body.action === "pm-reclaim") return await botReclaim();
+
   if (body.action === "pm-bgleg" || body.action === "pm-bgend") {
     return await botBackgroundLeg();
   }
@@ -12871,7 +13194,7 @@ async function onRequest(context) {
     });
   }
 
-  if (body && (body.action === "models" || body.action === "pq-key" || body.action === "push-key" || body.action === "notices" || body.action === "team-estimate" || body.action === "pm" || body.action === "pm-progress" || body.action === "pm-claim" || body.action === "pm-cancel" || body.action === "pm-steer" || body.action === "pm-steer-status" || body.action === "pm-runs" || body.action === "pm-revert" || body.action === "mcp-probe" || body.action === "git-apply" || body.action === "git-branch" || body.action === "runner-info" || body.action === "runner-run" || body.action === "site-check" || body.action === "file-render" || body.action === "transcribe" || body.action === "balance" || body.action === "create-invoice" || body.action === "check-invoice" || body.action === "claim-credits" || body.action === "transfer-credits" || body.action === "clear-history" || body.action === "voucher-keys" || body.action === "voucher-issue" || body.action === "voucher-redeem" || body.action === "gift-create" || body.action === "gift-redeem" || body.action === "gift-cancel" || body.action === "gift-list" || body.action === "gift-peek" || body.action === "notify-turn" || body.action === "pm-done-since" || body.action === "pm-bgleg" || body.action === "pm-bgend" || body.action === "pm-schedfire" || body.action === "pm-schednotify" || body.action === "schedule-put" || body.action === "schedule-delete" || body.action === "schedule-clear" || body.action === "schedule-list" || body.action === "pm-answer" || body.action === "pm-prwatch" || body.action === "pr-watch-put" || body.action === "pr-watch-stop" || body.action === "pr-watch-list" || body.action === "pr-watch-peek" || body.action === "pr-watch-fix")) {
+  if (body && (body.action === "models" || body.action === "pq-key" || body.action === "push-key" || body.action === "notices" || body.action === "team-estimate" || body.action === "pm" || body.action === "pm-progress" || body.action === "pm-claim" || body.action === "pm-cancel" || body.action === "pm-steer" || body.action === "pm-steer-status" || body.action === "pm-runs" || body.action === "pm-revert" || body.action === "mcp-probe" || body.action === "git-apply" || body.action === "git-branch" || body.action === "runner-info" || body.action === "runner-run" || body.action === "site-check" || body.action === "file-render" || body.action === "transcribe" || body.action === "balance" || body.action === "create-invoice" || body.action === "check-invoice" || body.action === "claim-credits" || body.action === "transfer-credits" || body.action === "clear-history" || body.action === "voucher-keys" || body.action === "voucher-issue" || body.action === "voucher-redeem" || body.action === "gift-create" || body.action === "gift-redeem" || body.action === "gift-cancel" || body.action === "gift-list" || body.action === "gift-peek" || body.action === "notify-turn" || body.action === "pm-done-since" || body.action === "pm-bgleg" || body.action === "pm-bgend" || body.action === "pm-schedfire" || body.action === "pm-schednotify" || body.action === "schedule-put" || body.action === "schedule-delete" || body.action === "schedule-clear" || body.action === "schedule-list" || body.action === "pm-answer" || body.action === "pm-reclaim" || body.action === "pm-prwatch" || body.action === "pr-watch-put" || body.action === "pr-watch-stop" || body.action === "pr-watch-list" || body.action === "pr-watch-peek" || body.action === "pr-watch-fix")) {
     try {
       return await handleBotPMAction(context, body, privkey, pubkey);
     } catch (e) {

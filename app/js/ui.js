@@ -173,6 +173,7 @@
         attachments: [],
         turns: new Map(),
         _preparing: new Set(),
+        _working: 0,
         _replays: new Map(),
         _capWaiters: [],
         dictation: null,
@@ -1878,7 +1879,8 @@
             const legSpent = ServerRun ? ServerRun.totalCost(more) : more.cost;
             Store.recordUsage(legSpent, !!next.pro);
             this.bumpStats(Store.conversation(convId) || conv, legSpent, !!next.pro);
-            turn.continued = (turn.continued || 0) + (legSpent || 0);
+            if (turn.ownLeg) turn.ownLeg = false;
+            else turn.continued = (turn.continued || 0) + (legSpent || 0);
             this.creditBalance(next.pro,
                 next.balanceCredits != null ? next.balanceCredits : next.balance);
             return more;
@@ -2062,57 +2064,60 @@
                 : Chat.progress(eventId, after, o));
             const tick = async () => {
                 while (alive) {
-                    let draft = null;
-                    missed = false;
-                    const steps = (await read({
-                        signer, draftAfter, run: ofRun, leg,
-                        onLeg: (now) => {
-                            if (!alive || now === leg) return;
-                            leg = now;
-                            after = 0;
-                            draftAfter = 0;
-                            turn.legWatch = now;
-                            if (opts && typeof opts.onMove === 'function') opts.onMove();
-                            turn.steps = [];
-                            turn.draft = null;
-                            this.dropDraft(turn);
-                            this.renderProgress(turn);
-                            if (window.NymbotTasks) window.NymbotTasks.refresh(this);
-                        },
-                        onDraft: (d) => { draft = d; },
-                        onPlan: (plan) => {
-                            turn.plan = plan;
-                            this.renderCard(turn);
-                            if (window.NymbotTasks) window.NymbotTasks.refresh(this);
-                        }
-                    })) || [];
-                    if (!alive) return;
-                    if (steps.length) {
-                        after = steps[steps.length - 1].n || after;
-                        if (ofRun && opts && typeof opts.onMove === 'function'
-                            && steps.some(x => x && x.kind === 'stage' && x.stage === 'sealing')) opts.onMove();
-                        for (const s of steps) {
-                            if (s && s.kind === 'branch') {
-                                this.noteBranch(turn, s);
-                                continue;
-                            }
-                            if (s && s.kind === 'plan') {
-                                const plan = Chat.planOf(s.items);
-                                if (plan) turn.plan = plan;
+                    try {
+                        let draft = null;
+                        missed = false;
+                        const steps = (await read({
+                            signer, draftAfter, run: ofRun, leg,
+                            onLeg: (now) => {
+                                if (!alive || now === leg) return;
+                                leg = now;
+                                after = 0;
+                                draftAfter = 0;
+                                turn.legWatch = now;
+                                if (opts && typeof opts.onMove === 'function') opts.onMove();
+                                turn.steps = [];
+                                turn.draft = null;
+                                this.dropDraft(turn);
+                                this.renderProgress(turn);
+                                if (window.NymbotTasks) window.NymbotTasks.refresh(this);
+                            },
+                            onDraft: (d) => { draft = d; },
+                            onStall: () => { if (alive && opts && typeof opts.onStall === 'function') opts.onStall(); },
+                            onPlan: (plan) => {
+                                turn.plan = plan;
                                 this.renderCard(turn);
-                                continue;
+                                if (window.NymbotTasks) window.NymbotTasks.refresh(this);
                             }
-                            turn.steps.push(s);
+                        })) || [];
+                        if (!alive) return;
+                        if (steps.length) {
+                            after = steps[steps.length - 1].n || after;
+                            if (ofRun && opts && typeof opts.onMove === 'function'
+                                && steps.some(x => x && x.kind === 'stage' && x.stage === 'sealing')) opts.onMove();
+                            for (const s of steps) {
+                                if (s && s.kind === 'branch') {
+                                    this.noteBranch(turn, s);
+                                    continue;
+                                }
+                                if (s && s.kind === 'plan') {
+                                    const plan = Chat.planOf(s.items);
+                                    if (plan) turn.plan = plan;
+                                    this.renderCard(turn);
+                                    continue;
+                                }
+                                turn.steps.push(s);
+                            }
+                            if (window.NymbotTasks) window.NymbotTasks.seen(this, turn, steps);
+                            if (window.NymbotTranscripts) window.NymbotTranscripts.steps(this, turn, steps);
+                            this.renderProgress(turn);
                         }
-                        if (window.NymbotTasks) window.NymbotTasks.seen(this, turn, steps);
-                        if (window.NymbotTranscripts) window.NymbotTranscripts.steps(this, turn, steps);
-                        this.renderProgress(turn);
-                    }
-                    if (draft) {
-                        draftAfter = draft.seq;
-                        turn.draft = draft.text;
-                        this.renderDraft(turn);
-                    }
+                        if (draft) {
+                            draftAfter = draft.seq;
+                            turn.draft = draft.text;
+                            this.renderDraft(turn);
+                        }
+                    } catch (_) { }
                     const fast = !!turn.draft && !turn.research;
                     await new Promise((r) => {
                         const pause = missed ? 60 : (remote ? 5000 : (fast ? 600 : 2000));
@@ -2707,7 +2712,7 @@
             turn.signer = signer || null;
             turn.sent = true;
             const wire = info && info.msgId;
-            if (wire && !turn.runId) turn.runId = wire;
+            if (wire && (!turn.runId || (mine && !turn.resumed))) turn.runId = wire;
             if (info && info.chanRun) turn.chanRun = info.chanRun;
             if (info && info.replay) turn.replay = info.replay;
             if (mine && wire && !turn.resumed) {
@@ -4523,6 +4528,15 @@
             };
         },
 
+        async working(run) {
+            this._working++;
+            try {
+                return await run();
+            } finally {
+                this._working--;
+            }
+        },
+
         async rewindTo(m) {
             const conv = this.conv;
             if (!conv || conv.support) return;
@@ -4567,7 +4581,7 @@
             }
             this.renderList();
             const steps = Rewind.plan(items, picks);
-            const results = steps.length ? await Rewind.run(steps, {
+            const results = steps.length ? await this.working(() => Rewind.run(steps, {
                 revert: async (item) => {
                     const rows = await Chat.revertMarks(live, [item.mark]);
                     const res = rows[0] || {};
@@ -4578,7 +4592,7 @@
                 deleteBranch: (item) => Chat.branchOp(live, item.repo, 'delete', item.job),
                 closePull: (item) => Chat.branchOp(live, item.repo, 'close', { branch: item.branch, sha: item.sha, pull: { number: item.number } }),
                 revertPull: (item) => Chat.branchOp(live, item.repo, 'revert-pr', { branch: item.branch, base: item.base, sha: item.sha, pull: { number: item.number } })
-            }) : [];
+            })) : [];
             snap.messages = Rewind.settled(snap.messages, results);
             const failed = results.filter(r => !r.ok && !r.gone);
             const ids = dropped.map(x => x.id);
@@ -8419,7 +8433,7 @@
             if (button) button.disabled = true;
             const mark = (x) => Object.assign({}, x, { prs: (x.prs || []).map(p => Number(p.number) === pr.number ? Object.assign({}, p, { closed: true }) : p) });
             try {
-                await Chat.branchOp(conv, pr.repo, 'close', { branch: pr.branch, sha: '', pull: { number: pr.number } });
+                await this.working(() => Chat.branchOp(conv, pr.repo, 'close', { branch: pr.branch, sha: '', pull: { number: pr.number } }));
                 this.patchMark(convId, m, (x) => x.repo === pr.repo ? mark(x) : x);
                 this.note(t('Closed pull request #{n}.', { n: pr.number }), convId);
             } catch (e) {
@@ -8493,7 +8507,7 @@
             if (!op) return;
             if (button) button.disabled = true;
             try {
-                const res = await Chat.branchOp(conv, job.repo, op, job);
+                const res = await this.working(() => Chat.branchOp(conv, job.repo, op, job));
                 if (op === 'pr') {
                     this.patchJob(convId, m, job.branch, { pull: res.pull || job.pull, merged: !!res.merged || job.merged, fallback: undefined });
                     if (res.pull && res.pull.url) window.open(res.pull.url, '_blank', 'noopener');
@@ -8642,7 +8656,7 @@
             button.textContent = t('Putting it back…');
             let rows;
             try {
-                rows = await Chat.revertMarks(Store.conversation(convId) || conv, marks);
+                rows = await this.working(() => Chat.revertMarks(Store.conversation(convId) || conv, marks));
             } catch (e) {
                 button.disabled = false;
                 button.textContent = t('Undo these changes');

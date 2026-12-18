@@ -672,6 +672,32 @@ export async function runSweepClaim(db, now, everyMs) {
   }, false);
 }
 
+export async function runMarkGet(db, name) {
+  return withTables(db, async function () {
+    var row = await db.prepare("SELECT at FROM botpm_sweep WHERE name = ?").bind(String(name)).first();
+    return row ? Number(row.at) || 0 : 0;
+  }, 0);
+}
+
+export async function runMarkPut(db, name, at) {
+  return withTables(db, async function () {
+    await db.prepare(
+      "INSERT INTO botpm_sweep (name, at) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET at = excluded.at"
+    ).bind(String(name), Math.floor(Number(at) || 0)).run();
+    return true;
+  }, false);
+}
+
+export async function runMarkClaim(db, name, now, everyMs) {
+  var at = now || Date.now();
+  return withTables(db, async function () {
+    var res = await db.prepare(
+      "INSERT INTO botpm_sweep (name, at) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET at = excluded.at WHERE botpm_sweep.at <= ?"
+    ).bind(String(name), at, at - Math.max(0, Number(everyMs) || 0)).run();
+    return Number(res && res.meta && res.meta.changes) > 0;
+  }, false);
+}
+
 export async function runSweepRounds(db, now, limit, sweepWraps) {
   var n = limit || 500;
   var wraps = typeof sweepWraps === "function";

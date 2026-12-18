@@ -16,6 +16,7 @@
     const WRAP_SKEW_MS = 2 * 86400000;
     const ASK_WAIT_MS = 86400000;
     const LIVE = new Set(['running', 'parked', 'waiting', 'awaiting']);
+    const TAKE_LOCK = 'nymbot-bg-take:';
 
     const Store = () => window.NymbotStore;
     const Api = () => window.NymbotApi;
@@ -44,6 +45,8 @@
         EAGER_MS: 20000,
         EAGER_AFTER_MS: 8000,
         LOG_MS: 30000,
+        RECLAIM_MS: 10000,
+        _reclaimAt: new Map(),
         COLLECT_EVERY_MS: 120000,
         _logAt: new Map(),
         MAX_LEGS,
@@ -77,9 +80,9 @@
             const o = opts || {};
             if (!this.wanted(ui, conv, o)) return null;
             if (!this.eligible(ui, conv) || !this.paidFor(ui, conv)) return null;
-            if (o.research || o.team) return { maxLegs: MAX_LEGS };
+            if (o.research || o.team) return { maxLegs: MAX_LEGS, follow: true };
             const credits = this.budget(ui, turn);
-            return credits >= 1 ? { maxCredits: credits, maxLegs: MAX_LEGS } : null;
+            return credits >= 1 ? { maxCredits: credits, maxLegs: MAX_LEGS, follow: true } : null;
         },
 
         async grantWithPush(ui, conv, turn, opts) {
@@ -147,7 +150,7 @@
             const bg = res.background;
             const runId = String(bg.runId);
             const until = Number(bg.until) || (Date.now() + WINDOW_MS);
-            if (!turn.runId) turn.runId = runId;
+            turn.runId = runId;
             turn.sent = true;
             const rec = { runId, convId: turn.convId, asked: turn.asked || null, claimed: [], at: Date.now(), until };
             this.keep(rec);
@@ -175,7 +178,8 @@
             ui.watchTurn(turn, turn.runId, null, {
                 quiet: true, run: true,
                 via: (send) => (this.anonShown(ui) ? null : send()),
-                onMove: () => { turn.eagerUntil = Date.now() + this.EAGER_AFTER_MS; turn.kick = true; }
+                onMove: () => { turn.eagerUntil = Date.now() + this.EAGER_AFTER_MS; turn.kick = true; },
+                onStall: () => { turn.stalled = true; turn.kick = true; }
             });
         },
 
@@ -237,7 +241,7 @@
             for (const w of done) this._chanWraps.set('cw:' + w.wrap.id, w.wrap);
             const running = data.phase === 'bg' || data.phase === 'live';
             if (!running) cc.forget(rec.runId);
-            return { state: running ? 'running' : 'done', legs: done.map(w => 'cw:' + w.wrap.id), listed: running };
+            return { state: running ? 'running' : 'done', legs: done.map(w => 'cw:' + w.wrap.id), listed: running, live: data.phase === 'live' };
         },
 
         async status(ui, rec) {
@@ -267,7 +271,64 @@
             return Array.isArray(raw) ? raw.filter(x => typeof x === 'string' && x && x.length <= 128) : [];
         },
 
-        async claimLeg(ui, turn, rec, legId) {
+        record(runId) {
+            return this.runs().find(r => r.runId === runId) || null;
+        },
+
+        unanswered(turn, rec) {
+            if (turn.lastReplyId) return false;
+            return !Store().messages(turn.convId).some(m => m && m.role === 'bot'
+                && ((turn.asked && m.askedBy === turn.asked) || m.replyTo === rec.runId));
+        },
+
+        own(turn, runId) {
+            if (turn.release) return Promise.resolve(true);
+            const locks = navigator.locks;
+            if (!locks || typeof locks.request !== 'function') return Promise.resolve(true);
+            return new Promise((got) => {
+                let asked;
+                try {
+                    asked = locks.request(TAKE_LOCK + runId, { ifAvailable: true }, (lock) => {
+                        if (!lock) { got(false); return null; }
+                        return new Promise((free) => { turn.release = free; got(true); });
+                    });
+                } catch (_) {
+                    got(true);
+                    return;
+                }
+                Promise.resolve(asked).catch(() => got(true));
+            });
+        },
+
+        disown(turn) {
+            const free = turn.release;
+            turn.release = null;
+            if (typeof free === 'function') free();
+        },
+
+        async reclaim(ui, turn, rec, first) {
+            if (turn.noCarry) return null;
+            if (Date.now() - (this._reclaimAt.get(rec.runId) || 0) < this.RECLAIM_MS) return null;
+            this._reclaimAt.set(rec.runId, Date.now());
+            if (!(await this.own(turn, rec.runId))) return null;
+            let res = null;
+            try { res = await this.nymRead(ui, () => Api().call('pm-reclaim', { run: rec.runId }, { timeout: 20000 })); } catch (_) { res = null; }
+            const data = res && res.status === 200 ? res.data : null;
+            if (!data || !(data.failed || data.taken)) this.disown(turn);
+            if (!data || turn.stopped) return null;
+            if (data.failed) return { end: 'failed' };
+            if (data.taken) {
+                turn.taken = true;
+                turn.ownLeg = !!first;
+                if (data.research) turn.takenResearch = true;
+            }
+            if (data.taken && data.resumeToken) {
+                return { end: 'paused', reason: '', next: { truncated: true, resumeToken: String(data.resumeToken), research: !!data.research } };
+            }
+            return null;
+        },
+
+        async claimLeg(ui, turn, rec, legId, at) {
             let res;
             const chanWrap = String(legId).startsWith('cw:') && this._chanWraps ? this._chanWraps.get(legId) : null;
             try {
@@ -298,7 +359,15 @@
             if (turn.stopped) return { wait: true };
             if (next.stopped) return { end: 'stopped' };
             this.legLanded(ui, turn);
-            ui.placeLeg(turn, conv, next);
+            const handBack = !!(data.background && data.background.state === 'paused' && next.resumeToken && !String(next.reply || '').trim());
+            if (handBack) {
+                if (turn.noCarry || !(at && at.last)) return { more: true };
+                if (!(await this.own(turn, rec.runId)) || turn.stopped) return { wait: true };
+                if (!turn.taken) turn.ownLeg = !!(at.first && this.unanswered(turn, rec));
+                turn.taken = true;
+            } else {
+                ui.placeLeg(turn, conv, next);
+            }
             if (data.expired === true) return { end: 'expired', next };
             if (next.ask && next.ask.runId) return { end: 'question', next };
             if (next.proposal && next.proposal.runId) return { end: 'question', next, plan: true };
@@ -315,22 +384,27 @@
             const claimed = new Set(rec.claimed || []);
             let end = null;
             let misses = 0;
+            let idle = 0;
+            let stored = false;
             const began = Date.now();
             while (!turn.stopped && !end) {
                 const eager = Date.now() - began < this.EAGER_MS || Date.now() < (turn.eagerUntil || 0);
                 await this.wait(turn, eager ? Math.min(this.POLL_MS, this.EAGER_POLL_MS) : this.POLL_MS);
                 if (turn.stopped) break;
                 if (Date.now() > (Number(rec.until) || 0) + KEEP_MS) { end = { end: 'lost' }; break; }
+                if (this.record(rec.runId)) stored = true;
+                else if (stored) { end = { end: 'over' }; break; }
                 const seen = await this.status(ui, rec);
                 if (turn.stopped) break;
                 if (!seen || seen.held) continue;
                 if (window.NymbotTranscripts) window.NymbotTranscripts.server(ui, turn, seen);
                 let waiting = false;
                 const over = seen.state === 'failed' || seen.state === 'stopped' || seen.state === 'expired';
+                const tail = seen.live ? null : seen.legs[seen.legs.length - 1];
                 for (const leg of seen.legs) {
                     if (claimed.has(leg)) continue;
                     if (this.anonShown(ui)) { waiting = true; break; }
-                    const got = await this.claimLeg(ui, turn, rec, leg);
+                    const got = await this.claimLeg(ui, turn, rec, leg, { last: leg === tail, first: claimed.size === 0 });
                     if (turn.stopped) break;
                     if (got.wait && !over) {
                         waiting = true;
@@ -342,23 +416,33 @@
                     if (got.end) { end = got; break; }
                 }
                 if (turn.stopped || end || waiting) continue;
+                idle = seen.state === 'done' && !seen.legs.length ? idle + 1 : 0;
                 if (seen.state === 'expired') end = { end: 'expired' };
                 else if (seen.state === 'failed') end = { end: 'failed' };
                 else if (seen.state === 'stopped') end = { end: 'stopped' };
                 else if (seen.state === 'done' && seen.legs.length) end = { end: 'done' };
+                else if (idle >= 2) end = { end: 'over' };
                 else if (!seen.state && !seen.listed && ++misses >= 3 && Date.now() > (Number(rec.until) || 0)) end = { end: 'lost' };
+                if (!end && turn.stalled && seen.state !== 'done') {
+                    turn.stalled = false;
+                    end = await this.reclaim(ui, turn, rec, claimed.size === 0 && this.unanswered(turn, rec));
+                }
             }
-            if (!turn.stopped) this.unwatchRun(ui, turn);
-            if (end && end.end === 'question') {
-                rec.waiting = true;
-                rec.askedAt = Date.now();
-                this.keep(rec);
-            } else {
-                this.forget(rec.runId);
+            try {
+                if (!turn.stopped) this.unwatchRun(ui, turn);
+                if (end && end.end === 'question') {
+                    rec.waiting = true;
+                    rec.askedAt = Date.now();
+                    this.keep(rec);
+                } else {
+                    this.forget(rec.runId);
+                }
+                if (end && end.end === 'expired') this.expire(ui, rec, turn);
+                if (turn.stopped || !end) return;
+                await this.finish(ui, turn, end);
+            } finally {
+                this.disown(turn);
             }
-            if (end && end.end === 'expired') this.expire(ui, rec, turn);
-            if (turn.stopped || !end) return;
-            await this.finish(ui, turn, end);
         },
 
         async finish(ui, turn, got) {
@@ -396,6 +480,9 @@
                     return;
                 case 'gone':
                     return;
+                case 'over':
+                    if (ui.conv && ui.conv.id === turn.convId) ui.renderMessages({ keep: true });
+                    return;
                 default:
                     break;
             }
@@ -407,12 +494,25 @@
             }[got.reason];
             if (why) ui.runNote(turn, why);
             const next = got.next;
-            if (next && next.resumeToken && got.reason !== 'credits' && this.budget(ui, turn) > 0) {
+            const own = !!(turn.taken && turn.ownLeg);
+            const research = !!(next && (next.research || (turn.taken && (turn.takenResearch || turn.research))));
+            if (next && next.resumeToken && got.reason !== 'credits' && (own || (turn.taken && research) || this.budget(ui, turn) > 0)) {
                 turn.bgOff = true;
-                await ui.continueRun(turn, next);
+                if (turn.taken) turn.background = false;
+                if (own && !(ui.continueBudget(turn) > 0)) turn.manual = true;
+                await ui.continueRun(turn, research && !next.research ? Object.assign({}, next, { research: true }) : next);
             } else if (!why && next && next.resumeToken) {
+                if (turn.taken) this.holdToken(ui, turn, next.resumeToken, research);
                 ui.runNote(turn, t('Paused. Open the chat to carry on.'));
             }
+        },
+
+        holdToken(ui, turn, token, research) {
+            if (!turn.lastReplyId && turn.asked) {
+                const last = Store().messages(turn.convId).filter(m => m && m.role === 'bot' && m.askedBy === turn.asked).pop();
+                if (last) turn.lastReplyId = last.id;
+            }
+            ui.keepResume(turn, token, research);
         },
 
         expire(ui, rec, turn) {

@@ -425,10 +425,11 @@ class AppController extends ChangeNotifier {
     final anonPk = conv.anon ? conv.anonPk : null;
     var running = false;
     String? ctl;
+    PreparedTurn? opened;
     var res = await chat.claimChan(conv, w, signer, anonPk: anonPk, onThreadIds: _threadIdsOf(conv), onRunning: (c) {
       running = true;
       ctl = c;
-    });
+    }, onPrepared: (p) => opened = p);
     final c = ctl;
     if (res == null && (c == null || _gone || _holdsAsk(m))) return running;
     final turn = ChatTurn(conv, askId: m.id, msgId: w);
@@ -438,10 +439,12 @@ class AppController extends ChangeNotifier {
     try {
       if (res == null && c != null) {
         notifyListeners();
-        res = await chat.joinChan(conv, w, c, signer, anonPk: anonPk, control: turn.control, onThreadIds: _threadIdsOf(conv));
+        res = await chat.joinChan(conv, w, c, signer,
+            anonPk: anonPk, control: turn.control, onThreadIds: _threadIdsOf(conv), onPrepared: (p) => opened = p);
         if (res == null) return true;
       }
       if (res == null || _gone) return false;
+      if (opened?.handBack ?? false) return false;
       if (store.messages(conv.id).any((x) => (x.role == ChatRole.bot || x.role == ChatRole.error) && x.replyTo == w)) return false;
       await _land(turn, res);
       return false;
@@ -1939,7 +1942,7 @@ class AppController extends ChangeNotifier {
         if (!turn.watching || turn.watchGen != gen) return;
         transcripts.steps(turn, raw);
         await noteBranchSteps(turn, raw);
-        if (steps.isNotEmpty) after = steps.last.n;
+        after = ChatEngine.stepCursor(raw, after);
         if (steps.isNotEmpty && showSteps) {
           turn.steps = [...turn.steps, ...steps];
           turn.log = [...turn.log, ...Tasks.compactAll(raw)];
@@ -4280,6 +4283,7 @@ class AppController extends ChangeNotifier {
 
     conversations = store.conversations();
     schedules = store.schedules();
+    _readBackground();
     await moveChanSummaries();
     // Before anything is drawn.
     await sweepOldChats();
@@ -5431,6 +5435,7 @@ class AppController extends ChangeNotifier {
       await note(t('Stopped.'), conv: turn.conv, replyTo: _linkOf(turn));
     }
     _endTurn(turn);
+    await _releaseTaken(turn);
     await _setResume(turn.conv, turn.lastReplyId);
     if (cancel != null) await cancel;
   }
@@ -5797,11 +5802,19 @@ class AppController extends ChangeNotifier {
       await _trackBackground(turn, handedOver);
       return null;
     }
+    if (prepared != null && prepared.handBack) {
+      turn.draft = null;
+      turn.manual = true;
+      turn.noBackground = true;
+      turn.ownLeg = _takenOf(turn)?.last['own'] == true;
+      return res;
+    }
     final reply = _replyOf(turn, res);
     turn.outcome = _outcomeOf(res);
     if (turn.drafted) streamedReplies.add(reply.id);
     turn.draft = null;
     if (!await _placeReply(conv, reply, res)) return null;
+    await _releaseTaken(turn);
     await _setResume(conv, turn.lastReplyId);
     turn.lastReplyId = reply.id;
     if (reply.checkpoint != null) unawaited(prWatchAuto(conv, reply).catchError((_) => 0));
@@ -6464,6 +6477,7 @@ class AppController extends ChangeNotifier {
     final until = (turn.leg ?? turn.since ?? turn.began).add(claimFor);
     var i = 0;
     var gaveUp = false;
+    var unsent = false;
     while (!turn.stopped && !_gone) {
       if (DateTime.now().isAfter(until)) {
         gaveUp = true;
@@ -6485,11 +6499,15 @@ class AppController extends ChangeNotifier {
           if (carry != null && !turn.stopped) {
             await _carryOn(turn, carry, asked: turn.model);
           }
-          if (turn.phase != 'claiming') _endTurn(turn);
+          if (turn.phase != 'claiming') {
+            _endTurn(turn);
+            await _releaseTaken(turn);
+          }
           return;
         }
         if (got.unknown) {
           gaveUp = true;
+          unsent = true;
           break;
         }
       } on ChatFailure catch (e) {
@@ -6499,7 +6517,10 @@ class AppController extends ChangeNotifier {
         if (!await _commonFailure(turn, e)) {
           await _placeError(turn, e.message, retryEvent: prepared.eventId);
         }
-        if (turn.phase != 'claiming') _endTurn(turn);
+        if (turn.phase != 'claiming') {
+          _endTurn(turn);
+          await _releaseTaken(turn);
+        }
         return;
       } catch (_) {}
     }
@@ -6507,6 +6528,16 @@ class AppController extends ChangeNotifier {
     turn.phase = 'running';
     turn.status = null;
     await _dropClaim(turn);
+    final taken = _takenOf(turn);
+    if (taken != null && unsent) {
+      turn.outcome = 'background';
+      _endTurn(turn);
+      _watchRun(taken);
+      _watchBackground();
+      _kickBackground([legIdle]);
+      return;
+    }
+    if (taken != null) await _dropBackground(taken);
     _park(turn);
     await _placeError(turn,
         t('Nymbot could not finish that one. Try again; it will not be charged twice.'),
@@ -7089,20 +7120,33 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  void _loadBackground() {
+  bool _bgRead = false;
+
+  void _readBackground() {
+    if (_bgRead) return;
+    _bgRead = true;
     final raw = store.getString(BackgroundJobs.runsKey);
     if (raw == null || raw.isEmpty) return;
     try {
       final list = jsonDecode(raw);
-      backgroundRuns = [
-        for (final r in (list is List ? list : const []))
-          if (BackgroundRun.fromJson(r) != null) BackgroundRun.fromJson(r)!,
-      ];
-    } catch (_) {
-      backgroundRuns = [];
-    }
-    if (backgroundRuns.isNotEmpty) _watchBackground();
+      final held = {for (final r in backgroundRuns) r.runId};
+      final stored = [
+        for (final r in (list is List ? list : const [])) BackgroundRun.fromJson(r)
+      ].whereType<BackgroundRun>();
+      backgroundRuns = [...stored.where((r) => !held.contains(r.runId)), ...backgroundRuns];
+    } catch (_) {}
   }
+
+  void _loadBackground() {
+    _readBackground();
+    if (backgroundRuns.isNotEmpty) _watchBackground();
+    for (final r in backgroundRuns) {
+      _watchRun(r);
+    }
+  }
+
+  @visibleForTesting
+  void loadBackgroundForTest() => _loadBackground();
 
   final Map<String, ChatTurn> _bgCards = {};
   final List<Timer> _bgKicks = [];
@@ -7137,7 +7181,8 @@ class AppController extends ChangeNotifier {
 
   ChatTurn? backgroundCard(String runId) {
     final card = _bgCards[runId];
-    return card == null || card.stopped ? null : card;
+    if (card == null || card.stopped) return null;
+    return backgroundRuns.any((r) => r.runId == runId && _carriedLive(r)) ? null : card;
   }
 
   List<ChatTurn> backgroundCardsIn(Conversation? conv) {
@@ -7177,80 +7222,192 @@ class AppController extends ChangeNotifier {
     card.watching = false;
     card.watchGen++;
     card.legId = null;
+    card.sealedLeg = null;
     card.steps = [];
     card.draft = null;
     notifyListeners();
   }
 
-  void _legLanded(ChatTurn card) {
+  void _legLanded(ChatTurn card, String leg) {
+    final shown = card.legId;
+    if (shown != null && (leg.startsWith('cw:') ? card.sealedLeg != shown : leg != shown)) return;
     if (card.steps.isEmpty && card.draft == null) return;
     card.steps = [];
     card.draft = null;
     notifyListeners();
   }
 
+  bool _heldToken(BackgroundRun run) {
+    final token = run.last['resume'];
+    return run.taken && token is String && token.isNotEmpty;
+  }
+
+  bool _carriedLive(BackgroundRun run) =>
+      _heldToken(run) &&
+      turns.values.any((t) => t.conv.id == run.conv && (t.runId == run.runId || t.msgId == run.runId));
+
+  BackgroundRun? _takenOf(ChatTurn turn) => backgroundRuns
+      .where((r) => _heldToken(r) && r.conv == turn.conv.id && (r.runId == turn.msgId || r.runId == turn.runId))
+      .firstOrNull;
+
+  Future<void> _releaseTaken(ChatTurn turn) async {
+    final run = _takenOf(turn);
+    if (run != null) await _dropBackground(run);
+  }
+
+  bool _unanswered(Conversation conv, BackgroundRun run) =>
+      !_messagesOf(conv).any((m) => m.role == ChatRole.bot && m.replyTo == run.runId);
+
+  void _goLive(BackgroundRun run, Conversation conv, String token,
+      {required bool research, ChatMessage? held, ChatTurn? card}) {
+    if (card != null) _unwatchRun(card);
+    unawaited(_resumeLive(conv, token,
+        research: research,
+        link: run.runId,
+        manual: false,
+        held: held,
+        card: card,
+        taken: run));
+  }
+
   void _watchRun(BackgroundRun run) {
     final card = _cardOf(run);
-    if (card == null || card.stopped || card.watching) return;
-    final showSteps = settings.showProgress || card.research != null || card.team != null;
+    if (card == null || card.stopped || card.watching || _carriedLive(run)) return;
     card.watching = true;
     final gen = ++card.watchGen;
     () async {
       var after = 0;
       var draftAfter = 0;
       while (card.watching && card.watchGen == gen && !_gone) {
-        if (_anonShown || !runGate.ready(false)) {
-          await Future<void>.delayed(legIdle);
-          continue;
-        }
-        String? draft;
-        var moved = false;
-        runGate.stamp(false);
-        final raw = await chat.progressRaw(identity.signer, run.runId,
-            run: true,
-            leg: card.legId,
-            after: after,
-            draftAfter: draftAfter,
-            onLeg: (leg) {
-              if (!card.watching || card.watchGen != gen || leg == card.legId) return;
-              card.legId = leg;
-              after = 0;
-              draftAfter = 0;
-              card.steps = [];
-              card.draft = null;
-              moved = true;
-            },
-            onDraft: (text, seq) {
-              draft = text;
-              draftAfter = seq;
-            },
-            onPlan: (plan) {
-              if (plan.isNotEmpty) card.plan = plan;
-            });
-        runGate.stamp(false);
-        if (!card.watching || card.watchGen != gen || _gone) return;
-        final steps = ChatEngine.steps(raw);
-        await noteBranchSteps(card, raw);
-        if (steps.isNotEmpty) after = steps.last.n;
-        if (steps.isNotEmpty && showSteps) {
-          card.steps = [...card.steps, ...steps];
-          card.log = [...card.log, ...Tasks.compactAll(raw)];
-        }
-        if (draft != null) {
-          card.draft = draft;
-          card.drafted = true;
-        }
-        if (moved || (steps.isNotEmpty && showSteps) || draft != null || card.plan.isNotEmpty) {
-          notifyListeners();
-        }
-        if (moved || raw.any((s) => s['kind'] == 'stage' && s['stage'] == 'sealing')) {
-          _kickBackground([legIdle]);
-        }
+        try {
+          if (_anonShown || !runGate.ready(false)) {
+            await Future<void>.delayed(legIdle);
+            continue;
+          }
+          String? draft;
+          var moved = false;
+          var stalled = false;
+          runGate.stamp(false);
+          final raw = await chat.progressRaw(identity.signer, run.runId,
+              run: true,
+              leg: card.legId,
+              after: after,
+              draftAfter: draftAfter,
+              onStalled: () => stalled = true,
+              onLeg: (leg) {
+                if (!card.watching || card.watchGen != gen || leg == card.legId) return;
+                card.legId = leg;
+                after = 0;
+                draftAfter = 0;
+                card.steps = [];
+                card.draft = null;
+                moved = true;
+              },
+              onDraft: (text, seq) {
+                draft = text;
+                draftAfter = seq;
+              },
+              onPlan: (plan) {
+                if (plan.isNotEmpty) card.plan = plan;
+              });
+          runGate.stamp(false);
+          if (!card.watching || card.watchGen != gen || _gone) return;
+          if (stalled) {
+            if (await _reclaim(run, card)) return;
+            if (!card.watching || card.watchGen != gen || _gone) return;
+          }
+          after = ChatEngine.stepCursor(raw, after);
+          final sealing = raw.any((s) => s['kind'] == 'stage' && s['stage'] == 'sealing');
+          if (sealing) card.sealedLeg = card.legId;
+          final showSteps = settings.showProgress || card.research != null || card.team != null;
+          final steps = showSteps ? ChatEngine.steps(raw) : const <TurnStep>[];
+          if (steps.isNotEmpty) card.steps = [...card.steps, ...steps];
+          if (draft != null) {
+            card.draft = draft;
+            card.drafted = true;
+          }
+          final changed = moved || steps.isNotEmpty || draft != null || card.plan.isNotEmpty;
+          if (moved || sealing) _kickBackground([legIdle]);
+          try {
+            if (steps.isNotEmpty) card.log = [...card.log, ...Tasks.compactAll(raw)];
+            await noteBranchSteps(card, raw);
+          } finally {
+            if (changed) notifyListeners();
+          }
+        } catch (_) {}
         final fast = card.draft != null && card.research == null;
         await Future<void>.delayed(fast ? const Duration(milliseconds: 600) : legIdle);
       }
     }()
         .catchError((_) {});
+  }
+
+  @visibleForTesting
+  static Duration reclaimEvery = const Duration(seconds: 10);
+
+  final Map<String, int> _reclaimAt = {};
+  final Set<String> _reclaimHeld = {};
+  final Set<String> _legsOwed = {};
+  final Map<String, Map<String, Map<String, dynamic>>> _chanWraps = {};
+  final Map<String, int> _chanDoneAt = {};
+
+  @visibleForTesting
+  static Duration chanDoneWait = const Duration(seconds: 60);
+
+  Future<bool> _reclaim(BackgroundRun run, ChatTurn card) async {
+    if (_following || _anonShown || !runGate.ready(false) || _carriedLive(run)) return false;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - (_reclaimAt[run.runId] ?? 0) < reclaimEvery.inMilliseconds) return false;
+    _reclaimAt[run.runId] = now;
+    await pollBackground();
+    if (_gone || card.stopped || !backgroundRuns.any((r) => identical(r, run))) return true;
+    if (_following || _anonShown || !runGate.ready(false) || _carriedLive(run)) return false;
+    if (_legsOwed.contains(run.runId) && _reclaimHeld.add(run.runId)) return false;
+    _following = true;
+    try {
+      runGate.stamp(false);
+      final res = await api.reclaimRun(identity.signer, run.runId);
+      runGate.stamp(false);
+      if (_gone || card.stopped || !backgroundRuns.any((r) => identical(r, run))) return true;
+      if (res.status != 200) return false;
+      final data = res.data;
+      if (data['failed'] == true) {
+        await _followBackground(run, {'state': 'failed', 'legs': [...run.claimed]});
+        return true;
+      }
+      if (data['taken'] != true) return false;
+      final token = data['resumeToken'];
+      if (token is! String || token.isEmpty) {
+        if (!run.taken) {
+          run.taken = true;
+          await _saveBackground();
+        }
+        _kickBackground([legIdle]);
+        return false;
+      }
+      final conv = _conversationById(run.conv);
+      if (_checksWanted) await DoneSince.markSeen(store, [run.runId]);
+      if (conv == null) {
+        _unwatchRun(card);
+        await _dropBackground(run);
+        return true;
+      }
+      final held = _messagesOf(conv)
+          .where((m) => m.role == ChatRole.bot && m.replyTo == run.runId)
+          .lastOrNull;
+      run.taken = true;
+      run.last = {
+        'end': 'paused',
+        'resume': token,
+        if (data['research'] == true) 'research': true,
+        if (run.claimed.isEmpty && held == null) 'own': true,
+      };
+      await _saveBackground();
+      _goLive(run, conv, token, research: data['research'] == true, held: held, card: card);
+      return true;
+    } finally {
+      _following = false;
+    }
   }
 
   Future<void> _stopCard(ChatTurn card) async {
@@ -7294,6 +7451,7 @@ class AppController extends ChangeNotifier {
         runId: handed.runId,
         conv: turn.conv.id,
         ask: turn.askId,
+        chan: turn.prepared?.chan != null,
         until: handed.until > 0
             ? handed.until
             : DateTime.now().millisecondsSinceEpoch +
@@ -7323,6 +7481,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> pollBackground() async {
     if (_following || backgroundRuns.isEmpty || !identity.present) return;
+    if (backgroundRuns.every(_carriedLive)) return;
     _following = true;
     try {
       if (!await _refreshNymRuns()) return;
@@ -7352,7 +7511,20 @@ class AppController extends ChangeNotifier {
       final now = DateTime.now().millisecondsSinceEpoch;
       for (final run in [...backgroundRuns]) {
         if (_gone) return;
-        final r = listed[run.runId];
+        if (_carriedLive(run)) continue;
+        var r = listed[run.runId];
+        final sealed = run.chan ||
+            _sealedRuns.contains(run.runId) ||
+            (r != null && r['sealed'] is Map);
+        final bare = r != null &&
+            r['state'] == 'done' &&
+            run.claimed.isEmpty &&
+            BackgroundJobs.legsOf(r['legs']).isEmpty;
+        if (sealed || bare) {
+          final seen = await _chanRow(run, r);
+          if (_gone) return;
+          if (sealed || seen != null) r = seen;
+        }
         if (r == null) {
           if (now > run.endsBy + BackgroundJobs.keepAfter.inMilliseconds) {
             await _dropBackground(run);
@@ -7366,7 +7538,49 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<Map?> _chanRow(BackgroundRun run, Map? row) async {
+    if (_anonShown) return null;
+    runGate.stamp(false);
+    final res = await api.claimChanRun(identity.signer, run.runId);
+    runGate.stamp(false);
+    final wraps = res.data['wraps'];
+    if (res.status != 200 || wraps is! List) return null;
+    if (!run.chan) {
+      run.chan = true;
+      await _saveBackground();
+    }
+    final legs = ChatEngine.chanLegs(wraps);
+    final held = _chanWraps.putIfAbsent(run.runId, () => {});
+    for (final w in legs) {
+      held['cw:${w['id']}'] = w;
+    }
+    final phase = res.data['phase'];
+    final running = phase == 'bg' || phase == 'live';
+    final state = row?['state'];
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var said = state is String && state.isNotEmpty ? state : (running ? 'running' : 'done');
+    if (said == 'done' && running) {
+      final since = _chanDoneAt.putIfAbsent(run.runId, () => now);
+      if (now - since < chanDoneWait.inMilliseconds) {
+        said = 'running';
+        _kickBackground([legIdle]);
+      }
+    } else {
+      _chanDoneAt.remove(run.runId);
+    }
+    return {
+      ...?row,
+      'state': said,
+      'legs': [for (final w in legs) 'cw:${w['id']}'],
+    };
+  }
+
   Future<void> _dropBackground(BackgroundRun run) async {
+    _reclaimAt.remove(run.runId);
+    _reclaimHeld.remove(run.runId);
+    _legsOwed.remove(run.runId);
+    _chanWraps.remove(run.runId);
+    _chanDoneAt.remove(run.runId);
     final card = _bgCards.remove(run.runId);
     if (card != null) {
       card.watching = false;
@@ -7395,86 +7609,173 @@ class AppController extends ChangeNotifier {
       if (kind == 'research' && card.research == null) card.research = true;
     }
     final live = r['state'];
-    if (live is! String || !BackgroundJobs.ended.contains(live)) _watchRun(run);
+    final over = live is String && BackgroundJobs.over.contains(live);
+    if (!over) _watchRun(run);
     var landed = false;
     for (final leg in legs) {
       if (run.claimed.contains(leg)) continue;
       if (_anonShown) return;
-      runGate.stamp(false);
-      final got = await api.claimRun(identity.signer, leg);
-      runGate.stamp(false);
-      if (got.status == 202 || got.data['pending'] == true) break;
-      if (got.status <= 0) break;
-      if (got.status >= 500 || got.status == 429) break;
-      if (card != null) _legLanded(card);
-      if (got.status != 404) {
-        await _landLeg(conv, run, leg, got.status, got.data);
+      var status = 200;
+      Map<String, dynamic> data;
+      if (leg.startsWith('cw:')) {
+        final wrap = _chanWraps[run.runId]?[leg];
+        if (wrap == null) break;
+        data = {'event': wrap};
+      } else {
+        runGate.stamp(false);
+        final got = await api.claimRun(identity.signer, leg);
+        runGate.stamp(false);
+        if (got.status == 202 || got.data['pending'] == true) break;
+        if (got.status <= 0) break;
+        if (got.status >= 500 || got.status == 429) break;
+        status = got.status;
+        data = got.data;
+      }
+      if (card != null) _legLanded(card, leg);
+      if (status != 404) {
+        await _landLeg(conv, run, leg, status, data,
+            last: leg == legs.last,
+            halted: live == 'stopped' || (card?.stopped ?? false) || _stoppedRuns.contains(run.runId));
         landed = true;
       }
       run.claimed.add(leg);
       await _saveBackground();
+      _chanWraps[run.runId]?.remove(leg);
     }
-    final state = r['state'];
-    if (landed && (state is! String || !BackgroundJobs.ended.contains(state))) {
-      _kickBackground();
+    final all = legs.every(run.claimed.contains);
+    if (all) {
+      _legsOwed.remove(run.runId);
+    } else {
+      _legsOwed.add(run.runId);
     }
-    if (state == 'expired') await _expireQuestions(conv, run.runId);
-    await transcripts.background(run.runId, conv, r, _messagesOf(conv),
-        ended: state is String && BackgroundJobs.ended.contains(state) && legs.every(run.claimed.contains));
-    if (state is! String || !BackgroundJobs.ended.contains(state)) return;
-    if (!legs.every(run.claimed.contains)) return;
-    final paused = state == 'parked' || state == 'done'
-        ? _messagesOf(conv)
+    final kept = run.last['resume'];
+    final end = run.last['end'];
+    final dead = live == 'failed' || live == 'stopped' || live == 'expired' || end == 'stopped';
+    final paused = dead
+        ? null
+        : _messagesOf(conv)
             .where((m) => m.role == ChatRole.bot && m.replyTo == run.runId)
-            .lastOrNull
-        : null;
-    final token = paused != null &&
+            .lastOrNull;
+    final asks = paused != null &&
+        (paused.pendingTool != null || Ask.pending(paused.ask) || Plan.pending(paused.proposal));
+    final shownToken = paused != null &&
+            (live == 'parked' || live == 'done') &&
             paused.resumeFresh &&
             paused.pendingTool == null &&
             paused.ask == null &&
             paused.proposal == null
         ? paused.resumeToken
-        : null;
+        : !dead && end == 'paused' && kept is String && kept.isNotEmpty
+            ? kept
+            : null;
+    final token = !dead && end == 'paused' && _heldToken(run) ? kept as String : shownToken;
     final bg = run.last['background'];
     final reason = bg is Map ? bg['reason'] : null;
     final blocked = run.last['noCredits'] == true ||
         run.last['capExceeded'] == true ||
         reason == 'credits';
+    final state = over
+        ? live
+        : end == 'stopped'
+            ? 'stopped'
+            : end == 'question' || end == 'approval' || (live == 'waiting' && asks)
+                ? 'waiting'
+                : end == 'paused' || token != null || blocked || (bg is Map && bg['state'] == 'paused')
+                    ? 'parked'
+                    : null;
+    if (landed && state == null) _kickBackground();
+    if (live == 'expired') await _expireQuestions(conv, run.runId);
+    await transcripts.background(run.runId, conv, state == null ? r : {...r, 'state': state}, _messagesOf(conv),
+        ended: state != null && all);
+    if (state == null || !all) return;
+    final shown = _bgCards[run.runId];
+    final halted = (shown?.stopped ?? false) || _stoppedRuns.contains(run.runId);
     final carry = token != null &&
         !blocked &&
-        continueBudgetAfter(0).floor() > 0 &&
+        !halted &&
+        (run.taken || continueBudgetAfter(0).floor() > 0) &&
         !turns.values.any((t) =>
             t.conv.id == conv.id &&
             (t.runId == run.runId || t.msgId == run.runId));
     final plain = !blocked && reason != 'legs' && reason != 'time';
-    final said = BackgroundJobs.endNote(token != null ? 'parked' : state,
-        body: run.last);
+    final said = halted && !over
+        ? BackgroundJobs.endNote('stopped')
+        : BackgroundJobs.endNote(token != null ? 'parked' : state, body: run.last);
     if (said != null && !(carry && plain)) {
       await note(said, conv: conv, replyTo: run.runId);
     }
     if (_checksWanted) await DoneSince.markSeen(store, [run.runId]);
-    final shown = _bgCards[run.runId];
     if (shown != null) {
       _unwatchRun(shown);
       await _keepTasks(shown);
     }
+    if (carry && _heldToken(run)) {
+      await _saveBackground();
+      _goLive(run, conv, token,
+          research: paused?.resume?['research'] == true || run.last['research'] == true,
+          held: paused,
+          card: shown);
+      return;
+    }
     await _dropBackground(run);
-    if (carry) unawaited(_carryFrom(conv, paused!, manual: false));
+    if (carry) {
+      unawaited(_resumeLive(conv, token,
+          research: paused?.resume?['research'] == true,
+          link: run.runId,
+          manual: false,
+          held: paused));
+    }
   }
 
   Future<void> _landLeg(Conversation conv, BackgroundRun run, String leg,
-      int status, Map<String, dynamic> data) async {
-    run.last = {
-      if (data['noCredits'] == true) 'noCredits': true,
-      if (data['capExceeded'] == true) 'capExceeded': true,
-      if (data['background'] is Map) 'background': data['background'],
-    };
+      int status, Map<String, dynamic> data, {bool last = true, bool halted = false}) async {
+    var seen = data;
     final shadow = ChatTurn(conv, msgId: run.runId)..model = modelOf(conv);
     try {
       final res = await chat.openLeg(conv, leg, status, data,
-          onThreadIds: _threadIdsOf(conv));
-      final reply = _replyOf(shadow, res,
-          handed: BackgroundJobs.handover(data['background']) != null);
+          onThreadIds: _threadIdsOf(conv), onData: (d) => seen = d);
+      final bg = seen['background'];
+      final handed = BackgroundJobs.handover(bg) != null;
+      final token = res.resumeToken ?? '';
+      final stopped = bg is Map && bg['state'] == 'paused';
+      final back = BackgroundJobs.handBack(bg, token, res.reply);
+      if (back && !last) {
+        run.last = {};
+        return;
+      }
+      if (seen['stopped'] == true || (halted && last && res.reply.trim() == BackgroundJobs.stoppedReply)) {
+        run.last = {'end': 'stopped'};
+        return;
+      }
+      final end = res.ask != null || res.proposal != null
+          ? 'question'
+          : handed
+              ? null
+              : res.pendingTool != null
+                  ? 'approval'
+                  : stopped || res.capStopped || token.isNotEmpty
+                      ? 'paused'
+                      : null;
+      final own = back && run.claimed.isEmpty && _unanswered(conv, run);
+      run.last = {
+        if (bg is Map) 'background': bg,
+        'end': ?end,
+        if (end == 'paused' && token.isNotEmpty) 'resume': token,
+        if (back && res.research) 'research': true,
+        if (own) 'own': true,
+      };
+      if (back) {
+        run.taken = true;
+        return;
+      }
+      var reply = _replyOf(shadow, res, handed: handed);
+      if (reply.resume == null && stopped && token.isNotEmpty) {
+        reply = reply.copyWith(resume: {
+          'token': token,
+          'at': DateTime.now().millisecondsSinceEpoch,
+          'research': res.research,
+        });
+      }
       if (!await _placeReply(conv, reply, res)) return;
       for (final m in [..._messagesOf(conv)]) {
         if (m.id != reply.id && m.replyTo == run.runId && m.resume != null) {
@@ -7484,6 +7785,11 @@ class AppController extends ChangeNotifier {
       await harvestArtifacts(reply, conv: conv);
       await _count(conv, res);
     } on ChatFailure catch (e) {
+      run.last = {
+        if (data['noCredits'] == true) 'noCredits': true,
+        if (data['capExceeded'] == true) 'capExceeded': true,
+        if (data['background'] is Map) 'background': data['background'],
+      };
       if (data['noCredits'] == true || data['capExceeded'] == true) return;
       await note(e.message, conv: conv, replyTo: run.runId);
     } catch (_) {}
@@ -8010,6 +8316,9 @@ class AppController extends ChangeNotifier {
 
   void _resumeRuns() {
     if (backgroundRuns.isNotEmpty) {
+      for (final r in backgroundRuns) {
+        _watchRun(r);
+      }
       unawaited(pollBackground());
       return;
     }
@@ -8541,39 +8850,64 @@ class AppController extends ChangeNotifier {
       {required bool manual}) async {
     final token = held.resumeToken;
     if (token == null) return;
-    final research = held.resume?['research'] == true;
-    final link = held.replyTo;
-    String? askId;
-    if (link != null) {
+    await _resumeLive(conv, token,
+        research: held.resume?['research'] == true,
+        link: held.replyTo,
+        manual: manual,
+        held: held);
+  }
+
+  Future<void> _resumeLive(Conversation conv, String token,
+      {required bool research,
+      required String? link,
+      required bool manual,
+      ChatMessage? held,
+      ChatTurn? card,
+      BackgroundRun? taken}) async {
+    String? askId = card?.askId ?? taken?.ask;
+    if (askId == null && link != null) {
       for (final x in _messagesOf(conv)) {
         if (x.role == ChatRole.self && x.wire == link) askId = x.id;
       }
     }
     final turn = ChatTurn(conv, askId: askId, msgId: link);
     turn.sent = true;
-    turn.manual = manual;
-    turn.noBackground = !manual;
-    turn.lastReplyId = held.id;
-    turn.model = _runModel(conv, held);
+    turn.manual = manual || taken != null;
+    turn.noBackground = !manual || taken != null;
+    turn.ownLeg = taken != null && taken.last['own'] == true;
+    turn.lastReplyId = held?.id;
+    turn.model = card != null
+        ? card.model
+        : (held != null ? _runModel(conv, held) : modelOf(conv));
     if (research) turn.research = true;
-    turn.kind = research ? 'research' : (reposOf(conv).isNotEmpty ? 'repo' : 'chat');
+    if (card != null) {
+      turn.research = card.research ?? turn.research;
+      turn.team = card.team;
+      turn.plan = card.plan;
+      turn.branches = card.branches;
+      turn.log = card.log;
+    }
+    turn.kind = turn.team != null
+        ? 'team'
+        : (turn.research != null ? 'research' : (reposOf(conv).isNotEmpty ? 'repo' : 'chat'));
     turns[turn.key] = turn;
-    turn.status = t('Carrying on where it left off');
+    if (!turn.ownLeg) turn.status = t('Carrying on where it left off');
     turn.control.onStatus = (s) {
       turn.status = s;
       notifyListeners();
     };
-    await _setResume(conv, held.id);
+    await _setResume(conv, held?.id);
     notifyListeners();
     try {
       await _takeSlot(turn, force: true);
-      await _carryOn(turn, _pausedAt(token, research: research));
+      await _carryOn(turn, _pausedAt(token, research: turn.research != null));
     } on ChatFailure catch (_) {
     } finally {
       if (turn.phase != 'claiming') {
         _stopWatching(turn);
         turn.status = null;
         _endTurn(turn);
+        if (!_gone) await _releaseTaken(turn);
       }
     }
   }
@@ -8676,7 +9010,7 @@ class AppController extends ChangeNotifier {
             conv: conv, replyTo: _linkOf(turn));
         return;
       }
-      turn.status = t('Carrying on where it left off');
+      if (!turn.ownLeg) turn.status = t('Carrying on where it left off');
       notifyListeners();
       TurnResult next;
       try {
@@ -8755,6 +9089,7 @@ class AppController extends ChangeNotifier {
         await _count(conv, next, message: false);
         turn.continuedSpend += next.cost;
         turn.outcome = 'background';
+        await _releaseTaken(turn);
         await _trackBackground(turn, handedOver);
         return;
       }
@@ -8790,6 +9125,7 @@ class AppController extends ChangeNotifier {
       );
       turn.outcome = _outcomeOf(next);
       if (!await _placeReply(conv, more, next)) return;
+      await _releaseTaken(turn);
       await _setResume(conv, turn.lastReplyId);
       turn.lastReplyId = more.id;
       await harvestArtifacts(more, conv: conv);
@@ -8800,7 +9136,11 @@ class AppController extends ChangeNotifier {
       _touch(conv);
       await store.saveConversations(conversations);
       await store.recordUsage(next.cost);
-      turn.continuedSpend += next.cost;
+      if (turn.ownLeg) {
+        turn.ownLeg = false;
+      } else {
+        turn.continuedSpend += next.cost;
+      }
       _creditBalance(next.pro, next.balance,
           anonKey: conv.anon, anonPk: conv.anonPk);
       if (handed != null) {
@@ -9855,6 +10195,7 @@ class AppController extends ChangeNotifier {
     }
     _bgCards.clear();
     backgroundRuns = [];
+    _bgRead = false;
     _scheduler?.cancel();
     _scheduler = null;
     _pendingTimer?.cancel();
@@ -9947,8 +10288,10 @@ class ChatTurn {
   String? lastReplyId;
   bool manual = false;
   bool noBackground = false;
+  bool ownLeg = false;
   bool background = false;
   String? legId;
+  String? sealedLeg;
 
   Object? research;
   Map<String, dynamic>? team;

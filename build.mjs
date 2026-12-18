@@ -223,25 +223,35 @@ console.log(`  ${documents.length} pages: ${documents.map((d) => d.slug ?? "/").
   console.log(`  ${say("app packs", app)}; ${say("flutter packs", flutter)}`);
 }
 
+let appBuild = "";
 {
   const appDir = path.join(outDir, "app");
   const swFile = path.join(appDir, "sw.js");
-  const files = (await readdir(appDir, { recursive: true, withFileTypes: true }))
-    .filter((d) => d.isFile())
-    .map((d) => path.relative(appDir, path.join(d.parentPath ?? d.path, d.name)).split(path.sep).join("/"))
-    .filter((rel) => rel !== "sw.js")
-    .sort();
-  const digest = createHash("sha256");
-  for (const rel of files) {
-    digest.update(rel + "\0");
-    digest.update(createHash("sha256").update(await readFile(path.join(appDir, rel))).digest());
-  }
-  const version = digest.digest("hex").slice(0, 12);
+  const shellFile = path.join(appDir, "index.html");
+  const appDigest = async () => {
+    const files = (await readdir(appDir, { recursive: true, withFileTypes: true }))
+      .filter((d) => d.isFile())
+      .map((d) => path.relative(appDir, path.join(d.parentPath ?? d.path, d.name)).split(path.sep).join("/"))
+      .filter((rel) => rel !== "sw.js")
+      .sort();
+    const digest = createHash("sha256");
+    for (const rel of files) {
+      digest.update(rel + "\0");
+      digest.update(createHash("sha256").update(await readFile(path.join(appDir, rel))).digest());
+    }
+    return { version: digest.digest("hex").slice(0, 12), count: files.length };
+  };
+  appBuild = (await appDigest()).version;
+  const shell = await readFile(shellFile, "utf8");
+  const buildMeta = /<meta name="nymbot-build" content="[^"]*">/;
+  if (!buildMeta.test(shell)) throw new Error("app/index.html has no `<meta name=\"nymbot-build\" content=\"\">` to stamp");
+  await writeFile(shellFile, shell.replace(buildMeta, `<meta name="nymbot-build" content="${appBuild}">`));
+  const { version, count } = await appDigest();
   const sw = await readFile(swFile, "utf8");
   const cacheLine = /const CACHE = '[^']*';/;
   if (!cacheLine.test(sw)) throw new Error("app/sw.js has no `const CACHE = '...';` line to stamp");
   await writeFile(swFile, sw.replace(cacheLine, `const CACHE = 'nymbot-shell-${version}';`));
-  console.log(`  app cache: nymbot-shell-${version} (${files.length} files)`);
+  console.log(`  app cache: nymbot-shell-${version} (${count} files), build ${appBuild}`);
 }
 
 {
@@ -268,7 +278,7 @@ console.log(`  ${documents.length} pages: ${documents.map((d) => d.slug ?? "/").
     .digest("hex");
   const appVersion = /version:\s*'([^']+)'/.exec(await readFile("app/js/config.js", "utf8"));
   if (!appVersion) throw new Error("app/js/config.js has no version");
-  await writeFile(path.join(appDir, "version.json"), JSON.stringify({ version: appVersion[1] }));
+  await writeFile(path.join(appDir, "version.json"), JSON.stringify({ version: appVersion[1], build: appBuild }));
   await writeFile(path.join(appDir, "bundle-hash.txt"), `${bundleHash}\n`);
   await writeFile(path.join(appDir, "build-manifest.json"), JSON.stringify({
     app: "nymbot",

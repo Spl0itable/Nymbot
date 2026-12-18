@@ -197,6 +197,7 @@ class PreparedTurn {
   String? steerOffer;
   ({String runId, int until})? background;
   bool handedOff = false;
+  bool handBack = false;
   List<Map<String, dynamic>> plan = const [];
   ChanSpec? chan;
 
@@ -589,7 +590,11 @@ class ChatEngine {
   }
 
   Future<TurnResult?> claimChan(Conversation conv, String run, EventSigner signer,
-      {String? anonPk, PreparedTurn? prepared, void Function(List<String> ids)? onThreadIds, void Function(String? ctl)? onRunning}) async {
+      {String? anonPk,
+      PreparedTurn? prepared,
+      void Function(List<String> ids)? onThreadIds,
+      void Function(String? ctl)? onRunning,
+      void Function(PreparedTurn prepared)? onPrepared}) async {
     final res = await api.call('pm-claim', signer, extra: {'run': run}, timeout: const Duration(seconds: 20));
     final wraps = res.data['wraps'];
     if (res.status != 200 || wraps is! List) return null;
@@ -612,6 +617,7 @@ class ChatEngine {
       return null;
     }
     final p = prepared ?? _ghost(conv, run, signer, anonPk);
+    if (onPrepared != null) onPrepared(p);
     return finish(p, 200, {'event': last}, onThreadIds: onThreadIds ?? (_) {});
   }
 
@@ -627,10 +633,14 @@ class ChatEngine {
         )..chan = ChanSpec(rumor: const {}, run: run, opts: const {}, context: const {});
 
   Future<TurnResult?> joinChan(Conversation conv, String run, String ctl, EventSigner signer,
-      {String? anonPk, required TurnControl control, void Function(List<String> ids)? onThreadIds}) async {
+      {String? anonPk,
+      required TurnControl control,
+      void Function(List<String> ids)? onThreadIds,
+      void Function(PreparedTurn prepared)? onPrepared}) async {
     final ch = channels;
     if (ch == null || chanOffered == false) return null;
     final p = _ghost(conv, run, signer, anonPk);
+    if (onPrepared != null) onPrepared(p);
     final view = _chanViews.putIfAbsent(p.eventId, () => ChanRunView(run));
     _chanRuns[run] = view;
     view.ctl = ctl;
@@ -802,6 +812,20 @@ class ChatEngine {
       if ((w['phase'] == 'done' || w['phase'] == 'park') && w['wrap'] is Map) return (w['wrap'] as Map).cast<String, dynamic>();
     }
     return null;
+  }
+
+  static List<Map<String, dynamic>> chanLegs(List wraps) {
+    final ws = [
+      for (final w in wraps)
+        if (w is Map && w['phase'] is String && w['wrap'] is Map && (w['wrap'] as Map)['id'] is String) w
+    ];
+    final tail = ws.sublist(ws.lastIndexWhere((w) => w['phase'] == 'live') + 1);
+    final handed = tail.indexWhere((w) => w['phase'] == 'done' || w['phase'] == 'park');
+    if (handed < 0) return const [];
+    return [
+      for (final w in tail.skip(handed + 1))
+        if (w['phase'] == 'done') (w['wrap'] as Map).cast<String, dynamic>()
+    ];
   }
 
   static bool claimEnded(Object? phase, List wraps) {
@@ -2576,6 +2600,7 @@ class ChatEngine {
     Map<String, dynamic> data, {
     required void Function(List<String> ids) onThreadIds,
     void Function(Map<String, dynamic>? rumor)? onRumor,
+    void Function(Map<String, dynamic> data)? onData,
   }) {
     final prepared = PreparedTurn(
       conv: conv,
@@ -2591,7 +2616,8 @@ class ChatEngine {
               for (final id in ids)
                 if (id != legId) id
             ]),
-        onRumor: onRumor);
+        onRumor: onRumor,
+        onData: onData);
   }
 
   static ({String? replyTo, String? askedId}) linkOf(
@@ -2640,6 +2666,7 @@ class ChatEngine {
     Map<String, dynamic> data, {
     required void Function(List<String> ids) onThreadIds,
     void Function(Map<String, dynamic>? rumor)? onRumor,
+    void Function(Map<String, dynamic> data)? onData,
   }) async {
     final wrap = prepared.wrap;
     final conv = prepared.conv;
@@ -2735,6 +2762,7 @@ class ChatEngine {
       throw ChatFailure(t('A reply arrived that Nymbot did not sign, so it was not shown.'));
     }
     if (onRumor != null) onRumor(opened.rumor);
+    if (onData != null) onData(data);
     final link = linkOf(opened.rumor, data);
     if (link.replyTo != null) prepared.replyTo = link.replyTo;
     if (link.askedId != null) prepared.askedId = link.askedId;
@@ -2759,6 +2787,7 @@ class ChatEngine {
         : opened.rumor['content'] as String? ?? '');
     final took = Ask.take(split.body);
     final planned = Plan.take(took.ask != null ? took.text : split.body);
+    prepared.handBack = BackgroundJobs.handBack(data['background'], data['resumeToken'], planned.text);
     return (
       reply: planned.text,
       thinking: split.thinking,
@@ -2817,11 +2846,22 @@ class ChatEngine {
       steps(await progressRaw(signer, eventId, after: after));
 
   static List<TurnStep> steps(List<Map<String, dynamic>> raw) {
-    try {
-      return raw.map(turnStep).toList();
-    } catch (_) {
-      return const [];
+    final out = <TurnStep>[];
+    for (final s in raw) {
+      try {
+        out.add(turnStep(s));
+      } catch (_) {}
     }
+    return out;
+  }
+
+  static int stepCursor(List<Map<String, dynamic>> raw, int after) {
+    var at = after;
+    for (final s in raw) {
+      final n = s['n'];
+      if (n is num && n > at) at = n.toInt();
+    }
+    return at;
   }
 
   Future<List<Map<String, dynamic>>> progressRaw(
@@ -2834,6 +2874,7 @@ class ChatEngine {
     bool run = false,
     String? leg,
     void Function(String? leg)? onLeg,
+    void Function()? onStalled,
   }) async {
     final view = run ? null : _chanViews[eventId];
     if (view != null) {
@@ -2855,6 +2896,7 @@ class ChatEngine {
         final now = res.data['leg'];
         onLeg(now is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(now.toLowerCase()) ? now.toLowerCase() : null);
       }
+      if (run && onStalled != null && res.status == 200 && res.data['stalled'] == true) onStalled();
       final draft = res.data['draft'];
       if (onDraft != null && draft is Map && draft['text'] is String) {
         final seq = (draft['seq'] as num?)?.toInt() ?? 0;

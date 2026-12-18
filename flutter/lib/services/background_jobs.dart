@@ -7,6 +7,8 @@ class BackgroundRun {
     required this.conv,
     required this.until,
     this.ask,
+    this.chan = false,
+    this.taken = false,
     Set<String>? claimed,
     int? startedAt,
     Map<String, dynamic>? last,
@@ -20,6 +22,8 @@ class BackgroundRun {
   final String? ask;
   final Set<String> claimed;
   final int startedAt;
+  bool chan;
+  bool taken;
   Map<String, dynamic> last;
 
   int get endsBy => until > 0
@@ -33,6 +37,8 @@ class BackgroundRun {
         'ask': ?ask,
         'claimed': claimed.toList(),
         'startedAt': startedAt,
+        if (chan) 'chan': true,
+        if (taken) 'taken': true,
         if (last.isNotEmpty) 'last': last,
       };
 
@@ -46,6 +52,8 @@ class BackgroundRun {
       conv: conv,
       until: (raw['until'] as num?)?.toInt() ?? 0,
       ask: raw['ask'] is String ? raw['ask'] as String : null,
+      chan: raw['chan'] == true,
+      taken: raw['taken'] == true,
       claimed: {
         for (final c in (raw['claimed'] is List ? raw['claimed'] as List : const []))
           if (c is String) c,
@@ -65,6 +73,7 @@ class BackgroundJobs {
   static const hours = 6;
   static const keepAfter = Duration(hours: 24);
   static const runsKey = 'bg_runs';
+  static const stoppedReply = 'Stopped.';
 
   static bool eligible({
     required bool anon,
@@ -107,6 +116,7 @@ class BackgroundJobs {
     return {
       if (budget > 0 && budget.isFinite) 'maxCredits': credits < 1 ? 1 : credits,
       'maxLegs': maxLegs,
+      'follow': true,
       'notify': ?notify,
     };
   }
@@ -117,6 +127,13 @@ class BackgroundJobs {
     if (id is! String || id.isEmpty) return null;
     return (runId: id, until: (raw['until'] as num?)?.toInt() ?? 0);
   }
+
+  static bool handBack(Object? background, Object? token, String reply) =>
+      background is Map &&
+      background['state'] == 'paused' &&
+      token is String &&
+      token.isNotEmpty &&
+      reply.trim().isEmpty;
 
   static String pushText() => t('Your task is done');
 
@@ -171,7 +188,7 @@ class BackgroundJobs {
     return null;
   }
 
-  static const ended = {'done', 'failed', 'stopped', 'parked', 'waiting', 'expired'};
+  static const over = {'done', 'failed', 'stopped', 'expired'};
 
   static List<String> legsOf(Object? raw) => [
         for (final l in (raw is List ? raw : const []))

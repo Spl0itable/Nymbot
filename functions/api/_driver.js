@@ -46,60 +46,97 @@ function driverTok() {
   return driverHex(crypto.getRandomValues(new Uint8Array(16)));
 }
 
+function driverOrigins(env) {
+  const seen = {};
+  const out = [];
+  for (const raw of String((env && env.PAGES_ORIGIN) || "").split(/[\s,]+/)) {
+    const origin = raw.replace(/\/+$/, "");
+    if (!/^https?:\/\/[^\/]+$/i.test(origin) || seen[origin]) continue;
+    seen[origin] = true;
+    out.push(origin);
+  }
+  return out;
+}
+
+function driverWalled(res, data) {
+  if (!res || !data) return true;
+  if (res.headers && res.headers.get("cf-mitigated")) return true;
+  return res.status === 401;
+}
+
+function driverNote(what, origin, path, res, data) {
+  try {
+    console.warn(JSON.stringify({
+      driver: what, origin: origin, path: path, status: res ? res.status : 0,
+      type: res && res.headers ? String(res.headers.get("content-type") || "").slice(0, 60) : "",
+      mitigated: res && res.headers ? res.headers.get("cf-mitigated") || "" : "",
+      ray: res && res.headers ? res.headers.get("cf-ray") || "" : "",
+      error: data && typeof data.error === "string" ? data.error.slice(0, 120) : ""
+    }));
+  } catch (e) { }
+}
+
+async function driverSend(env, path, payload, withOrigin, wantsJson) {
+  const origins = driverOrigins(env);
+  const wait = driverNum(env.DRIVER_CALL_MS, DRIVER_CALL_MS);
+  let last = { status: 0, data: null };
+  for (let i = 0; i < origins.length; i++) {
+    const origin = origins[i];
+    let timer = null;
+    const ctl = new AbortController();
+    let res = null;
+    let data = null;
+    try {
+      timer = setTimeout(() => ctl.abort(), wait);
+      const headers = { "Content-Type": "application/json", "User-Agent": "NymbotDriver/1" };
+      if (withOrigin) headers["Origin"] = origin;
+      res = await fetch(origin + path, { method: "POST", headers: headers, body: payload, signal: ctl.signal, redirect: "manual" });
+      if (wantsJson) {
+        try { data = await res.json(); } catch (e) { data = null; }
+        if (!data || typeof data !== "object" || Array.isArray(data)) data = null;
+      } else {
+        try { await res.arrayBuffer(); } catch (e) { }
+      }
+    } catch (e) {
+      if (ctl.signal.aborted) return { status: 202, data: null, timeout: true };
+      res = null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    last = { status: res ? res.status : 0, data: data };
+    const walled = wantsJson ? driverWalled(res, data)
+      : (!res || !!res.headers.get("cf-mitigated") || res.status === 403 || res.status >= 500 || (res.status >= 300 && res.status < 400));
+    if (!walled) {
+      if (!res.ok && res.status !== 202) driverNote("refused", origin, path, res, data);
+      return last;
+    }
+    driverNote("blocked", origin, path, res, data);
+  }
+  return last;
+}
+
 async function driverPost(env, pk, action, runId, leg, extra) {
-  const origin = String(env.PAGES_ORIGIN || "").replace(/\/+$/, "");
   const secret = String(env.BG_HMAC_KEY || "");
-  if (!pk || !origin || secret.length < 32) return { status: 0, data: null };
+  if (!pk || !driverOrigins(env).length || secret.length < 32) {
+    driverNote("unset", "", "/api/bot", null, { error: secret.length < 32 ? "BG_HMAC_KEY is missing" : "PAGES_ORIGIN is missing" });
+    return { status: 0, data: null };
+  }
   const ts = Date.now();
   const sig = await driverSign(secret, pk, runId, leg, ts);
   const body = Object.assign({ action: action, pubkey: pk, runId: runId, leg: leg, ts: ts, sig: sig }, extra || {});
-  const wait = driverNum(env.DRIVER_CALL_MS, DRIVER_CALL_MS);
-  let timer = null;
-  const ctl = new AbortController();
-  try {
-    timer = setTimeout(() => ctl.abort(), wait);
-    const res = await fetch(origin + "/api/bot", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Origin": origin, "User-Agent": "NymbotDriver/1" },
-      body: JSON.stringify(body),
-      signal: ctl.signal
-    });
-    let data = null;
-    try { data = await res.json(); } catch (e) { data = null; }
-    return { status: res.status, data: data };
-  } catch (e) {
-    return { status: ctl.signal.aborted ? 202 : 0, data: null, timeout: ctl.signal.aborted };
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+  return await driverSend(env, "/api/bot", JSON.stringify(body), true, true);
 }
 
 export async function driverHistorySweep(env) {
-  const origin = String(env.PAGES_ORIGIN || "").replace(/\/+$/, "");
   const secret = String(env.BG_HMAC_KEY || "");
-  if (!origin || secret.length < 32) return { status: 0 };
+  if (!driverOrigins(env).length || secret.length < 32) return { status: 0 };
   const pk = "0".repeat(64);
   const runId = "api-history-sweep";
   const leg = "0";
   const ts = Date.now();
   const sig = await driverSign(secret, pk, runId, leg, ts);
-  let timer = null;
-  const ctl = new AbortController();
-  try {
-    timer = setTimeout(() => ctl.abort(), driverNum(env.DRIVER_CALL_MS, DRIVER_CALL_MS));
-    const res = await fetch(origin + "/api/v1/queries/sweep", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "User-Agent": "NymbotDriver/1" },
-      body: JSON.stringify({ pubkey: pk, runId: runId, leg: leg, ts: ts, sig: sig }),
-      signal: ctl.signal
-    });
-    try { await res.arrayBuffer(); } catch (e) { }
-    return { status: res.status };
-  } catch (e) {
-    return { status: 0 };
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+  const out = await driverSend(env, "/api/v1/queries/sweep", JSON.stringify({ pubkey: pk, runId: runId, leg: leg, ts: ts, sig: sig }), false, false);
+  return { status: out.timeout ? 0 : out.status };
 }
 
 async function driverOp(ns, pk, msg) {
@@ -239,6 +276,7 @@ export class NymRunDriver {
       case "run-put": return this.reply(await this.runPut(body));
       case "run-cancel": return this.reply(await this.runCancel(body));
       case "run-list": return this.reply(this.runList());
+      case "run-take": return this.reply(await this.runTake(body));
       case "run-peek": return this.reply(this.runPeek(body));
       case "run-answer": return this.reply(await this.runAnswer(body));
       case "sched-put": return this.reply(await this.schedPut(body));
@@ -364,6 +402,23 @@ export class NymRunDriver {
     return { ok: true, had: had > 0 };
   }
 
+  async runTake(b) {
+    const id = String(b.runId || "");
+    const r = this.rows("SELECT blob, leg, state, next_at FROM runs WHERE run_id = ?", id)[0];
+    if (!r) {
+      const e = this.rows("SELECT blob, claim, why FROM ends WHERE run_id = ?", id)[0];
+      if (!e || e.why) return { ok: false, gone: true };
+      if (Number(e.claim)) return { ok: false, waiting: true };
+      this.sql.exec("DELETE FROM ends WHERE run_id = ?", id);
+      await this.arm();
+      return { ok: true, blob: e.blob, leg: 0 };
+    }
+    if (r.state === "waiting" && Number(r.next_at) > this.now()) return { ok: false, waiting: true };
+    this.sql.exec("DELETE FROM runs WHERE run_id = ?", id);
+    await this.arm();
+    return { ok: true, blob: r.blob, leg: Number(r.leg) };
+  }
+
   runPeek(b) {
     const r = this.rows("SELECT blob, state, tok, next_at FROM runs WHERE run_id = ?", String(b.runId || ""))[0];
     if (!r || r.state !== "waiting" || Number(r.next_at) <= this.now()) return { waiting: false };
@@ -386,7 +441,10 @@ export class NymRunDriver {
   }
 
   runList() {
-    return { runs: this.rows("SELECT run_id, leg, state, next_at, tries, until_at, created_at FROM runs ORDER BY created_at") };
+    return {
+      runs: this.rows("SELECT run_id, leg, state, next_at, tries, until_at, created_at FROM runs ORDER BY created_at"),
+      ended: this.rows("SELECT run_id FROM ends WHERE why = ''").map((e) => e.run_id)
+    };
   }
 
   schedList() {
@@ -629,8 +687,12 @@ export class NymRunDriver {
 
   async dispatchEnd(e, now) {
     const tries = Number(e.tries) + 1;
-    if (tries > DRIVER_END_TRIES) {
+    if (tries > DRIVER_END_TRIES + 2) {
       this.sql.exec("DELETE FROM ends WHERE run_id = ?", e.run_id);
+      return;
+    }
+    if (tries === DRIVER_END_TRIES + 1) {
+      this.sql.exec("UPDATE ends SET tok = '', claim = 0, tries = ?, lease_until = ? WHERE run_id = ?", tries, now + DRIVER_MAX_MS, e.run_id);
       return;
     }
     const tok = driverTok();
@@ -722,9 +784,14 @@ export class NymRunDriver {
       const r = this.rows("SELECT run_id, blob, leg, state, lease_until, tries, tok, claim FROM runs WHERE run_id = ?", id)[0];
       if (r && r.tok === tok && Number(r.claim)) res = await this.reportLeg(r, out, now);
     } else if (tok && b.kind === "end") {
-      const n = this.rows("SELECT run_id FROM ends WHERE run_id = ? AND tok = ? AND claim = 1", id, tok).length;
-      if (n) {
-        this.sql.exec("DELETE FROM ends WHERE run_id = ?", id);
+      const e = this.rows("SELECT run_id, tries FROM ends WHERE run_id = ? AND tok = ? AND claim = 1", id, tok)[0];
+      if (e) {
+        const told = (out.status === 200 && out.data && out.data.ok === true) || (DRIVER_FATAL[out.status] && out.data && out.data.fatal);
+        if (told || Number(e.tries) > DRIVER_END_TRIES + 1) this.sql.exec("DELETE FROM ends WHERE run_id = ?", id);
+        else {
+          this.sql.exec("UPDATE ends SET tok = '', claim = 0, lease_until = ? WHERE run_id = ?",
+            now + DRIVER_BACKOFF_MS[Math.min(Number(e.tries), DRIVER_BACKOFF_MS.length - 1)], id);
+        }
         res = { ok: true };
       }
     } else if (tok && b.kind === "watch") {

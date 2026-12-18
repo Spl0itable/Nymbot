@@ -8,7 +8,7 @@ import {
 import { ApiError, apiBad, apiIso, apiJson, apiRound, apiParseTime } from "./_apihttp.js";
 import { apiKeyLimitError } from "./_apiauth.js";
 import { apiL402Open, apiL402Settle, apiL402Cost, apiL402Usage } from "./_apil402.js";
-import { bgVerify } from "./_background.js";
+import { bgVerify, bgDriverSeen } from "./_background.js";
 
 export const API_HISTORY_DAYS = USAGE_KEEP_DAYS;
 export const API_HISTORY_MAX_PAGE = 1000;
@@ -617,6 +617,7 @@ async function sweepHandler(api) {
   if (b.runId !== API_HISTORY_SWEEP_RUN || !(await bgVerify(api.env, b))) {
     throw new ApiError(401, "authentication_error", "This endpoint is for Nymbot's own scheduler.", { code: "invalid_signature" });
   }
+  await bgDriverSeen(api.env);
   const out = await apiHistorySweep(api.env, { limit: API_BILL_TIMING.sweepCronRows });
   return apiJson(Object.assign({ ok: true }, out));
 }
