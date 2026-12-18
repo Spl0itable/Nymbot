@@ -10987,10 +10987,10 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       history = botChanHistory(chanCtx.turn.history, botHistoryFilesBudget(message, proModel));
     }
 
-    var recordTurn = async function (selfEvent, remember) {
+    var recordTurn = async function (selfEvent, remember, silent) {
       if (chanCtx) return;
       var keep = thread.slice();
-      if (remember) await runTurnAdd(env.DB_BOT, runPk, askX, threadKey, askedIds.slice(0, BOT_HISTORY_PARTS).concat([selfEvent.id]), usageT0);
+      if (remember) await runTurnAdd(env.DB_BOT, runPk, askX, threadKey, askedIds.slice(0, BOT_HISTORY_PARTS).concat(silent ? [] : [selfEvent.id]), usageT0);
       await botCacheWraps(env, userPubkey,
         wrapsToCache(fetched, [selfEvent], botPrivkey, botPq, scopeOf, askedIds.slice(0, BOT_HISTORY_PARTS).concat(historyIds)), null, selfEvent.id);
       await runWrapsPrune(env.DB_BOT, userPubkey, runPk, keep, Date.now());
@@ -12058,7 +12058,8 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     clock.since("seal", sealFrom);
     var storeFrom = Date.now();
     // A '!' question stays out of the model's future context, though the device still shows it.
-    await recordTurn(pair.selfEvent, leg && leg.remember != null ? !!leg.remember : !fresh);
+    var handedOver = !!(chatResult.handedOff && bgPark && !(leg && leg.bg));
+    await recordTurn(pair.selfEvent, leg && leg.remember != null ? !!leg.remember : !fresh, handedOver);
     clock.since("store", storeFrom);
     var wrapStatus = botWrapsStatus();
     var chatBody = {
@@ -12106,6 +12107,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       resumeToken: resumeToken || undefined,
       resumeExpiresIn: resumeToken ? resumeExpiresIn : undefined,
       background: bgPark || undefined,
+      handedOff: handedOver || undefined,
       // What one more leg would reserve, so the client can decide against a budget.
       nextReserve: resumeToken && proModel ? (researchNext || proRequired) : undefined,
       research: researchRun || (teamRun && teamRun.mode === "research") || undefined,

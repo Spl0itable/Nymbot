@@ -1428,7 +1428,8 @@
         async settle(conv, data, ctx) {
             const { anon, payer, ghost } = ctx;
             if (!data.event) throw new Error(t('Nymbot sent no reply.'));
-            if (!ghost) {
+            const handedOff = data.handedOff === true && !!data.background;
+            if (!ghost && !handedOff) {
                 Relays.publish(data.event, 3000);
                 if (data.selfEvent && /^[0-9a-f]{64}$/i.test(data.selfEvent.id || '')) {
                     Relays.publish(data.selfEvent, 3000);
@@ -1443,10 +1444,10 @@
                 const ids = Store.thread(conv.id);
                 if (!ids.includes(ctx.eventId)) {
                     ids.push(ctx.eventId);
-                    if (data.selfEvent && data.selfEvent.id) ids.push(data.selfEvent.id);
+                    if (data.selfEvent && data.selfEvent.id && !handedOff) ids.push(data.selfEvent.id);
                     Store.setThread(conv.id, ids);
                 }
-                holdWraps(conv.id, (ctx.partWraps || []).concat(data.selfEvent ? [data.selfEvent] : []));
+                holdWraps(conv.id, (ctx.partWraps || []).concat(data.selfEvent && !handedOff ? [data.selfEvent] : []));
             }
 
             if (conv.seed) Store.updateConversation(conv.id, { seed: null, silent: true });
@@ -1485,6 +1486,7 @@
                 nextReserve: data.nextReserve || 0,
                 background: data.background && typeof data.background === 'object' && HEX64.test(String(data.background.runId || '')) && data.background.waiting !== true
                     ? { runId: String(data.background.runId), until: Number(data.background.until) || 0 } : null,
+                handedOff,
                 ask: Ask && took.ask ? Ask.record(took, data) : null,
                 proposal: Plan && proposed.plan ? Plan.record(proposed, data) : null,
                 research: !!data.research,

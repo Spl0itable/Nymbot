@@ -2613,7 +2613,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _messages(BuildContext context, AppController app) {
-    final runs = app.runsIn(app.current);
+    final runs = [...app.runsIn(app.current), ...app.backgroundCardsIn(app.current)];
     if (app.messages.isEmpty && runs.isEmpty) return _empty(context, app);
     // Anonymous chats show the throwaway key's nym, never the published profile.
     final anonymous = app.current?.anon ?? false;

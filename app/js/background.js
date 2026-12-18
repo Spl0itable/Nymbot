@@ -40,6 +40,8 @@
 
     const Background = {
         POLL_MS: 5000,
+        EAGER_POLL_MS: 2000,
+        EAGER_MS: 20000,
         LOG_MS: 30000,
         COLLECT_EVERY_MS: 120000,
         _logAt: new Map(),
@@ -153,8 +155,30 @@
 
         mark(ui, turn) {
             turn.background = true;
-            ui.turnLabel(turn, t('Working in the background'));
-            ui.turnStatus(turn, t('You can close the app. Nymbot\'s server carries this on for up to 6 hours.'));
+            turn.legWatch = null;
+            ui.stopWatchingTurn(turn);
+            this.clearSteps(ui, turn);
+            ui.turnStatus(turn, null);
+            ui.renderCard(turn);
+        },
+
+        clearSteps(ui, turn) {
+            turn.steps = [];
+            ui.renderProgress(turn);
+            if (window.NymbotTasks) window.NymbotTasks.refresh(ui);
+        },
+
+        watchLeg(ui, turn, leg) {
+            if (turn.legWatch === leg || !HEX.test(String(leg))) return;
+            turn.legWatch = leg;
+            ui.watchTurn(turn, leg, null, { quiet: true });
+        },
+
+        unwatchLeg(ui, turn) {
+            if (!turn.legWatch) return;
+            turn.legWatch = null;
+            ui.stopWatchingTurn(turn);
+            this.clearSteps(ui, turn);
         },
 
         async wait(turn, ms) {
@@ -202,7 +226,21 @@
             for (const w of done) this._chanWraps.set('cw:' + w.wrap.id, w.wrap);
             const running = data.phase === 'bg' || data.phase === 'live';
             if (!running) cc.forget(rec.runId);
-            return { state: running ? 'running' : 'done', legs: done.map(w => 'cw:' + w.wrap.id), listed: running };
+            const finished = handed < 0 ? 0 : tail.length - handed - 1;
+            const leg = data.phase === 'bg' ? await this.chanLeg(ui, rec, finished) : null;
+            return { state: running ? 'running' : 'done', legs: done.map(w => 'cw:' + w.wrap.id), listed: running, running: leg };
+        },
+
+        async chanLeg(ui, rec, finished) {
+            try {
+                const live = await this.nymRead(ui, () => Api().call('pm-runs', {}, { timeout: 10000 }));
+                const runs = live && live.status === 200 && live.data && Array.isArray(live.data.runs) ? live.data.runs : [];
+                const hit = runs.find(r => r && r.replyTo === rec.runId);
+                const ids = hit && hit.state === 'running' ? this.legIds(hit.legs) : [];
+                return ids.length > finished ? ids[ids.length - 1] : null;
+            } catch (_) {
+                return null;
+            }
         },
 
         async status(ui, rec) {
@@ -262,6 +300,7 @@
             }
             if (turn.stopped) return { wait: true };
             if (next.stopped) return { end: 'stopped' };
+            this.unwatchLeg(ui, turn);
             ui.placeLeg(turn, conv, next);
             if (data.expired === true) return { end: 'expired', next };
             if (next.ask && next.ask.runId) return { end: 'question', next };
@@ -279,9 +318,12 @@
             const claimed = new Set(rec.claimed || []);
             let end = null;
             let misses = 0;
+            const began = Date.now();
             while (!turn.stopped && !end) {
-                await this.wait(turn, this.POLL_MS);
+                const eager = !turn.legWatch && Date.now() - began < this.EAGER_MS;
+                await this.wait(turn, eager ? Math.min(this.POLL_MS, this.EAGER_POLL_MS) : this.POLL_MS);
                 if (turn.stopped) break;
+                if (this.anonShown(ui)) this.unwatchLeg(ui, turn);
                 if (Date.now() > (Number(rec.until) || 0) + KEEP_MS) { end = { end: 'lost' }; break; }
                 const seen = await this.status(ui, rec);
                 if (turn.stopped) break;
@@ -294,11 +336,19 @@
                     if (this.anonShown(ui)) { waiting = true; break; }
                     const got = await this.claimLeg(ui, turn, rec, leg);
                     if (turn.stopped) break;
-                    if (got.wait && !over) { waiting = true; break; }
+                    if (got.wait && !over) {
+                        waiting = true;
+                        if (!turn.stopped) this.watchLeg(ui, turn, leg);
+                        break;
+                    }
                     claimed.add(leg);
                     rec.claimed = [...claimed];
                     this.keep(rec);
                     if (got.end) { end = got; break; }
+                }
+                if (!turn.stopped && !end && 'running' in seen) {
+                    if (seen.running && !this.anonShown(ui)) this.watchLeg(ui, turn, seen.running);
+                    else this.unwatchLeg(ui, turn);
                 }
                 if (turn.stopped || end || waiting) continue;
                 if (seen.state === 'expired') end = { end: 'expired' };
@@ -307,6 +357,7 @@
                 else if (seen.state === 'done' && seen.legs.length) end = { end: 'done' };
                 else if (!seen.state && !seen.listed && ++misses >= 3 && Date.now() > (Number(rec.until) || 0)) end = { end: 'lost' };
             }
+            if (!turn.stopped) this.unwatchLeg(ui, turn);
             if (end && end.end === 'question') {
                 rec.waiting = true;
                 rec.askedAt = Date.now();
@@ -405,7 +456,7 @@
             rec.until = Math.max(Number(rec.until) || 0, Date.now());
             this.keep(rec);
             if ([...ui.turns.values()].some(x => x.runId === rec.runId)) return;
-            const turn = ui.beginTurn(conv, t('Working in the background'), { asked: rec.asked, runId: rec.runId, resumed: true });
+            const turn = ui.beginTurn(conv, t('Carrying on where it left off'), { asked: rec.asked, runId: rec.runId, resumed: true });
             turn.sent = true;
             await this.track(ui, turn, rec).catch(() => { }).finally(() => ui.endTurn(turn));
         },
@@ -420,7 +471,7 @@
             this.keep(rec);
             const live = [...ui.turns.values()].some(x => x.runId === rec.runId);
             if (live) return;
-            const turn = ui.beginTurn(conv, t('Working in the background'), { asked: rec.asked, runId: rec.runId, resumed: true });
+            const turn = ui.beginTurn(conv, t('Carrying on where it left off'), { asked: rec.asked, runId: rec.runId, resumed: true });
             turn.sent = true;
             if (window.NymbotTranscripts) {
                 if (m.proposal && m.proposal.runId === runId) window.NymbotTranscripts.planned(ui, turn, window.NymbotPlan.stageOf(m.proposal), m);
@@ -442,7 +493,7 @@
                 if (!conv) { this.forget(rec.runId); continue; }
                 const live = [...ui.turns.values()].some(x => x.runId === rec.runId || (rec.asked && x.asked === rec.asked));
                 if (live) continue;
-                const turn = ui.beginTurn(conv, t('Working in the background'), { asked: rec.asked, runId: rec.runId, resumed: true });
+                const turn = ui.beginTurn(conv, t('Carrying on where it left off'), { asked: rec.asked, runId: rec.runId, resumed: true });
                 turn.sent = true;
                 this.track(ui, turn, rec).catch(() => { }).finally(() => ui.endTurn(turn));
             }

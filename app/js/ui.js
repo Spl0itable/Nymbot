@@ -1799,7 +1799,12 @@
                     turn.outcome = 'stopped';
                     return;
                 }
-                this.placeLeg(turn, conv, next);
+                if (next.handedOff && next.background) {
+                    if (turn.lastReplyId) Store.patchMessage(convId, turn.lastReplyId, { resume: undefined });
+                    this.chargeFrom(conv, next);
+                } else {
+                    this.placeLeg(turn, conv, next);
+                }
                 left = research ? Infinity : this.continueBudget(turn);
                 token = next.truncated ? next.resumeToken : null;
                 if (next.background && Background) {
@@ -2034,11 +2039,13 @@
         },
 
         /// Stops when the turn ends and never blocks the send.
-        watchTurn(turn, eventId, signer) {
+        watchTurn(turn, eventId, signer, opts) {
             this.stopWatchingTurn(turn);
-            turn.eventId = eventId;
-            const watched = Store.conversation(turn.convId);
-            Notify.watch(turn.convId, eventId, signer, { key: turn.id, asked: turn.runId, anon: !!(watched && watched.anon), startedAt: turn.startedAt });
+            if (!(opts && opts.quiet)) {
+                turn.eventId = eventId;
+                const watched = Store.conversation(turn.convId);
+                Notify.watch(turn.convId, eventId, signer, { key: turn.id, asked: turn.runId, anon: !!(watched && watched.anon), startedAt: turn.startedAt });
+            }
             turn.steps = (turn.steps || []).filter(s => s && s.local);
             let after = 0;
             let draftAfter = 0;
@@ -2779,6 +2786,11 @@
                 this.runNote(turn, t('Stopped.'));
                 this.chargeFrom(live, res);
                 return;
+            }
+            if (res.handedOff && res.background) {
+                this.chargeFrom(live, res);
+                await this.continueRun(turn, res);
+                return null;
             }
             const rid = this.replyIdFor(res);
             if (this.landedBefore(live.id, rid)) return Store.messages(live.id).find(x => x.id === rid) || null;

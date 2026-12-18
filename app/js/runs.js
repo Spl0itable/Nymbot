@@ -499,15 +499,12 @@
             const row = el('div', 'running-row');
             const main = el('div', 'running-main');
             main.appendChild(el('span', 'running-chat', e.chat));
-            const shown = e.remote && e.background ? t('Working in the background') + ': ' + (e.label || '') : e.label;
-            if (shown) {
-                const label = el('span', 'running-label', shown);
+            if (e.label) {
+                const label = el('span', 'running-label', e.label);
                 label.dir = 'auto';
                 main.appendChild(label);
             }
-            const progress = e.remote && e.background && !e.progress
-                ? t("You can close the app. Nymbot's server carries this on for up to 6 hours.")
-                : e.progress;
+            const progress = e.progress;
             const when = e.remote && e.background ? [t('In the background'), age(e.startedAt)].filter(Boolean).join(' · ') : age(e.startedAt);
             const bits = [progress, when].filter(Boolean);
             if (bits.length) main.appendChild(el('span', 'running-meta', bits.join(' · ')));

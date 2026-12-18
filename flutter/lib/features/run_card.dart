@@ -523,12 +523,8 @@ class _RunningNow extends StatelessWidget {
               row(
                 key: run.replyTo,
                 chat: title(app.chatOfThread(run.thread)),
-                label: run.background
-                    ? '${BackgroundJobs.cardLabel()}: ${run.label}'
-                    : run.label,
-                progress: run.background && run.progress.isEmpty
-                    ? BackgroundJobs.cardStatus()
-                    : run.progress,
+                label: run.label,
+                progress: run.progress,
                 age: run.background
                     ? '${BackgroundJobs.listMeta()} · ${_age(run.startedAt)}'
                     : _age(run.startedAt),

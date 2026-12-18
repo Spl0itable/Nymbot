@@ -196,6 +196,7 @@ class PreparedTurn {
   List<String> steerMissed = const [];
   String? steerOffer;
   ({String runId, int until})? background;
+  bool handedOff = false;
   List<Map<String, dynamic>> plan = const [];
   ChanSpec? chan;
 
@@ -2701,14 +2702,16 @@ class ChatEngine {
 
     // Publish the reply and the bot's self-addressed copy, which the worker re-reads as context.
     final replyEvent = NostrEvent.fromJson(eventJson);
-    if (!ghost) {
+    final handedOff = data['handedOff'] == true &&
+        BackgroundJobs.handover(data['background']) != null;
+    if (!ghost && !handedOff) {
       unawaited(relays.publish(replyEvent, timeout: const Duration(seconds: 3)));
     }
     final selfJson = data['selfEvent'];
     NostrEvent? selfEvent;
     if (selfJson is Map<String, dynamic>) {
       selfEvent = NostrEvent.fromJson(selfJson);
-      if (!ghost) {
+      if (!ghost && !handedOff) {
         unawaited(relays.publish(selfEvent, timeout: const Duration(seconds: 3)));
       }
     }
@@ -2742,11 +2745,13 @@ class ChatEngine {
     ];
     prepared.steerOffer = ChatMessage.steerOfferOf(data['steerOffer']);
     prepared.background = BackgroundJobs.handover(data['background']);
+    prepared.handedOff = handedOff;
 
     // A '!' question stays out of the conversation context on both sides, though the chat shows it.
     if (!prepared.fresh && chanRun == null) {
-      onThreadIds([wrap.id, if (selfEvent != null) selfEvent.id]);
-      holdWraps(conv.id, [...prepared.partWraps, ?selfEvent]);
+      final kept = handedOff ? null : selfEvent;
+      onThreadIds([wrap.id, if (kept != null) kept.id]);
+      holdWraps(conv.id, [...prepared.partWraps, ?kept]);
     }
 
     final split = splitThinking(chanRun != null && chanRun.phase == 'park'

@@ -6,6 +6,7 @@ class BackgroundRun {
     required this.runId,
     required this.conv,
     required this.until,
+    this.ask,
     Set<String>? claimed,
     int? startedAt,
     Map<String, dynamic>? last,
@@ -16,6 +17,7 @@ class BackgroundRun {
   final String runId;
   final String conv;
   final int until;
+  final String? ask;
   final Set<String> claimed;
   final int startedAt;
   Map<String, dynamic> last;
@@ -28,6 +30,7 @@ class BackgroundRun {
         'runId': runId,
         'conv': conv,
         'until': until,
+        'ask': ?ask,
         'claimed': claimed.toList(),
         'startedAt': startedAt,
         if (last.isNotEmpty) 'last': last,
@@ -42,6 +45,7 @@ class BackgroundRun {
       runId: id,
       conv: conv,
       until: (raw['until'] as num?)?.toInt() ?? 0,
+      ask: raw['ask'] is String ? raw['ask'] as String : null,
       claimed: {
         for (final c in (raw['claimed'] is List ? raw['claimed'] as List : const []))
           if (c is String) c,
@@ -130,11 +134,6 @@ class BackgroundJobs {
   static String promptConfirm() => t('Keep going on the server');
 
   static String promptCancel() => t('Keep it on this device');
-
-  static String cardLabel() => t('Working in the background');
-
-  static String cardStatus() =>
-      t("You can close the app. Nymbot's server carries this on for up to 6 hours.");
 
   static String listMeta() => t('In the background');
 

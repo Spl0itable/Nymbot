@@ -50,6 +50,10 @@ Changed
   step, so they carry on when the app is closed or the connection drops. Turn it
   off under Settings, Keep long tasks going on the server; other long tasks still
   ask first.
+- A task running on Nymbot's server keeps its card in the chat and shows each
+  step as it happens, with its plan, Add instructions and Stop, the same as a
+  task this device runs. Tasks shows the same steps. The message that said the task had moved to the server and the
+  note that the app can be closed are gone.
 - A follow-up in a chat that already has an unmerged task branch continues that
   branch for a day, instead of starting again from the default branch.
 - With models that offer it, the unchanged start of a chat (instructions and

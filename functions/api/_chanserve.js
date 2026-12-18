@@ -47,7 +47,7 @@ var CONTENT_FREE = [
   "balance", "cost", "costCredits", "balanceCredits", "dustMilli", "taskType", "pro", "proModel", "git", "modelCalls",
   "free", "truncated", "capStopped", "stopped", "noCredits", "runCap", "running", "limit", "ceiling", "reserve",
   "nextReserve", "resumeExpiresIn", "retryAfterMs", "stalled", "research", "connectors", "serverRunCredits", "compacted",
-  "cache", "required", "resumeExpired", "pendingInvalid", "unavailable", "busy", "rateLimited", "insufficient", "resumable"
+  "cache", "required", "resumeExpired", "pendingInvalid", "unavailable", "busy", "rateLimited", "insufficient", "resumable", "handedOff"
 ];
 var META_FIELDS = ["followUps", "sources", "checkpoint", "staged", "actions", "plan", "steerOffer", "steerMissed", "team", "serverRuns"];
 var openRate = new Map();

@@ -1,4 +1,4 @@
-const CACHE = 'nymbot-shell-v89';
+const CACHE = 'nymbot-shell-v90';
 const SHELL = [
     '/app/',
     '/app/index.html',

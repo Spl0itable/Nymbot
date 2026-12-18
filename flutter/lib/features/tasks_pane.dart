@@ -50,7 +50,9 @@ class TasksButton extends StatelessWidget {
     final app = AppScope.of(context);
     final theme = Theme.of(context);
     final conv = app.current;
+    final card = app.backgroundCardsIn(conv).firstOrNull;
     final live = app.liveTasks(conv) ??
+        (card != null ? app.liveTasksOf(card) : null) ??
         (conv != null && app.remoteRunsIn(conv).isNotEmpty
             ? (steps: const <Map<String, dynamic>>[], team: null, research: false, label: app.remoteRunsIn(conv).first.label)
             : null);
@@ -239,15 +241,29 @@ class _TasksPaneState extends State<TasksPane> {
             run: run.key,
             branches: run.branches));
       }
+      final cards = app.backgroundCardsIn(conv);
+      for (final card in cards.reversed) {
+        final asked = card.askId == null
+            ? null
+            : app.messages.where((m) => m.id == card.askId).firstOrNull;
+        final listed = app.remoteRunsIn(conv).where((r) => r.replyTo == card.runId).firstOrNull;
+        out.add(Tasks.liveGroup(app.liveTasksOf(card),
+            id: card.askId ?? 'live',
+            title: asked == null ? (listed?.label ?? card.label) : Tasks.clipTitle(asked.content),
+            catalog: app.mentionCatalog,
+            plan: card.plan.isNotEmpty ? card.plan : (listed?.plan ?? const []),
+            note: BackgroundJobs.listMeta(),
+            run: card.runId,
+            branches: card.branches.isNotEmpty ? card.branches : (listed?.branches ?? const [])));
+      }
       for (final r in app.remoteRunsIn(conv)) {
+        if (cards.any((c) => c.runId == r.replyTo)) continue;
         final asked = app.messages
             .where((m) => m.role == ChatRole.self && m.wire == r.replyTo)
             .firstOrNull;
         out.add(Tasks.liveGroup(
             (steps: const [], team: null, research: false,
-                label: r.progress.isNotEmpty
-                    ? r.progress
-                    : (r.background ? BackgroundJobs.cardLabel() : r.label)),
+                label: r.progress.isNotEmpty ? r.progress : r.label),
             id: asked?.id ?? 'live',
             title: r.label,
             plan: r.plan,
@@ -471,6 +487,11 @@ class _TasksPaneState extends State<TasksPane> {
     }
     if (g.note != null && g.run != null) {
       final conv = app.current;
+      final card = app.backgroundCard(g.run!);
+      if (card != null) {
+        unawaited(app.stopRun(card));
+        return;
+      }
       final r = conv == null
           ? null
           : app.remoteRunsIn(conv).where((x) => x.replyTo == g.run).firstOrNull;
