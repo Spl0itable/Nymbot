@@ -1,3 +1,4 @@
+import { usageLongAdd } from "./_caps.js";
 export const RESEARCH_LIMITS = {
   maxRounds: 4,
   maxPages: 20,
@@ -318,6 +319,7 @@ function addUsage(into, u) {
   into.read += Number(u.read) || 0;
   into.wrote += Number(u.wrote) || 0;
   into.out += Number(u.out) || 0;
+  usageLongAdd(into, u);
 }
 
 async function withDeadline(promises, ms) {
@@ -353,7 +355,7 @@ export async function runResearch(deps, input) {
   const priced = limit != null && typeof deps.spent === "function";
   const fits = (steps) => {
     if (!priced) return true;
-    const u = { fresh: usage.fresh, read: usage.read, wrote: usage.wrote, out: usage.out };
+    const u = usageLongAdd({ fresh: usage.fresh, read: usage.read, wrote: usage.wrote, out: usage.out }, usage);
     let calls = legCalls;
     let outTok = outputTokens;
     for (const st of steps) {
@@ -370,7 +372,7 @@ export async function runResearch(deps, input) {
 
   const spentError = (err, failedCall) => {
     const e = err && typeof err === "object" ? err : new Error(String(err));
-    e.usage = { fresh: usage.fresh, read: usage.read, wrote: usage.wrote, out: usage.out };
+    e.usage = usageLongAdd({ fresh: usage.fresh, read: usage.read, wrote: usage.wrote, out: usage.out }, usage);
     e.modelCalls = Math.max(0, legCalls - (failedCall ? 1 : 0));
     return e;
   };

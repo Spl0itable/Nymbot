@@ -296,7 +296,7 @@ export function siteCheckTool(o) {
     var run = item.run;
     var roomLeft = null;
     if (o.capGuard && typeof o.capGuard.left === "function") {
-      roomLeft = o.capGuard.left(usage || {});
+      roomLeft = typeof o.capGuard.runLeft === "function" ? o.capGuard.runLeft(usage || {}) : o.capGuard.left(usage || {});
       if (run.maxMilli > roomLeft) {
         return {
           refuse: "Error: check_site was not run. It could cost up to " + runnerCredits(run.maxMilli) +

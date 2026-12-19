@@ -60,12 +60,13 @@ export function apnsConfigured(env) {
   return !!(env && env.APNS_KEY_P8 && env.APNS_KEY_ID && env.APNS_TEAM_ID);
 }
 
-const RUN_STATES = { done: true, paused: true, approval: true, stopped: true, failed: true, due: true, disabled: true, question: true, pr: true, expired: true, "ci-failed": true, review: true };
+const RUN_STATES = { done: true, paused: true, approval: true, stopped: true, failed: true, due: true, disabled: true, capped: true, question: true, pr: true, expired: true, "ci-failed": true, review: true };
 
 export const PUSH_TEXT_MAX = 80;
 export const PUSH_MIN_SECONDS = [0, 30, 120];
 const PUSH_KEY_RE = /^[a-z][a-z-]{0,15}$/;
 const PUSH_KEYS_MAX = 16;
+const PUSH_STAND_IN = { capped: "failed" };
 
 export const PUSH_TEXTS = {
   turn: {
@@ -95,6 +96,7 @@ export const PUSH_TEXTS = {
     paused: "A scheduled prompt paused",
     due: "A scheduled prompt is due",
     disabled: "A scheduled prompt failed 3 times and was turned off",
+    capped: "A scheduled prompt was skipped: server schedules hit today's credit limit",
     pr: "A scheduled prompt opened a pull request"
   },
   prwatch: {
@@ -143,7 +145,10 @@ export function pushParseOpts(raw) {
 
 export function pushWanted(reg, state) {
   if (!reg || !Array.isArray(reg.want)) return true;
-  return reg.want.indexOf(String(state || "done")) >= 0;
+  const st = String(state || "done");
+  if (reg.want.indexOf(st) >= 0) return true;
+  const stand = Object.prototype.hasOwnProperty.call(PUSH_STAND_IN, st) ? PUSH_STAND_IN[st] : "";
+  return !!stand && reg.want.indexOf(stand) >= 0;
 }
 
 export function pushText(kind, state, reg, fallback) {
@@ -152,6 +157,8 @@ export function pushText(kind, state, reg, fallback) {
   if (typeof fallback === "string" && fallback.trim()) return fallback.trim().slice(0, PUSH_TEXT_MAX);
   const own = texts && typeof texts[st] === "string" ? texts[st].trim() : "";
   if (own) return own.slice(0, PUSH_TEXT_MAX);
+  const stand = Object.prototype.hasOwnProperty.call(PUSH_STAND_IN, st) && texts && typeof texts[PUSH_STAND_IN[st]] === "string" ? texts[PUSH_STAND_IN[st]].trim() : "";
+  if (stand) return stand.slice(0, PUSH_TEXT_MAX);
   if (st === "done" && reg && typeof reg.text === "string" && reg.text.trim()) return reg.text.trim().slice(0, PUSH_TEXT_MAX);
   const table = PUSH_TEXTS[kind] || PUSH_TEXTS.turn;
   return table[st] || PUSH_TEXTS.turn[st] || APNS_DEFAULT_TEXT;

@@ -876,10 +876,15 @@ export async function runMcpToolLoop(ctx) {
   }
 
   var lastUsage = null;
+  var retried = 0;
+  var shrunk = 0;
   while (true) {
     if (calls > 0 && stopped()) return done({ reply: "", canceled: true });
-    if (calls > 0 && guard && !guard.room(usage, 1,
-      capNextUsage(convo, tools, ctx.outCeiling || ctx.proModel.maxTokens, lastUsage))) {
+    var nextUse = calls > 0 && guard ? capNextUsage(convo, tools, ctx.outCeiling || ctx.proModel.maxTokens, lastUsage) : null;
+    if (nextUse && typeof d.usageTier === "function") nextUse = d.usageTier(ctx.proModel, nextUse);
+    if (nextUse && !guard.room(usage, 1, nextUse)
+      && !(typeof guard.more === "function" && await guard.more(usage, nextUse))) {
+      if (guard.reason === "hold") return done({ reply: String(sofar || "").trim() || MCP_CHECKPOINT_NOTE, truncated: true, checkpointed: true, convo: convo });
       return done({ reply: capStoppedReply(sofar, guard.reason, guard.where), truncated: true, capStopped: true, capReason: guard.reason || undefined, convo: convo });
     }
     if (ctx.monitor && typeof ctx.monitor.tick === "function") convo = await ctx.monitor.tick(convo);
@@ -894,6 +899,21 @@ export async function runMcpToolLoop(ctx) {
       if (e && e.botStopped) {
         calls--;
         return done({ reply: "", canceled: true });
+      }
+      if (typeof d.proFailLine === "function") console.error(d.proFailLine("connector model call " + (priorCalls + calls) + " failed", e));
+      if (shrunk !== calls && git && typeof git.shrink === "function" && typeof d.proContextOver === "function" && d.proContextOver(e) && git.shrink(convo)) {
+        shrunk = calls;
+        calls--;
+        d.botUsageAdd(usage, e.usage);
+        if (e.usage) outputTokens += Number(e.usage.out) || 0;
+        continue;
+      }
+      if (retried !== calls && typeof d.proTransient === "function" && d.proTransient(e)) {
+        retried = calls;
+        calls--;
+        d.botUsageAdd(usage, e.usage);
+        if (e.usage) outputTokens += Number(e.usage.out) || 0;
+        continue;
       }
       if (calls < 2 && !priorCalls) throw e;
       calls--;

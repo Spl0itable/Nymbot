@@ -1,4 +1,4 @@
-const CACHE = 'nymbot-shell-v92';
+const CACHE = 'nymbot-shell-v94';
 const SHELL = [
     '/app/',
     '/app/index.html',
@@ -12,6 +12,7 @@ const SHELL = [
     '/app/js/vendor/ml-kem.js',
     '/app/js/vendor/nostr-tools.js',
     '/app/js/vendor/nym-crypto.js',
+    '/app/js/seal-worker.js',
     '/app/js/store.js',
     '/app/js/identity.js',
     '/app/js/nip46.js',
@@ -453,7 +454,8 @@ const CHAT_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const ASKED_RE = /^[0-9a-f]{64}$/;
 const NOTIFY_CACHE = 'nymbot-notify';
 const NOTIFY_TEXT = '/app/notify-text.json';
-const RUN_STATES = ['paused', 'approval', 'stopped', 'failed', 'due', 'disabled', 'question', 'expired', 'ci-failed', 'review', 'pr'];
+const RUN_STATES = ['paused', 'approval', 'stopped', 'failed', 'due', 'disabled', 'capped', 'question', 'expired', 'ci-failed', 'review', 'pr'];
+const TITLED_STATES = ['capped'];
 
 function stateText(state) {
     if (!RUN_STATES.includes(state)) return Promise.resolve('');
@@ -479,7 +481,7 @@ self.addEventListener('push', (e) => {
     const state = typeof data.state === 'string' ? data.state : '';
     e.waitUntil(appClients().then((list) => {
         if (list.some(c => c.focused && c.visibilityState === 'visible')) return undefined;
-        return stateText(state).then(said => self.registration.showNotification(title, {
+        return stateText(state).then(said => self.registration.showNotification(TITLED_STATES.includes(state) && said && sent ? sent : title, {
             body: said || sent,
             tag: chat ? 'reply-' + chat + (asked ? '-' + asked.slice(0, 16) : '') : 'reply',
             data: asked ? { chat, asked } : { chat },

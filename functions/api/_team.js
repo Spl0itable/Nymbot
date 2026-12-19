@@ -1,3 +1,4 @@
+import { usageLongAdd } from "./_caps.js";
 import { runResearch, renumberCitations, parseModelJson, queryList, stripReferenceList, publicSource,
   RESEARCH_LIMITS, RESEARCH_REPORT_PROMPT } from "./_research.js";
 
@@ -231,6 +232,7 @@ function usageAdd(into, u) {
   into.read += Number(u.read) || 0;
   into.wrote += Number(u.wrote) || 0;
   into.out += Number(u.out) || 0;
+  usageLongAdd(into, u);
   return into;
 }
 

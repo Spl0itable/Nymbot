@@ -248,6 +248,7 @@ class ReplyNotify with WidgetsBindingObserver {
         'paused': t('A scheduled prompt paused'),
         'due': t('A scheduled prompt is due'),
         'disabled': t('A scheduled prompt failed 3 times and was turned off'),
+        'capped': t('A scheduled prompt could not run'),
       },
       'prwatch': {
         'ci-failed': t('CI failed on a pull request you watch'),
@@ -461,6 +462,7 @@ class ReplyNotify with WidgetsBindingObserver {
         'ci-failed': t('CI failed on a pull request you watch.'),
         'review': t('New review comments on a pull request you watch.'),
         'pr': t('A pull request changed. Open the chat to see it.'),
+        'capped': t('Most credits server schedules may spend in a day'),
       };
 
   static Map<String, String> pushTexts() => {
@@ -474,6 +476,7 @@ class ReplyNotify with WidgetsBindingObserver {
         'title:failed': t('Nymbot could not finish that reply'),
         'title:question': t('Nymbot replied'),
         'title:pr': t('Pull request update'),
+        'title:capped': t('A scheduled prompt could not run'),
       };
 
   static void warm() {

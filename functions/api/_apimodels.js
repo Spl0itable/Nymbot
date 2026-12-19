@@ -1,5 +1,5 @@
 import {
-  handleBotPMAction, botProCatalog, botProPick, botChargeRate, botOutCeiling, botWatchesVideo, botStandardRates, botBtcPrice,
+  handleBotPMAction, botProCatalog, botProPick, botChargeRate, botChargeTiers, botOutCeiling, botWatchesVideo, botStandardRates, botBtcPrice,
   botProGenerators, botGeneratorCatalog, BOT_PM_MODELS, BOT_PM_MAX_TOKENS, BOT_IMAGE_MODELS, BOT_TTS_MODELS,
   BOT_MEDIA_COSTS, BOT_SATS_PER_CREDIT, BOT_PRO_SATS_PER_CREDIT
 } from "./bot.js";
@@ -134,7 +134,13 @@ export function apiChatModelEntry(m, btc) {
     ? {
       type: "per_token", currency: "USD",
       input_per_1M_tokens: inUsd, output_per_1M_tokens: outUsd, cache_read_per_1M_tokens: readUsd,
-      sats_input_per_1M_tokens: sats(inUsd, btc), sats_output_per_1M_tokens: sats(outUsd, btc)
+      sats_input_per_1M_tokens: sats(inUsd, btc), sats_output_per_1M_tokens: sats(outUsd, btc),
+      long_context: botChargeTiers(m) ? botChargeTiers(m).map((t) => ({
+        above_input_tokens: t.above,
+        input_per_1M_tokens: t.in,
+        output_per_1M_tokens: t.out,
+        cache_read_per_1M_tokens: t.cacheRead
+      })) : undefined
     }
     : { type: "per_request", currency: "USD", credits_per_request: m.baseCredits || 1,
       usd_per_request: btc > 0 ? apiRound((m.baseCredits || 1) * BOT_PRO_SATS_PER_CREDIT / 1e8 * btc, 6) : null };

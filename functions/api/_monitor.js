@@ -1,3 +1,4 @@
+import { usageLongAdd } from "./_caps.js";
 import { gitTrimReread } from "./_gitrun.js";
 
 export var MONITOR_EVERY_MS = 180000;
@@ -186,6 +187,7 @@ export function monitorNew(opts) {
     usage.read += Number(u.read) || 0;
     usage.wrote += Number(u.wrote) || 0;
     usage.out += Number(u.out) || 0;
+    usageLongAdd(usage, u);
   };
   var billed = function () { return usage.fresh > 0 || usage.read > 0 || usage.wrote > 0 || usage.out > 0; };
   var canAsk = function () { return typeof o.chat === "function" && typeof o.model === "function" && (typeof o.available !== "function" || o.available()); };

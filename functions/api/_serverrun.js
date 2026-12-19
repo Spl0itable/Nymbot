@@ -767,7 +767,7 @@ export function serverRunTool(o) {
     }
     var roomLeft = null;
     if (o.capGuard && typeof o.capGuard.left === "function") {
-      var left = o.capGuard.left(usage || {});
+      var left = typeof o.capGuard.runLeft === "function" ? o.capGuard.runLeft(usage || {}) : o.capGuard.left(usage || {});
       roomLeft = left;
       if (run.maxMilli > left) {
         return {

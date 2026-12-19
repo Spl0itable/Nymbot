@@ -89,7 +89,7 @@ import {
 import { isNymchatClient, isStandaloneNymbot } from "./_client.js";
 import { noteUsage, denied } from "./_usage.js";
 import { liveNotices } from "./_notices.js";
-import { capMaxCost, capMilli, capRefusal, capClampCharge, capGuard, capStoppedReply, capNextUsage, capBudget, capBudgetMilli, CAP_CARRY_ON } from "./_caps.js";
+import { capMaxCost, capMilli, capRefusal, capClampCharge, capGuard, capStoppedReply, capNextUsage, capBudget, capBudgetMilli, usageLongAdd, CAP_CARRY_ON } from "./_caps.js";
 import { bgConfigured, bgDriverReady, bgSealReady, bgSeal, bgOpen, bgResumeSeal, bgResumeOpen, bgVerify, bgLegIds, bgSchedIds,
   bgRequestOf, bgParseGrant, bgParsePush, bgPushSend, bgDriver, schedParse, SCHED_DAILY_UNLIMITED, sha256Hex, BG_MAX_MS, BG_MAX_CREDITS, BG_KEEP_AFTER_MS, BG_LEG_GAP_MS,
   SCHED_FAIL_MAX, BG_DRIVER_CANARY, bgDriverSeen, bgDriverDoubt, bgDriverProven } from "./_background.js";
@@ -102,7 +102,7 @@ import { mcpParseServers, mcpParseServer, mcpProbe, mcpPrepare, mcpContextBlock,
   mcpArgsTooLongReply, MCP_MAX_RESULT_CHARS, toolsDroppedText, TOOL_CALLS_SEEN_MAX, toolCallsUnique } from "./_mcp.js";
 import { paceProviderOf, paceTpmFor, paceEstimateTokens, paceUsageTokens, paceBucketTake,
   paceBucketSettle, paceRetryAfterMs } from "./_pace.js";
-import { gitCompactConvo, gitReadRange, gitApplyEdits, gitStageEntry, gitStagePut, gitStageFiles,
+import { gitCompactConvo, gitCompactWhenFull, gitConvoChars, GIT_CONTEXT_MAX_CHARS, GIT_CONTEXT_DEFAULT_CHARS, GIT_CONTEXT_FLOOR_CHARS, gitReadRange, gitApplyEdits, gitStageEntry, gitStagePut, gitStageFiles,
   gitStageBranches, gitCommitMessage, gitStagedPayload, gitParseStaged, gitTextHash,
   gitSnapshotFromTar, gitGunzip, gitSnapshotList, gitSearchTexts, gitFormatMatches,
   gitCommitFiles, gitArchiveUrl, gitFetchArchive, gitFetchSnapshot, gitSnapshotNote, gitBulkFile, gitCiStatus, GIT_ARCHIVE_DEFAULT_MB,
@@ -1829,12 +1829,34 @@ function botMeteredModel(m) {
   var read = Number(m.cacheReadUsdPerMTok);
   var write = Number(m.cacheWriteUsdPerMTok);
   var readShare = /^anthropic\//.test(String(m.model || "")) ? 0.1 : 0.5;
-  return {
+  var base = {
     in: pin,
     out: pout,
     cacheRead: Number.isFinite(read) && read > 0 ? read : pin * readShare,
     cacheWrite: Number.isFinite(write) && write > 0 ? write : pin * 1.25
   };
+  if (Array.isArray(m.tiers) && m.tiers.length) {
+    base.tiers = m.tiers.map(function (t) {
+      var scale = t.in / pin;
+      return {
+        above: t.above, in: t.in, out: t.out,
+        cacheRead: Number(t.cacheRead) > 0 ? Number(t.cacheRead) : base.cacheRead * scale,
+        cacheWrite: Number(t.cacheWrite) > 0 ? Number(t.cacheWrite) : base.cacheWrite * scale
+      };
+    });
+  }
+  return base;
+}
+
+function botUsageTier(m, u) {
+  if (!u || typeof u !== "object" || !m || typeof m !== "object" || !Array.isArray(m.tiers) || !m.tiers.length) return u;
+  var input = (Number(u.fresh) || 0) + (Number(u.read) || 0) + (Number(u.wrote) || 0);
+  var hit = null;
+  for (var i = 0; i < m.tiers.length; i++) if (input > m.tiers[i].above) hit = m.tiers[i];
+  if (!hit) return u;
+  var long = {};
+  long[hit.above] = { fresh: Number(u.fresh) || 0, read: Number(u.read) || 0, wrote: Number(u.wrote) || 0, out: Number(u.out) || 0 };
+  return Object.assign({}, u, { long: long });
 }
 
 function botUsdForUsage(m, usage) {
@@ -1844,10 +1866,23 @@ function botUsdForUsage(m, usage) {
     var x = Number(v);
     return Number.isFinite(x) && x > 0 ? x : 0;
   };
-  return (n(usage.fresh) * p.in
+  var usd = n(usage.fresh) * p.in
     + n(usage.read) * p.cacheRead
     + n(usage.wrote) * p.cacheWrite
-    + n(usage.out) * p.out) / 1e6;
+    + n(usage.out) * p.out;
+  if (usage.long && typeof usage.long === "object" && p.tiers) {
+    Object.keys(usage.long).forEach(function (k) {
+      var t = null;
+      for (var i = 0; i < p.tiers.length; i++) if (String(p.tiers[i].above) === String(k)) t = p.tiers[i];
+      var part = usage.long[k];
+      if (!t || !part) return;
+      usd += n(part.fresh) * (t.in - p.in)
+        + n(part.read) * (t.cacheRead - p.cacheRead)
+        + n(part.wrote) * (t.cacheWrite - p.cacheWrite)
+        + n(part.out) * (t.out - p.out);
+    });
+  }
+  return Math.max(0, usd) / 1e6;
 }
 
 function botMilliForUsd(usd, btcUsd, satsPerCredit) {
@@ -1976,6 +2011,15 @@ function botChargeRate(m, which) {
   return Math.round(rate * BOT_PRICE_MARGIN * BOT_UNIFIED_BILLING_FEE * 1e6) / 1e6;
 }
 
+function botChargeTiers(m) {
+  var p = botMeteredModel(m);
+  if (!p || !p.tiers) return null;
+  var mark = function (v) { return v > 0 ? Math.round(v * BOT_PRICE_MARGIN * BOT_UNIFIED_BILLING_FEE * 1e6) / 1e6 : null; };
+  return p.tiers.map(function (t) {
+    return { above: t.above, in: mark(t.in), out: mark(t.out), cacheRead: mark(t.cacheRead), cacheWrite: mark(t.cacheWrite) };
+  });
+}
+
 function botMeteredCharge(m, usage, btcUsd, satsPerCredit) {
   var usd = botUsdForUsage(m, usage);
   if (usd <= 0) return null;
@@ -1999,6 +2043,7 @@ function botUsageAdd(into, u) {
   into.read += Number(u.read) || 0;
   into.wrote += Number(u.wrote) || 0;
   into.out += Number(u.out) || 0;
+  usageLongAdd(into, u);
   return into;
 }
 
@@ -2017,6 +2062,7 @@ function botUsageTotals(parts) {
     out.read += Number(p.read) || 0;
     out.wrote += Number(p.wrote) || 0;
     out.out += Number(p.out) || 0;
+    usageLongAdd(out, p);
   }
   return out;
 }
@@ -2036,6 +2082,8 @@ var BOT_IMAGE_RESERVE_TOKENS = 1600;
 var BOT_VIDEO_TOKENS_PER_SECOND = 290;
 var BOT_VIDEO_RESERVE_SECONDS = 120;
 var BOT_OUT_CEILING_DEFAULT = 8192;
+var BOT_CONTEXT_FIXED_TOKENS = 24000;
+var BOT_CONTEXT_CHARS_PER_TOKEN = 3.2;
 var BOT_EST_TYPICAL_OUT_TOKENS = 400;
 var BOT_EST_REASONING_OUT_TOKENS = 2000;
 var BOT_EST_LONG_OUT_TOKENS = 1600;
@@ -2060,6 +2108,13 @@ function botReserveTokens(chars) {
 function botOutCeiling(m) {
   var n = Math.floor(Number(m && m.maxTokens) || 0);
   return n > 0 ? n : BOT_OUT_CEILING_DEFAULT;
+}
+
+function botContextChars(m) {
+  var fits = botContextCheck(0, m && m.context, botOutCeiling(m));
+  if (!(fits.context > 0)) return GIT_CONTEXT_DEFAULT_CHARS;
+  var room = fits.limit - BOT_CONTEXT_FIXED_TOKENS;
+  return Math.max(GIT_CONTEXT_FLOOR_CHARS, Math.min(GIT_CONTEXT_MAX_CHARS, Math.floor(room * BOT_CONTEXT_CHARS_PER_TOKEN)));
 }
 
 function botSystemPromptTokens(proModel, webOn, freeTurn, inApp, followUps) {
@@ -2741,7 +2796,25 @@ async function proHttpChat(url, headers, body, draft, shape) {
   return proCheckedMessage(data);
 }
 
-var PRO_CALL_TIMING = { maxMs: 480000, openMs: 120000, idleMs: 120000 };
+var PRO_CALL_TIMING = { maxMs: 480000, openMs: 120000, idleMs: 300000 };
+
+function proTransient(e) {
+  if (!e || typeof e !== "object" || e.botStopped || e.clientGone || e.holdLost || proRateLimited(e)) return false;
+  if (e.timedOut || e.streamed) return true;
+  return typeof e.httpStatus === "number" && e.httpStatus >= 500;
+}
+
+function proContextOver(e) {
+  if (!e || typeof e !== "object" || e.botStopped || e.clientGone || e.holdLost) return false;
+  var text = String(e.message || "");
+  var status = Number(e.httpStatus);
+  if (status !== 400 && status !== 413 && !/HTTP 4(?:00|13)\b/.test(text)) return false;
+  return /context[ _-](?:length|window)|too long|too many (?:input |prompt )?tokens|maximum (?:context|prompt|input)|exceeds? the (?:context|maximum|model)|prompt is too long|input is too long/i.test(text);
+}
+
+function proFailLine(label, e) {
+  return botLogLine(label, e) + (e && e.timedOut ? " timed out" : "") + (e && e.streamed ? " stream cut" : "");
+}
 
 function proCallTimedOut() {
   var err = new Error("Pro model request failed: the model took too long to answer.");
@@ -3240,8 +3313,10 @@ async function proGatewayChat(env, proModel, messages, maxTokens, tools, watch) 
       var callFrom = Date.now();
       try {
         if (draft) draft.reset();
-        var answered = proUsageFold(await proAttempt(env, plan[i], messages, maxTokens, tools, draft, cacheAt,
-          watch && watch.params ? watch.params : null), wasted);
+        var attempted = await proAttempt(env, plan[i], messages, maxTokens, tools, draft, cacheAt,
+          watch && watch.params ? watch.params : null);
+        if (attempted && attempted.usage) attempted.usage = botUsageTier(proModel, attempted.usage);
+        var answered = proUsageFold(attempted, wasted);
         if (clock) clock.since("model", callFrom);
         var spent = paceUsageTokens(answered && answered.usage);
         if (spent > 0) await proGateSettle(env, provider, estimate - spent);
@@ -3251,7 +3326,7 @@ async function proGatewayChat(env, proModel, messages, maxTokens, tools, watch) 
         if (clock) clock.since("model", callFrom);
       }
       if (failure && typeof failure === "object" && failure.usage) {
-        botUsageAdd(wasted, failure.usage);
+        botUsageAdd(wasted, botUsageTier(proModel, failure.usage));
         failure.usage = null;
       }
       if ((draft && draft.committed) || (watch && typeof watch.gone === "function" && watch.gone())) {
@@ -5780,6 +5855,25 @@ function botSides(explorer, monitor) {
   return out.length ? out : null;
 }
 
+function gitExploreGathered(convo) {
+  var asked = Object.create(null);
+  var out = [];
+  (convo || []).forEach(function (m) {
+    if (m && m.role === "assistant" && Array.isArray(m.tool_calls)) {
+      m.tool_calls.forEach(function (tc) {
+        if (tc && tc.id != null) asked[tc.id] = gitToolTarget(tc.function && tc.function.name, (function () {
+          try { return JSON.parse((tc.function && tc.function.arguments) || "{}"); } catch (e) { return {}; }
+        })(), true);
+      });
+    }
+    if (m && m.role === "tool" && typeof m.content === "string" && m.content && !/^Error:/.test(m.content)) {
+      out.push("[" + (asked[m.tool_call_id] || "result") + "]\n" + m.content);
+    }
+  });
+  if (!out.length) return "";
+  return "It wrote no summary; this is what it read:\n\n" + out.join("\n\n");
+}
+
 async function gitRunExplore(env, all, records, args, state, progress) {
   var question = String((args && args.question) || "").trim().slice(0, 1000);
   if (!question) return "Error: question is required";
@@ -5803,6 +5897,7 @@ async function gitRunExplore(env, all, records, args, state, progress) {
       var calls = toolCallsUnique(convo, r.msg && Array.isArray(r.msg.tool_calls) ? r.msg.tool_calls.slice(0, 6) : [], step + 1);
       if (!calls.length || last) {
         var text = proMessageText(r.msg).replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+        if (!text) text = gitExploreGathered(convo);
         return "Explorer (" + model.label + ") reports:\n" + (text || "(no answer)").slice(0, BOT_GIT_EXPLORE_RESULT_CHARS);
       }
       convo.push({ role: "assistant", content: r.msg.content || null, tool_calls: calls });
@@ -5835,6 +5930,8 @@ async function gitRunExplore(env, all, records, args, state, progress) {
 
 async function runProGitChat(env, proModel, repos, messages, options) {
   var opts = options || {};
+  var fitChars = botContextChars(proModel);
+  var shrunk = 0;
   var progress = typeof opts.progress === "function" ? opts.progress : function () { };
   // Accepts one config or an array.
   var all = Array.isArray(repos) ? repos : [repos];
@@ -5955,6 +6052,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
   var sofar = "";
   var lastUsage = null;
   var gitChat = typeof opts.chat === "function" ? opts.chat : proGatewayChat;
+  var retried = 0;
   if (opts.handOff === true) {
     return await finish({
       reply: BOT_HANDOFF_TEXT,
@@ -5973,8 +6071,20 @@ async function runProGitChat(env, proModel, repos, messages, options) {
         sideUsage: botSides(explorer, monitor)
       };
     }
-    if (calls > 0 && opts.capGuard && !opts.capGuard.room(usage, 1,
-      capNextUsage(gitCompactConvo(convo), tools, botOutCeiling(proModel), lastUsage))) {
+    var nextUse = calls > 0 && opts.capGuard ? botUsageTier(proModel, capNextUsage(gitCompactWhenFull(convo, { maxChars: fitChars }), tools, botOutCeiling(proModel), lastUsage)) : null;
+    if (nextUse && !opts.capGuard.room(usage, 1, nextUse)
+      && !(typeof opts.capGuard.more === "function" && await opts.capGuard.more(usage, nextUse))) {
+      if (opts.capGuard.reason === "hold") {
+        return await finish({
+          reply: gitCheckpointReply(sofar),
+          modelCalls: calls,
+          outputTokens: outputTokens,
+          usage: usage,
+          truncated: true,
+          checkpointed: true,
+          convo: gitParkable(convo)
+        });
+      }
       return await finish({
         reply: capStoppedReply(sofar, opts.capGuard.reason, opts.capGuard.where),
         modelCalls: calls,
@@ -5990,7 +6100,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
     calls++;
     progress({ kind: "model", call: priorCalls + calls,
       model: proModel.label || proModel.model || "" });
-    convo = gitCompactConvo(convo);
+    convo = gitCompactWhenFull(convo, { maxChars: fitChars });
     var r;
     try {
       r = await gitChat(env, proModel, convo, proModel.maxTokens, tools);
@@ -6000,6 +6110,22 @@ async function runProGitChat(env, proModel, repos, messages, options) {
           reply: "", canceled: true, modelCalls: calls - 1, outputTokens: outputTokens, usage: usage,
           sideUsage: botSides(explorer, monitor)
         };
+      }
+      console.error(proFailLine("repo model call " + (priorCalls + calls) + " failed", e));
+      if (shrunk !== calls && proContextOver(e)) {
+        shrunk = calls;
+        fitChars = Math.max(1, Math.floor(gitConvoChars(convo) * 0.6));
+        botUsageAdd(usage, e.usage);
+        if (e.usage) outputTokens += Number(e.usage.out) || 0;
+        calls--;
+        continue;
+      }
+      if (retried !== calls && proTransient(e)) {
+        retried = calls;
+        botUsageAdd(usage, e.usage);
+        if (e.usage) outputTokens += Number(e.usage.out) || 0;
+        calls--;
+        continue;
       }
       if (calls < 2 && !priorCalls) {
         var thrownSides = botSides(explorer, monitor);
@@ -6172,8 +6298,12 @@ function mcpGitAdapter(all, env, parked, serverRun, options) {
     tools: tools,
     explore: exploreOn,
     explorer: explorer,
+    shrink: function (convo) {
+      adapterOpts.maxChars = Math.max(1, Math.floor(gitConvoChars(convo) * 0.6));
+      return true;
+    },
     compact: function (convo) {
-      return gitCompactConvo(convo, { only: function (name) { return !!gitNames[name] && name !== SERVER_RUN_TOOL && name !== SITE_CHECK_TOOL; } });
+      return gitCompactWhenFull(convo, { maxChars: adapterOpts.maxChars, only: function (name) { return !!gitNames[name] && name !== SERVER_RUN_TOOL && name !== SITE_CHECK_TOOL; } });
     },
     writes: function (name) {
       if (name === SERVER_RUN_TOOL) return true;
@@ -6621,7 +6751,7 @@ async function runPmConnectors(context, proModel, messages, ghConfig, runOpts) {
   var runtime = await mcpPrepare(runOpts.mcp || [], null, runOpts.progress, runOpts.policy);
   var serverRun = ghConfig && runOpts.serverRun ? runOpts.serverRun.build(ghConfig) : null;
   var git = ghConfig ? mcpGitAdapter(ghConfig, context.env, resume ? resume.stage : null, serverRun,
-    { progress: runOpts.progress, jobText: resume ? resume.job : null }) : null;
+    { progress: runOpts.progress, jobText: resume ? resume.job : null, maxChars: botContextChars(proModel) }) : null;
   if (serverRun) serverRun.bind(git);
   var convo;
   var waiting = !!(resume && Array.isArray(resume.mcpQueue) && resume.mcpQueue.length);
@@ -6668,7 +6798,7 @@ async function runPmConnectors(context, proModel, messages, ghConfig, runOpts) {
     stalledReply: ghConfig ? gitStalledReply(ghConfig) : null,
     monitor: monitor,
     deps: {
-      proGatewayChat: botRunChat(runOpts), proRateLimited: proRateLimited,
+      proGatewayChat: botRunChat(runOpts), proRateLimited: proRateLimited, proTransient: proTransient, proFailLine: proFailLine, usageTier: botUsageTier, proContextOver: proContextOver,
       proMessageReasoning: proMessageReasoning, proMessageWithThinking: proMessageWithThinking,
       proMessageText: proMessageText, botUsageZero: botUsageZero, botUsageAdd: botUsageAdd
     }
@@ -6914,7 +7044,7 @@ function buildNymbotPmSystemPrompt(proModel, webOn, freeTurn, inApp, webDenied, 
     "=== PRO MODE (USER-SELECTED MODEL) ===",
     "This user has Nymbot Pro and chose " + proModel.label + " — every reply in this chat is generated by that frontier model. You ARE " + proModel.label + " speaking as Nymbot; if the user asks which model they're talking to, tell them it's " + proModel.label + ". Don't name the gateway infrastructure used to reach it.",
     "MODEL IDENTITY IS NOT A GUESS: " + proModel.label + " is the model actually serving this reply — it was selected by the user and routed here. Never answer with a different model name, a different version number, or a name you infer from your training data. If you would have said anything other than \"" + proModel.label + "\", you are wrong: say " + proModel.label + ".",
-    "Pricing: " + proModel.label + " is metered on the tokens a reply actually uses" + (botChargeRate(proModel, "in") != null ? (inApp ? "" : ", at $" + botChargeRate(proModel, "in") + " per million input tokens and $" + botChargeRate(proModel, "out") + " per million output tokens") : ", at " + proModel.baseCredits + " Pro credit" + (proModel.baseCredits === 1 ? "" : "s") + " a reply") + ", charged in thousandths of a credit so a short question costs a fraction of one." + (inApp && botChargeRate(proModel, "in") != null ? " Its cost in Pro credits depends on the length of the question, the chat so far and the answer, so there is no fixed per-reply or per-token figure to give." : "") + " Repeated context is billed at the cached rate, which is a tenth of the fresh one, so a long chat does not re-pay for its own history. A repo task (?git) costs more only because it uses more: every one of its model calls carries the repository file trees and every file read so far as input. Pro credits are a separate balance from standard credits" + (inApp ? "" : " (1 Pro credit = " + BOT_PRO_SATS_PER_CREDIT + " sats vs " + BOT_SATS_PER_CREDIT + " sats for a standard credit)") + " because frontier models cost more to run." + (inApp ? "" : " ?buy opens the purchase flow with a Standard/Pro switch."),
+    "Pricing: " + proModel.label + " is metered on the tokens a reply actually uses" + (botChargeRate(proModel, "in") != null ? (inApp ? "" : ", at $" + botChargeRate(proModel, "in") + " per million input tokens and $" + botChargeRate(proModel, "out") + " per million output tokens") : ", at " + proModel.baseCredits + " Pro credit" + (proModel.baseCredits === 1 ? "" : "s") + " a reply") + ", charged in thousandths of a credit so a short question costs a fraction of one." + (inApp && botChargeRate(proModel, "in") != null ? " Its cost in Pro credits depends on the length of the question, the chat so far and the answer, so there is no fixed per-reply or per-token figure to give." : "") + " Repeated context is billed at the cached rate, which is a tenth of the fresh one, so a long chat does not re-pay for its own history." + (botChargeTiers(proModel) ? " A model call whose input passes " + botChargeTiers(proModel)[0].above.toLocaleString("en-US") + " tokens is billed at the higher rate " + (proModel.label || "this model") + "'s provider charges for prompts that long." : "") + " A repo task (?git) costs more only because it uses more: every one of its model calls carries the repository file trees and every file read so far as input. Pro credits are a separate balance from standard credits" + (inApp ? "" : " (1 Pro credit = " + BOT_PRO_SATS_PER_CREDIT + " sats vs " + BOT_SATS_PER_CREDIT + " sats for a standard credit)") + " because frontier models cost more to run." + (inApp ? "" : " ?buy opens the purchase flow with a Standard/Pro switch."),
     "The user can switch models anytime with ?model <name> (e.g. ?model claude-opus), or type ?model off to drop back to standard multi-model routing which spends standard credits.",
     "GIT REPOS: Pro users can connect a repository with ?git — GitHub, GitLab, or Gitea/Forgejo (incl. Codeberg and self-hosted) — so you can read the codebase and, when writes are enabled, commit, branch, and open pull/merge requests. When a repo is connected, a GIT REPO MODE section appears below with your tools; without it you have NO repo access — point curious users at ?git."
   ] : [
@@ -7478,7 +7608,7 @@ async function botResumePut(env, id, owner, runId, state, chan, waiting) {
   var put = { op: "resume-put", id: id, owner: owner, state: await seal(state) };
   if (state && (state.pending || state.mcpQueue || waiting)) put.ttl = Math.floor(ASK_WAIT_MS / 1000);
   var res = await ledgerCall(env, put);
-  var shrink = [{ keepSteps: 2 }, { keepSteps: 1, minChars: 600 }];
+  var shrink = [{ keepSteps: 8 }, { keepSteps: 4 }, { keepSteps: 2 }, { keepSteps: 1, minChars: 600 }];
   for (var s = 0; s < shrink.length && res && res.tooLarge && state && Array.isArray(state.convo); s++) {
     var smaller = Object.assign({}, state, { convo: gitCompactConvo(state.convo, shrink[s]) });
     put.state = await seal(smaller);
@@ -9109,7 +9239,9 @@ async function botTeamRepoTurn(context, proModel, messages, ghConfig, runOpts) {
       });
     },
     diff: function () { return botTeamDiff(git.records); },
-    compact: gitCompactConvo,
+    compact: function (convo) {
+      return gitCompactWhenFull(convo, { maxChars: Math.min(botContextChars(proModel), botContextChars(team.workerModel || proModel)) });
+    },
     target: function (name, args) { return gitToolTarget(name, args, ghConfig.length > 1); },
     readTools: readTools,
     workerTools: workerTools,
@@ -10684,7 +10816,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
             if (!botUsageBilled(u)) return 0;
             var m = botMeteredCharge(capModel, u, capBtc, BOT_PRO_SATS_PER_CREDIT);
             return m == null ? 0 : m;
-          }, capFirst, capped ? "cap" : "balance", capWhere);
+          }, capFirst, capped ? "cap" : proSized && proSized.start ? "balance" : "hold", capWhere);
         };
       }
       var carryBudget = researchAsked || teamAsked ? null : capBudgetMilli(body);
@@ -10775,6 +10907,15 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       try { context._botTurnRelease = fn; } catch (e) { }
     };
     var holdId = null;
+    var holdExtra = [];
+    var holdGrown = 0;
+    var holdDropExtra = async function () {
+      var ids = holdExtra;
+      holdExtra = [];
+      for (var i = 0; i < ids.length; i++) {
+        try { await ledgerCall(env, { op: "credit-release", id: ids[i] }); } catch (e) { }
+      }
+    };
     var runCtl = null;
     var runPk = String(userPubkey).toLowerCase();
     var runNotice = function (state) {
@@ -10802,6 +10943,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         holdId = null;
         await ledgerCall(env, { op: "credit-release", id: dropHold });
       }
+      await holdDropExtra();
       var keys = turnKeys;
       turnKeys = [];
       for (var i = 0; i < keys.length; i++) await botTurnAbort(env, keys[i], context);
@@ -11641,7 +11783,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     if (typeof body.resume === "string" && body.resume) {
       var took = chanCtx && chanCtx.resumeTaken ? chanCtx.resumeTaken : await ledgerCall(env, { op: "resume-take", id: body.resume, owner: userPubkey });
       var tookOpen = took && took.ok && took.state
-        ? (chanCtx && chanCtx.resumeOpen ? chanCtx.resumeOpen(took.state) : await bgResumeOpen(env, userPubkey, took.state))
+        ? (chanCtx && chanCtx.resumeOpen ? await chanCtx.resumeOpen(took.state) : await bgResumeOpen(env, userPubkey, took.state))
         : null;
       if (tookOpen && tookOpen.state) {
         resumeState = tookOpen.state;
@@ -11722,7 +11864,8 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       var chargedMilli = 0;
       if (spentMilli > 0) {
         var failTier = proModel ? "pro" : "standard";
-        var failCap = (proModel ? proRequired : stdRequired) * BOT_MILLI_PER_CREDIT;
+        var failCap = (proModel ? proRequired + holdGrown : stdRequired) * BOT_MILLI_PER_CREDIT;
+        await holdDropExtra();
         var took = await ledgerCall(env, { op: "consume-credits", pubkey: userPubkey, cost: 0, ts: Date.now(),
           tier: failTier, milli: spentMilli, hold: holdId || undefined });
         holdId = null;
@@ -12010,6 +12153,25 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
 
 
     var turnGuard = capGuardFor ? capGuardFor() : null;
+    if (turnGuard && typeof turnGuard.growWith === "function" && holdId && proModel && !teamRun && !researchRun) {
+      turnGuard.growWith(async function (needMilli) {
+        var needCredits = Math.max(1, Math.ceil(needMilli / BOT_MILLI_PER_CREDIT));
+        var asks = needCredits < proRequired ? [proRequired, needCredits] : [needCredits];
+        for (var i = 0; i < asks.length; i++) {
+          var moreId = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+          var more = await ledgerCall(env, {
+            op: "credit-hold", id: moreId, pubkey: userPubkey, tier: "pro", amount: asks[i], ttl: BOT_HOLD_TTL_S, stamp: false
+          });
+          if (more && more.ok) {
+            holdExtra.push(moreId);
+            holdGrown += asks[i];
+            return asks[i] * BOT_MILLI_PER_CREDIT;
+          }
+          if (!more || more._noLedger || more.debt) return 0;
+        }
+        return 0;
+      });
+    }
     var askOn = (body.ask === true || !!(resumeState && resumeState.pending && resumeState.pending.kind === "question")) && !!proModel && !freeTurn && !teamRun && !researchRun;
     var runPolicy = botRunPolicy(body.policy);
     if (pendingReply && Array.isArray(pendingReply.items) && runCtl) {
@@ -12196,7 +12358,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     if (proModel) {
       var landed = chatResult.modelCalls == null ? 1 : chatResult.modelCalls;
       var outTok = chatResult.outputTokens || Math.ceil(String(chatResult.reply || reply).length / 4);
-      var proCapMilli = proRequired * BOT_MILLI_PER_CREDIT;
+      var proCapMilli = (proRequired + holdGrown) * BOT_MILLI_PER_CREDIT;
       var metered = landed > 0 && botUsageBilled(chatResult.usage)
         ? botMeteredCharge(proModel, chatResult.usage, await botBtcPrice(), BOT_PRO_SATS_PER_CREDIT)
         : null;
@@ -12214,7 +12376,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         cost = landed <= 0 ? 0 : Math.min(
           botProCost(proModel, landed, outTok, agentTask) + botPartSurcharge(askedIds.length)
             + Math.ceil(sideMilli / BOT_MILLI_PER_CREDIT),
-          proRequired);
+          proRequired + holdGrown);
       }
     }
     var runMilli = Math.max(0, Number(chatResult.serverRunMilli) || 0);
@@ -12229,6 +12391,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     var spendTier = proModel ? "pro" : "standard";
     var spendRecord = proModel ? proRecord : record;
     // A free reply was paid for by the allowance claim; nothing to charge.
+    await holdDropExtra();
     var consumed = freeTurn
       ? { ok: true, balance: 0 }
       : await clock.time("charge", ledgerCall(env, { op: "consume-credits", pubkey: userPubkey, cost: cost, ts: Date.now(), tier: spendTier, milli: costMilli, hold: holdId || undefined }));
@@ -12825,12 +12988,22 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       await botBgNotify(sPush, { kind: "schedule", state: "due", schedule: sId, chat: sPush.chat, fallback: sPush.texts ? "" : sPush.text });
       return await sKeep({ ok: true, state: "notified" });
     }
+    if (!sealed.chan && chanRequired(env)) return json({ ok: true, skipped: "channel" });
     var sDay = body.day && typeof body.day === "object" ? body.day : {};
     if ((Number(sDay.runs) || 0) >= Number(sealed.maxRunsPerDay)) return json({ ok: true, skipped: "runs" });
     if (Number(sealed.dailyCap) !== SCHED_DAILY_UNLIMITED && (Number(sDay.credits) || 0) + Number(sealed.maxCreditsPerRun) > Number(sealed.dailyCap)) {
+      if (sPush) {
+        var sCapDay = new Date(sNow).toISOString().slice(0, 10);
+        var sCapKey = "s:" + sId + ":capped:" + sCapDay;
+        if (!(await botResultGet(env, sPk, sCapKey))) {
+          var sCapKeep = Math.max(sNow, Date.parse(sCapDay + "T00:00:00Z") + 86400000 - RUN_RESULT_KEEP_MS);
+          if (await botResultPut(env, sPk, [sCapKey], { capped: sCapDay }, sCapKeep)) {
+            await botBgNotify(sPush, { kind: "schedule", state: "capped", schedule: sId, chat: sPush.chat });
+          }
+        }
+      }
       return json({ ok: true, skipped: "credits", note: BOT_SCHED_DAILY_NOTE });
     }
-    if (!sealed.chan && chanRequired(env)) return json({ ok: true, skipped: "channel" });
     var sIds = await bgSchedIds(sId, firedAt);
     if (sealed.chan && !chanCtx) chanCtx = chanLegHooks(env, botPrivkey, sPk, sIds.msgId, sealed.chan.pq);
     if (chanCtx && chanCtx.cipher) runCipher = chanCtx.cipher;
@@ -17666,6 +17839,8 @@ export {
   botMeteredReserveMilli,
   botMilliForUsd,
   botChargeRate,
+  botChargeTiers,
+  botUsageTier,
   botCachesLegs,
   botCreditFigure,
   botStandardRates,

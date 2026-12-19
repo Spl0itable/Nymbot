@@ -50,7 +50,10 @@
                     if (typeof c.key === 'string' && typeof c.value === 'string' && !spilled.has(c.key)) {
                         let held = null;
                         try { held = localStorage.getItem(c.key); } catch (_) { held = null; }
-                        if (held == null) spilled.set(c.key, c.value);
+                        if (held == null) {
+                            spilled.set(c.key, c.value);
+                            bump(c.key);
+                        }
                         else spillSave(c.key, null);
                     }
                     c.continue();
@@ -61,12 +64,28 @@
         return spillReady;
     }
 
+    const revs = new Map();
+    let epoch = 0;
+    const lowered = new Map();
+
+    function bump(full) {
+        revs.set(full, (revs.get(full) || 0) + 1);
+    }
+
+    if (typeof window.addEventListener === 'function') {
+        window.addEventListener('storage', (e) => {
+            if (e.key == null) epoch++;
+            else bump(e.key);
+        });
+    }
+
     function getRaw(full) {
         if (spilled.has(full)) return spilled.get(full);
         try { return localStorage.getItem(full); } catch (_) { return null; }
     }
 
     function spill(full, text) {
+        bump(full);
         spilled.set(full, text);
         spillSave(full, text);
         try { localStorage.removeItem(full); } catch (_) { }
@@ -94,6 +113,7 @@
     }
 
     function putRaw(full, text, spillable) {
+        bump(full);
         try { localStorage.setItem(full, text); return true; } catch (_) { }
         if (spillable) { spill(full, text); return true; }
         for (let i = 0; i < 6; i++) {
@@ -241,6 +261,7 @@
     }
 
     function drop(key) {
+        bump(P + key);
         if (window.NymbotVault) window.NymbotVault.drop(key);
         if (spilled.has(P + key)) {
             spilled.delete(P + key);
@@ -887,6 +908,16 @@
             return Array.isArray(list) ? list : [];
         },
 
+        searchText(convId) {
+            if (this.isGhost(convId)) return this.messages(convId).map(m => (m.content || '').toLowerCase()).join('\u0000');
+            const stamp = epoch + ':' + (revs.get(P + 'msgs_' + convId) || 0);
+            const held = lowered.get(convId);
+            if (held && held.stamp === stamp) return held.text;
+            const text = this.messages(convId).map(m => (m.content || '').toLowerCase()).join('\u0000');
+            lowered.set(convId, { stamp, text });
+            return text;
+        },
+
         saveMessages(convId, list) {
             const kept = list.slice(-MSG_CAP);
             if (this.isGhost(convId)) {
@@ -1091,6 +1122,8 @@
         },
 
         wipe() {
+            epoch++;
+            lowered.clear();
             if (window.NymbotVault) window.NymbotVault.clear();
             for (const k of spilled.keys()) spillSave(k, null);
             spilled.clear();

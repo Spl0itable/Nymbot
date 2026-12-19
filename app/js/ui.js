@@ -754,7 +754,7 @@
                 if (!term) return true;
                 if ((conv.title || '').toLowerCase().includes(term)) return true;
                 if ((conv.tags || []).some(x => x.toLowerCase().includes(term))) return true;
-                return Store.messages(conv.id).some(m => (m.content || '').toLowerCase().includes(term));
+                return Store.searchText(conv.id).includes(term);
             });
         },
 
@@ -6828,7 +6828,7 @@
             $('gitBranch').value = '';
             $('gitPaths').value = '';
             $('gitLabel').value = '';
-            $('gitWrites').checked = false;
+            $('gitWrites').checked = true;
             $('gitApprove').checked = false;
             $('gitJobBranches').checked = true;
             $('gitWhenDone').value = '';

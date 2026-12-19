@@ -32,7 +32,7 @@ class _ReposSheetState extends State<_ReposSheet> {
   final _paths = TextEditingController();
   final _label = TextEditingController();
   String _provider = 'github';
-  bool _writes = false;
+  bool _writes = true;
   bool _approve = false;
   bool _jobBranches = true;
   String _whenDone = '';
@@ -64,7 +64,7 @@ class _ReposSheetState extends State<_ReposSheet> {
     setState(() {
       _editingId = null;
       _provider = 'github';
-      _writes = false;
+      _writes = true;
       _approve = false;
       _jobBranches = true;
       _whenDone = '';

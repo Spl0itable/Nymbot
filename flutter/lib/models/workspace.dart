@@ -754,6 +754,7 @@ class NotifyPrefs {
         for (final s in pushStates)
           if (wants(s, kind)) s,
         if (kind == 'schedule') 'due',
+        if (kind == 'schedule' && wants('capped', kind)) 'capped',
       ];
 
   bool quick(DateTime? started, {DateTime? now}) {

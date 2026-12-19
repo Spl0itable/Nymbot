@@ -97,6 +97,26 @@ function catalogRate(override, stored) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+export function catalogTiers(override, stored) {
+  var raw = override != null ? override : stored;
+  var list = raw;
+  if (typeof raw === "string") {
+    try { list = JSON.parse(raw); } catch (e) { list = null; }
+  }
+  if (!Array.isArray(list)) return null;
+  var out = [];
+  list.forEach(function (t) {
+    if (!t || typeof t !== "object") return;
+    var above = Math.floor(Number(t.above));
+    var pin = catalogRate(null, t.in);
+    var pout = catalogRate(null, t.out);
+    if (!(above > 0) || pin == null || pout == null) return;
+    out.push({ above: above, in: pin, out: pout, cacheRead: catalogRate(null, t.cacheRead), cacheWrite: catalogRate(null, t.cacheWrite) });
+  });
+  out.sort(function (a, b) { return a.above - b.above; });
+  return out.length ? out : null;
+}
+
 export async function catalogProModels(env, opts) {
   var now = Date.now();
   if (!(opts && opts.fresh) && cache.data && now - cache.at < CACHE_MS) return cache.data;
@@ -161,6 +181,7 @@ export async function catalogProModels(env, opts) {
       outUsdPerMTok: catalogRate(pc.outUsdPerMTok, r.price_out_usd_mtok),
       cacheReadUsdPerMTok: catalogRate(pc.cacheReadUsdPerMTok, r.price_cache_read_usd_mtok),
       cacheWriteUsdPerMTok: catalogRate(pc.cacheWriteUsdPerMTok, r.price_cache_write_usd_mtok),
+      tiers: catalogTiers(pc.tiers, r.price_tiers),
       outTokensPerCredit: pc.outTokensPerCredit != null ? pc.outTokensPerCredit
         : (r.out_tokens_per_credit != null ? r.out_tokens_per_credit : 0),
       maxTokens: maxTokens > 0 ? maxTokens : 4096,

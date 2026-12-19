@@ -337,12 +337,112 @@
         return start ? list.slice(start) : list;
     }
 
+    function breathe() {
+        const sch = globalThis.scheduler;
+        if (sch && typeof sch.yield === 'function') return sch.yield();
+        return new Promise((resolve) => {
+            const ch = new MessageChannel();
+            ch.port1.onmessage = () => { ch.port1.close(); resolve(); };
+            ch.port2.postMessage(0);
+        });
+    }
+
+    const WORKER_UNAVAILABLE = new Error('crypto worker unavailable');
+    const WORKER_WAIT_MS = 60000;
+    const WORKER_IDLE_MS = 30000;
+    let worker = null;
+    let workerOff = false;
+    let workerSeq = 0;
+    let workerIdle = null;
+    const workerWaits = new Map();
+
+    function stopWorker(off) {
+        if (off) workerOff = true;
+        if (workerIdle) clearTimeout(workerIdle);
+        workerIdle = null;
+        const w = worker;
+        worker = null;
+        if (w) { try { w.terminate(); } catch (_) { } }
+        for (const wait of workerWaits.values()) {
+            clearTimeout(wait.timer);
+            wait.reject(WORKER_UNAVAILABLE);
+        }
+        workerWaits.clear();
+    }
+
+    function cryptoWorker() {
+        if (workerOff || typeof Worker !== 'function') return null;
+        if (worker) return worker;
+        try { worker = new Worker('/app/js/seal-worker.js'); } catch (_) { workerOff = true; return null; }
+        worker.onmessage = (e) => {
+            const d = e.data || {};
+            const wait = workerWaits.get(d.id);
+            if (!wait) return;
+            workerWaits.delete(d.id);
+            clearTimeout(wait.timer);
+            if (!workerWaits.size) {
+                if (workerIdle) clearTimeout(workerIdle);
+                workerIdle = setTimeout(() => { if (!workerWaits.size) stopWorker(false); }, WORKER_IDLE_MS);
+            }
+            if (typeof d.error === 'string') wait.reject(new Error(d.error));
+            else wait.resolve(d.out);
+        };
+        worker.onerror = (e) => {
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
+            stopWorker(true);
+        };
+        return worker;
+    }
+
+    function inWorker(msg) {
+        const w = cryptoWorker();
+        if (!w) return Promise.reject(WORKER_UNAVAILABLE);
+        if (workerIdle) clearTimeout(workerIdle);
+        workerIdle = null;
+        return new Promise((resolve, reject) => {
+            const id = ++workerSeq;
+            const timer = setTimeout(() => { if (workerWaits.has(id)) stopWorker(true); }, WORKER_WAIT_MS);
+            workerWaits.set(id, { resolve, reject, timer });
+            try { w.postMessage(Object.assign({ id }, msg)); } catch (_) {
+                workerWaits.delete(id);
+                clearTimeout(timer);
+                reject(WORKER_UNAVAILABLE);
+            }
+        });
+    }
+
+    async function workerSeal(pieces) {
+        const pk = Identity.pubkey;
+        let sealed = null;
+        try { sealed = await inWorker({ op: 'seal', parts: pieces, sk: Identity._sk, pk, kem: selfKem() }); }
+        catch (e) { if (e !== WORKER_UNAVAILABLE) throw e; return null; }
+        if (Identity.pubkey !== pk) throw new Error('the account changed while sealing');
+        if (!Array.isArray(sealed) || sealed.length !== pieces.length || sealed.some((b) => typeof b !== 'string' || !b)) return null;
+        return sealed;
+    }
+
+    async function workerOpen(pieces) {
+        const pk = Identity.pubkey;
+        const candidates = selfCandidates().map((c) => ({ kemSk: c.kemSk, kemPk: c.kemPk }));
+        let plain = null;
+        try { plain = await inWorker({ op: 'open', parts: pieces, sk: Identity._sk, pk, candidates }); }
+        catch (e) { if (e !== WORKER_UNAVAILABLE) throw e; return null; }
+        if (Identity.pubkey !== pk) throw new Error('the account changed while opening');
+        return typeof plain === 'string' ? plain : null;
+    }
+
     async function seal(plaintext) {
         const size = utf8Bytes(plaintext);
         if (size > SEAL_MAX_BYTES) return null;
+        if (Identity._sk) {
+            const pieces = size <= PART_BYTES ? [plaintext] : splitParts(plaintext);
+            const sealed = await workerSeal(pieces);
+            if (sealed) return pieces.length === 1 ? sealed[0] : PARTS_PREFIX + JSON.stringify(sealed);
+        }
         if (size <= PART_BYTES) return sealPart(plaintext);
         const sealed = [];
         for (const part of splitParts(plaintext)) {
+            await breathe();
             const blob = await sealPart(part);
             if (!blob) return null;
             sealed.push(blob);
@@ -381,7 +481,7 @@
     }
 
     async function open(blob) {
-        if (!Identity.isRemote) return openWith(blob);
+        if (!Identity.isRemote && !isParts(blob)) return openWith(blob);
         const key = await sha256Hex(blob);
         if (opened.has(key)) return opened.get(key);
         const plain = await openWith(blob);
@@ -390,9 +490,16 @@
     }
 
     async function openWith(blob) {
+        if (Identity._sk) {
+            const plain = await workerOpen(isParts(blob) ? partsOf(blob) : [blob]);
+            if (plain != null) return plain;
+        }
         if (!isParts(blob)) return openPart(blob);
         let plain = '';
-        for (const part of partsOf(blob)) plain += await openPart(part);
+        for (const part of partsOf(blob)) {
+            await breathe();
+            plain += await openPart(part);
+        }
         return plain;
     }
 
@@ -713,6 +820,7 @@
 
         halt() {
             this._halted = true;
+            stopWorker(false);
             if (this._timer) clearTimeout(this._timer);
             this._timer = null;
         },
@@ -801,6 +909,23 @@
         },
 
         snapshot() {
+            const steps = this._snapshotSteps();
+            let step = steps.next();
+            while (!step.done) step = steps.next();
+            return step.value;
+        },
+
+        async snapshotPaced() {
+            const steps = this._snapshotSteps();
+            let step = steps.next();
+            while (!step.done) {
+                await breathe();
+                step = steps.next();
+            }
+            return step.value;
+        },
+
+        *_snapshotSteps() {
             const graves = this.graves();
             const out = {};
             out['settings'] = Store.settings();
@@ -825,6 +950,7 @@
                 .slice(0, MAX_CHATS);
             out['chats'] = chats.map(c => Object.assign({}, c));
             for (const conv of chats) {
+                yield;
                 const msgs = Store.messages(conv.id);
                 if (!msgs.length) continue;
                 const entry = { id: conv.id, messages: fitMessages(msgs.slice(-MAX_MESSAGES).map(syncMessage)) };
@@ -837,6 +963,7 @@
             if (Artifacts) {
                 const held = new Set(this._names ? this._names.values() : []);
                 for (const conv of chats) {
+                    yield;
                     const arts = Artifacts.all(conv.id).filter(a => a && a.id && !graves[a.id]);
                     if (arts.length) out['arts-' + conv.id] = { id: conv.id, artifacts: fitArtifacts(conv.id, arts) };
                     else if (held.has('arts-' + conv.id)) out['arts-' + conv.id] = { id: conv.id, artifacts: [] };
@@ -1146,7 +1273,7 @@
                     try { this.onChange(touched); } catch (_) { }
                 }
             }
-            const local = this.snapshot();
+            const local = await this.snapshotPaced();
             return { value: dTag in local ? local[dTag] : fallback };
         },
 
@@ -1172,7 +1299,7 @@
                     touched = this.apply(remote);
                     if (this.blocked) return { blocked: true };
                     this._commit();
-                    const local = this.snapshot();
+                    const local = await this.snapshotPaced();
                     // Server rows for conversations deleted here are emptied rather than left behind.
                     const graves = this.graves();
                     const drop = [];

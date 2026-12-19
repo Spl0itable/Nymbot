@@ -5,6 +5,10 @@ export var GIT_READ_MAX_CHARS = 48000;
 export var GIT_READ_LINE_MAX = 2000;
 export var GIT_TRIM_MIN_CHARS = 600;
 export var GIT_TRIM_KEEP_STEPS = 2;
+export var GIT_CONTEXT_MAX_CHARS = 2400000;
+export var GIT_CONTEXT_DEFAULT_CHARS = 360000;
+export var GIT_CONTEXT_FLOOR_CHARS = 120000;
+export var GIT_COMPACT_KEEP_STEPS = [8, 4, 2, 1];
 export var GIT_SEARCH_MAX_MATCHES = 30;
 export var GIT_SEARCH_MAX_CHARS = 9000;
 export var GIT_SEARCH_PER_FILE = 5;
@@ -252,6 +256,23 @@ export function gitCompactConvo(convo, options) {
     }
     return msg;
   });
+}
+
+export function gitConvoChars(convo) {
+  try { return JSON.stringify(Array.isArray(convo) ? convo : []).length; } catch (e) { return 0; }
+}
+
+export function gitCompactWhenFull(convo, options) {
+  var opts = options || {};
+  var list = Array.isArray(convo) ? convo : [];
+  var most = Number(opts.maxChars) > 0 ? Number(opts.maxChars) : GIT_CONTEXT_DEFAULT_CHARS;
+  if (gitConvoChars(list) <= most) return list;
+  var out = list;
+  for (var i = 0; i < GIT_COMPACT_KEEP_STEPS.length; i++) {
+    out = gitCompactConvo(list, Object.assign({}, opts, { keepSteps: GIT_COMPACT_KEEP_STEPS[i] }));
+    if (gitConvoChars(out) <= most * 0.6) break;
+  }
+  return out;
 }
 
 function gitLinesOf(content) {

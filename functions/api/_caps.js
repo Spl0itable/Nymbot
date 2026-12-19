@@ -68,7 +68,25 @@ export function capNextUsage(messages, tools, maxOut, lastUsage) {
   return { fresh: input - warm, read: warm, wrote: 0, out: cap || CAP_OUT_CEILING_DEFAULT };
 }
 
+export function usageLongAdd(into, u) {
+  if (!into || !u || !u.long || typeof u.long !== "object") return into;
+  if (!into.long || typeof into.long !== "object") into.long = {};
+  Object.keys(u.long).forEach(function (k) {
+    const from = u.long[k] || {};
+    const to = into.long[k] || (into.long[k] = { fresh: 0, read: 0, wrote: 0, out: 0 });
+    to.fresh += Number(from.fresh) || 0;
+    to.read += Number(from.read) || 0;
+    to.wrote += Number(from.wrote) || 0;
+    to.out += Number(from.out) || 0;
+  });
+  return into;
+}
+
 export function capGuard(limitMilli, priceOf, firstCallMilli, reason, where) {
+  let limit = limitMilli;
+  let why = reason === "balance" || reason === "hold" ? reason : "cap";
+  const held = why !== "cap";
+  let grower = null;
   let before = 0;
   let extra = 0;
   let last = Math.max(0, Number(firstCallMilli) || 0);
@@ -88,21 +106,46 @@ export function capGuard(limitMilli, priceOf, firstCallMilli, reason, where) {
     return spent;
   };
   return {
-    limit: limitMilli,
-    reason: reason === "balance" ? "balance" : "cap",
+    get limit() {
+      return limit;
+    },
+    get reason() {
+      return why;
+    },
     where: where || undefined,
     room: function (usage, calls, next) {
       const spent = seen(usage);
       const n = Math.max(1, Math.floor(Number(calls) || 1));
-      return spent + extra + n * nextOf(next) <= limitMilli;
+      return spent + extra + n * nextOf(next) <= limit;
     },
     left: function (usage, next) {
       const spent = seen(usage);
-      return Math.max(0, limitMilli - spent - extra - nextOf(next));
+      return Math.max(0, limit - spent - extra - nextOf(next));
+    },
+    runLeft: function (usage, next) {
+      if (held) return Infinity;
+      const spent = seen(usage);
+      return Math.max(0, limit - spent - extra - nextOf(next));
+    },
+    growWith: function (fn) {
+      grower = typeof fn === "function" ? fn : null;
+    },
+    more: async function (usage, next, plusMilli) {
+      if (why === "cap" || !grower) return false;
+      const spent = seen(usage);
+      const plus = Math.max(0, Number(plusMilli) || 0);
+      const need = Math.ceil(spent + extra + nextOf(next) + plus - limit);
+      if (need <= 0) return true;
+      let got = 0;
+      try { got = Number(await grower(need)) || 0; } catch (e) { got = 0; }
+      if (got > 0) limit += got;
+      if (spent + extra + nextOf(next) + plus <= limit) return true;
+      why = "balance";
+      return false;
     },
     spend: function (milli) {
       const v = Number(milli);
-      if (Number.isFinite(v) && v > 0) extra += v;
+      if (!held && Number.isFinite(v) && v > 0) extra += v;
     },
     spent: function () {
       return extra;
@@ -124,11 +167,26 @@ export function capBudget(guard, budgetMilli, priceOf) {
     return (Number.isFinite(v) && v > 0 ? v : 0) + extra;
   };
   return {
-    limit: base ? base.limit : null,
+    get limit() {
+      return base ? base.limit : null;
+    },
     budget: budgetMilli,
     where: base ? base.where : undefined,
     get reason() {
       return hit || !base ? "budget" : base.reason;
+    },
+    runLeft: function (usage, next) {
+      const soft = Math.max(0, budgetMilli - spentOf(usage));
+      if (!base) return soft;
+      return Math.min(typeof base.runLeft === "function" ? base.runLeft(usage, next) : base.left(usage, next), soft);
+    },
+    growWith: function (fn) {
+      if (base && typeof base.growWith === "function") base.growWith(fn);
+    },
+    more: async function (usage, next, plusMilli) {
+      if (hit || !base || typeof base.more !== "function") return false;
+      if (spentOf(usage) + Math.max(0, Number(plusMilli) || 0) >= budgetMilli) return false;
+      return base.more(usage, next, plusMilli);
     },
     room: function (usage, calls, next) {
       hit = spentOf(usage) >= budgetMilli;

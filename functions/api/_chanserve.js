@@ -22,7 +22,7 @@ import {
   controlId
 } from "./_channel.js";
 import { bytesToHex, hexToBytes, randomBytes, sha256, utf8ToBytes, concatBytes, getEventHash, getPublicKey } from "./_shared.js";
-import { b64uDecode, wrapDMTo } from "./_pq.js";
+import { b64uDecode, b64uEncode, wrapDMTo } from "./_pq.js";
 import { ASK_WAIT_MS } from "./_ask.js";
 
 var CHAN_MAX_PER_SOCKET = 8;
@@ -38,6 +38,22 @@ var CHAN_SNAPSHOT_TTL_S = 900;
 var CHAN_STEPS_MAX = 40;
 var CHAN_LOST_TEXT = "Nymbot lost this step before it finished, so nothing more was changed. Ask it to carry on and it will pick the task up.";
 var CHAN_TIMING = { beatMs: 20000, aliveS: 90, deadMs: 60000, keepS: 3600 };
+
+async function chanGzip(bytes, mode) {
+  var stream = new Blob([bytes]).stream().pipeThrough(mode === "in" ? new CompressionStream("gzip") : new DecompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+export async function chanResumePack(state) {
+  return "z" + b64uEncode(await chanGzip(utf8ToBytes(JSON.stringify(state)), "in"));
+}
+
+export async function chanResumeUnpack(text) {
+  if (typeof text === "string" && text.charAt(0) === "z") {
+    return JSON.parse(new TextDecoder().decode(await chanGzip(b64uDecode(text.slice(1)), "out")));
+  }
+  return JSON.parse(text);
+}
 var HEX64 = /^[0-9a-f]{64}$/;
 var RUN_ID = /^[\x21-\x7e]{1,128}$/;
 var NAMES = {};
@@ -240,9 +256,9 @@ function chanLegHooks(env, botSk, u, run, pq, ctl) {
       if (!st.k) st.k = newResumeKey();
       return { id: resumeId(st.k) };
     },
-    resumeSeal: function (r, state) {
+    resumeSeal: async function (r, state) {
       if (!st.k) st.k = newResumeKey();
-      return resumeSeal({ k: st.k, run: run, userPk: u, state: JSON.stringify(state) });
+      return resumeSeal({ k: st.k, run: run, userPk: u, state: await chanResumePack(state) });
     },
     resumeDrop: function () {
       if (st.k) { st.k.fill(0); st.k = null; }
@@ -452,16 +468,17 @@ function chanSocket(o) {
         if (!ref.k) ref.k = newResumeKey();
         return { id: resumeId(ref.k) };
       },
-      resumeSeal: function (run, state) {
+      resumeSeal: async function (run, state) {
         if (!ref.k && !ref.resumeK) ref.k = newResumeKey();
-        return resumeSeal({ k: ref.k || ref.resumeK, run: run, userPk: ref.u, state: JSON.stringify(state) });
+        var packed = await chanResumePack(state);
+        return resumeSeal({ k: ref.k || ref.resumeK, run: run, userPk: ref.u, state: packed });
       },
       resumeDrop: function () {
         if (ref.k) { ref.k.fill(0); ref.k = null; }
       },
-      resumeOpen: function (blob) {
+      resumeOpen: async function (blob) {
         if (!ref.resumeK) return null;
-        try { return { state: JSON.parse(resumeOpen({ k: ref.resumeK, run: ref.run, userPk: ref.u, blob: blob })) }; } catch (e) { return null; }
+        try { return { state: await chanResumeUnpack(resumeOpen({ k: ref.resumeK, run: ref.run, userPk: ref.u, blob: blob })) }; } catch (e) { return null; }
       },
       finish: async function (obj, status) {
         var text = obj && obj.event && typeof obj.event.chanText === "string" ? obj.event.chanText : "";
@@ -665,7 +682,7 @@ function chanSocket(o) {
     if (took && took.error) return { _err: true };
     if (!took || !took.ok || !took.state) return null;
     var opened = null;
-    try { opened = JSON.parse(resumeOpen({ k: k, run: run, userPk: ch.u, blob: took.state })); } catch (e) { return null; }
+    try { opened = await chanResumeUnpack(resumeOpen({ k: k, run: run, userPk: ch.u, blob: took.state })); } catch (e) { return null; }
     if (opened && (opened.pending || opened.mcpQueue)) took.ttl = Math.floor(ASK_WAIT_MS / 1000);
     return took;
   }

@@ -87,6 +87,7 @@
         wantList(kind) {
             const list = PUSH_STATES.filter(s => this.wants(s, kind));
             if (kind === 'schedule') list.push('due');
+            if (kind === 'schedule' && this.wants('capped', kind)) list.push('capped');
             return list;
         },
 
@@ -125,7 +126,8 @@
                     expired: t('A scheduled prompt stopped: no answer came within 24 hours'),
                     paused: t('A scheduled prompt paused'),
                     due: t('A scheduled prompt is due'),
-                    disabled: t('A scheduled prompt failed 3 times and was turned off')
+                    disabled: t('A scheduled prompt failed 3 times and was turned off'),
+                    capped: t('A scheduled prompt could not run')
                 },
                 prwatch: {
                     'ci-failed': t('CI failed on a pull request you watch'),
@@ -161,6 +163,7 @@
                 question: t('Nymbot has a question for you'),
                 due: t('A scheduled prompt is due. Open Nymbot to run it.'),
                 disabled: t('A server schedule was turned off after failing 3 times in a row.'),
+                capped: t('Most credits server schedules may spend in a day'),
                 'ci-failed': t('CI failed on a pull request you watch.'),
                 review: t('New review comments on a pull request you watch.'),
                 pr: t('A pull request changed. Open the chat to see it.')
