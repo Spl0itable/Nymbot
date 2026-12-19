@@ -21,7 +21,7 @@
     const LEG_GAP_MS = 3500;
     const CARRY_FRESH_MS = 27 * 60 * 1000;
     const SHOWN_STEP = 120;
-    const CONTEXT_FULL = 80;
+    const CONTEXT_FULL = 70;
     const LEG_GAP_JITTER_MS = 1500;
     const LEG_STALL_WAITS_MS = [8000, 20000, 45000];
     const NOTICE_EVERY_MS = 15 * 60 * 1000;
