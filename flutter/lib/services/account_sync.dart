@@ -1089,6 +1089,9 @@ class AccountSync {
         for (final e in _settingsAliases.entries)
           if (raw.containsKey(e.key)) e.value,
       };
+      if (!AppSettings.movedCarryDefault(raw) && raw['autoContinue'] == 25) {
+        carried.remove('autoContinue');
+      }
       final dirty = _store.settingsDirty();
       final mine = _store.settings().toJson();
       final merged = {

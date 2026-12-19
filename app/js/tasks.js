@@ -1,9 +1,10 @@
 (function () {
     'use strict';
 
-    const KINDS = new Set(['team', 'research', 'tool', 'connector', 'server-run', 'search', 'page']);
-    const TEXT = ['stage', 'text', 'query', 'host', 'tool', 'target', 'connector', 'image', 'command', 'model'];
-    const NUMBERS = ['lane', 'credits', 'code', 'subs', 'queries', 'found', 'sources', 'workers', 'ms', 'round'];
+    const KINDS = new Set(['team', 'research', 'tool', 'connector', 'server-run', 'search', 'page', 'model', 'end']);
+    const QUIET_KINDS = new Set(['model', 'end']);
+    const TEXT = ['stage', 'text', 'query', 'host', 'tool', 'target', 'connector', 'image', 'command', 'model', 'state'];
+    const NUMBERS = ['lane', 'credits', 'code', 'subs', 'queries', 'found', 'sources', 'workers', 'ms', 'round', 'at', 'call'];
     const MAX_STEPS = 160;
     const HEAD_STEPS = 40;
     const MAX_WORKERS = 4;
@@ -52,6 +53,67 @@
         return out;
     }
 
+    function working(steps) {
+        return steps.some(s => s && !QUIET_KINDS.has(s.kind));
+    }
+
+    function startOf(turn, steps) {
+        const first = (steps || []).find(x => x && Number(x.at) > 0);
+        const began = Number(turn && turn.startedAt) || 0;
+        const at = first ? Number(first.at) : 0;
+        return began > 0 && at > 0 ? Math.min(began, at) : (began || at);
+    }
+
+    function finishOf(turn, steps) {
+        const last = (steps || []).filter(x => x && Number(x.at) > 0).pop();
+        if (last && (last.kind === 'end' || (turn && turn.background))) return Number(last.at);
+        return Date.now();
+    }
+
+    function took(ms) {
+        const I = window.NymbotI18n;
+        const num = (n) => (I && I.count ? I.count(n) : String(n));
+        const secs = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+        if (secs < 60) return t('{n} s', { n: num(secs) });
+        const mins = Math.floor(secs / 60);
+        if (mins < 60) {
+            const rest = secs % 60;
+            return t('{n} min', { n: num(mins) }) + (rest ? ' ' + t('{n} s', { n: num(rest) }) : '');
+        }
+        const rest = mins % 60;
+        return t('{n} h', { n: num(Math.floor(mins / 60)) }) + (rest ? ' ' + t('{n} min', { n: num(rest) }) : '');
+    }
+
+    function timed(span, from, until) {
+        const start = Number(from) || 0;
+        if (!(start > 0)) return span;
+        if (Number(until) > 0) {
+            span.textContent = took(Number(until) - start);
+        } else {
+            span.dataset.since = String(start);
+            span.textContent = took(Date.now() - start);
+        }
+        return span;
+    }
+
+    let clock = null;
+
+    function tick() {
+        const live = document.querySelectorAll('[data-since]');
+        if (!live.length) {
+            clearInterval(clock);
+            clock = null;
+            return;
+        }
+        const now = Date.now();
+        for (const n of live) n.textContent = took(now - (Number(n.dataset.since) || now));
+    }
+
+    function ticking() {
+        if (clock || !document.querySelector('[data-since]')) return;
+        clock = setInterval(tick, 1000);
+    }
+
     function bounded(list) {
         if (list.length <= MAX_STEPS) return list;
         return list.slice(0, HEAD_STEPS).concat(list.slice(list.length - (MAX_STEPS - HEAD_STEPS)));
@@ -74,8 +136,13 @@
         const steps = bounded((turn && turn.tasksLog) || []);
         const mode = modeOf(turn, steps);
         const plan = planOf(turn && turn.plan);
-        if (!steps.length && mode === 'chat' && !plan) return null;
+        if (!working(steps) && mode === 'chat' && !plan) return null;
         const out = { v: 1, mode, end, steps };
+        const began = startOf(turn, steps);
+        if (began > 0) {
+            out.at = began;
+            out.until = Math.max(began, finishOf(turn, steps));
+        }
         if (plan) out.plan = plan;
         const workers = turn && turn.team && Number(turn.team.workers);
         if (workers > 0) out.workers = Math.min(MAX_WORKERS, Math.floor(workers));
@@ -89,6 +156,10 @@
         const steps = bounded(raw.steps.map(compact).filter(Boolean));
         const workers = Math.min(MAX_WORKERS, Math.max(0, Math.floor(Number(raw.workers) || 0)));
         const out = { v: 1, mode, end, steps, workers };
+        if (Number(raw.at) > 0 && Number(raw.until) >= Number(raw.at)) {
+            out.at = Number(raw.at);
+            out.until = Number(raw.until);
+        }
         const plan = planOf(raw.plan);
         if (plan) out.plan = plan;
         return out;
@@ -304,16 +375,28 @@
             : t('Server run on {image}', { image: run.image || '' });
     }
 
-    function workItems(ui, steps, m, live, end) {
+    function workItems(ui, steps, m, live, end, until) {
         const out = [];
         const runs = [];
+        let open = null;
+        const begin = (it, s) => {
+            if (open && open !== it && Number(s.at) > 0 && !(open.until > 0)) open.until = Number(s.at);
+            if (Number(s.at) > 0 && !(it.at > 0)) it.at = Number(s.at);
+            open = it;
+            return it;
+        };
         for (const s of steps) {
+            if (s.kind === 'end') {
+                if (open && Number(s.at) > 0 && !(open.until > 0)) open.until = Number(s.at);
+                open = null;
+                continue;
+            }
             if (s.kind === 'server-run') {
                 if (s.stage === 'start') {
                     const it = item(runLabel(s), 'active', { run: { image: s.image, command: s.command }, card: '.server-run-summary' });
                     it.detail = s.image || '';
                     runs.push(it);
-                    out.push(it);
+                    out.push(begin(it, s));
                 } else if (s.stage === 'done') {
                     const it = runs.filter(r => r.state === 'active').pop();
                     if (!it) continue;
@@ -326,17 +409,19 @@
             if (s.kind === 'tool' && !s.connector) {
                 const prev = out[out.length - 1];
                 const target = clip(s.target, 160);
-                if (prev && prev.tool === s.tool && !prev.run) {
+                if (prev && prev.tool === s.tool && !prev.run && open === prev) {
                     if (target && !prev.children.includes(target)) prev.children.push(target);
                     continue;
                 }
-                out.push(item(ui.toolLabel(s.tool), 'done', { tool: s.tool, children: target ? [target] : [] }));
+                out.push(begin(item(ui.toolLabel(s.tool), 'done', { tool: s.tool, children: target ? [target] : [] }), s));
                 continue;
             }
-            const line = ui.progressLine(s);
-            if (!line || (out.length && out[out.length - 1].label === line)) continue;
-            out.push(item(line, 'done'));
+            const line = ui.progressLine(s, true);
+            if (!line) continue;
+            if (out.length && out[out.length - 1].label === line && open === out[out.length - 1]) continue;
+            out.push(begin(item(line, 'done', s.kind === 'model' ? { call: Number(s.call) || 0 } : null), s));
         }
+        if (open && !live && Number(until) > 0 && !(open.until > 0)) open.until = Number(until);
         const kept = m && Array.isArray(m.serverRuns) ? m.serverRuns : [];
         kept.forEach((r, i) => {
             const it = runs[i];
@@ -418,11 +503,11 @@
         return out;
     }
 
-    function itemsFor(ui, mode, steps, m, live, end, workers) {
+    function itemsFor(ui, mode, steps, m, live, end, workers, until) {
         let items;
         if (mode === 'team') items = teamItems(ui, steps, m, live, end, workers);
         else if (mode === 'research') items = researchItems(steps, m, live, end);
-        else items = workItems(ui, steps, m, live, end);
+        else items = workItems(ui, steps, m, live, end, until);
         return items.concat(trailing(m));
     }
 
@@ -470,10 +555,11 @@
         }
         if (!mode) return null;
         const end = rec ? rec.end : 'done';
-        const items = itemsFor(ui, mode, rec ? rec.steps : [], m.role === 'bot' ? m : null, false, end, rec ? rec.workers : 0);
+        const items = itemsFor(ui, mode, rec ? rec.steps : [], m.role === 'bot' ? m : null, false, end, rec ? rec.workers : 0, rec ? rec.until : 0);
         if (!items.length) return null;
         return {
             id: m.id, messageId: m.id, mode, live: false,
+            at: rec && rec.at ? rec.at : 0, until: rec && rec.until ? rec.until : 0,
             title: askedBefore(list, i) || modeLabel(mode), asked: !!askedBefore(list, i),
             state: groupState(items, false, end), items, ts: m.ts || 0,
             plan: rec && rec.plan ? rec.plan : null
@@ -493,7 +579,7 @@
             const steps = turn.tasksLog || [];
             const mode = modeOf(turn, steps);
             const workers = turn.team && Number(turn.team.workers) > 0 ? Number(turn.team.workers) : 0;
-            let items = mode === 'chat' && !steps.length ? [] : itemsFor(ui, mode, steps, null, true, '', workers);
+            let items = mode === 'chat' && !working(steps) ? [] : itemsFor(ui, mode, steps, null, true, '', workers, 0);
             const label = ui.cardLabel ? ui.cardLabel(turn) : (turn.label || t('Nymbot is thinking'));
             if (!items.length) items = [item(turn.status || label, 'active')];
             items = items.concat(branchItems(turn.branches));
@@ -504,7 +590,7 @@
                 title: label,
                 asked: q ? clip(q.content, 90) : askedBefore(list, list.length - 1),
                 steer: !!(turn.runId && turn.sent && !turn.slot && !turn.waiting),
-                state: 'running', items, ts: turn.startedAt || Date.now(),
+                state: 'running', items, ts: turn.startedAt || Date.now(), at: startOf(turn, steps),
                 plan: planOf(turn.plan)
             };
         }).reverse();
@@ -520,7 +606,7 @@
                 asked: r.label || '',
                 progress: r.progress || '',
                 state: 'running', items: (r.progress ? [item(r.progress, 'active')] : []).concat(branchItems(r.branches)),
-                ts: r.startedAt || Date.now(),
+                ts: r.startedAt || Date.now(), at: Number(r.startedAt) || 0,
                 plan: planOf(r.plan)
             });
         }
@@ -559,7 +645,9 @@
         if (!turn.tasksLog) turn.tasksLog = [];
         for (const s of steps || []) {
             const c = compact(s);
-            if (c) turn.tasksLog.push(c);
+            if (!c) continue;
+            if (!(c.at > 0)) c.at = Date.now();
+            turn.tasksLog.push(c);
         }
         refresh(ui);
     }
@@ -595,7 +683,7 @@
         if (log.length || turn.team || turn.research || planOf(turn.plan)) {
             const m = targetOf(turn);
             if (m) {
-                const end = turn.stopped ? 'stopped' : (m.role === 'bot' ? 'done' : 'failed');
+                const end = turn.stopped ? 'stopped' : (turn.outcome === 'failed' || m.role !== 'bot' ? 'failed' : 'done');
                 const rec = record(turn, end);
                 if (rec) Store().patchMessage(turn.convId, m.id, { tasks: rec, updatedAt: Date.now() });
             }
@@ -697,6 +785,7 @@
         main.appendChild(sr);
         if (it.detail) main.appendChild(el('span', 'task-detail', it.detail));
         row.appendChild(main);
+        if (it.at > 0 && (it.until > 0 || it.state === 'active')) row.appendChild(timed(el('span', 'task-time'), it.at, it.until));
         row.addEventListener('click', () => jump(ui, g.messageId, it.card));
         li.appendChild(row);
         if (it.children.length) {
@@ -757,7 +846,10 @@
         else if (g.state === 'failed') meta.push(t('failed'));
         else meta.push(t('done'));
         if (!g.live && g.ts && ui.timeLabel) meta.push(ui.timeLabel(g.ts));
-        jumpBtn.appendChild(el('span', 'task-group-meta', meta.join(' · ')));
+        if (g.at > 0 && (g.live || g.until > 0)) meta.push('');
+        const metaNode = el('span', 'task-group-meta', meta.join(' · '));
+        if (g.at > 0 && (g.live || g.until > 0)) metaNode.appendChild(timed(el('span', 'task-time'), g.at, g.live ? 0 : g.until));
+        jumpBtn.appendChild(metaNode);
         jumpBtn.addEventListener('click', () => jump(ui, g.messageId, ''));
         head.appendChild(jumpBtn);
         const T = window.NymbotTranscripts;
@@ -813,6 +905,7 @@
             body.appendChild(el('p', 'tasks-empty', t('Nothing here yet. Research, Team mode, repository work, server runs and tool approvals in this chat are listed here, newest first.')));
         }
         for (const g of groups) body.appendChild(groupNode(ui, g));
+        ticking();
         roving(body, had);
         const live = groups[0] && groups[0].live && !groups[0].remote ? groups[0] : null;
         if (live) {
@@ -964,6 +1057,9 @@
     }
 
     window.NymbotTasks = {
+        took,
+        timed,
+        ticking,
         compact,
         record,
         normalize,

@@ -485,6 +485,7 @@
 
     function validRuns(n) {
         const v = Number(n);
+        if (v === -1) return -1;
         return Number.isInteger(v) && v >= 1 ? Math.min(10, v) : null;
     }
 
@@ -753,6 +754,25 @@
             + outTok * n * pout + outTok * n * (n - 1) / 2 * pin) / 1e6;
     }
 
+    function repoSteps(rp, count) {
+        const repos = Math.floor(Number(count) || 0);
+        if (!rp || repos < 1 || !(Number(rp.lowCalls) > 0) || !(Number(rp.highCalls) > 0)) return null;
+        const extra = repos - 1;
+        const step = Number(rp.stepTokens) || 0;
+        const keep = Number(rp.carrySteps) || 0;
+        return {
+            low: Number(rp.lowCalls) + extra * (Number(rp.addLowCalls) || 0),
+            high: Number(rp.highCalls) + extra * (Number(rp.addHighCalls) || 0),
+            low0: Number(rp.lowCalls),
+            high0: Number(rp.highCalls),
+            carried: function (n) {
+                let total = 0;
+                for (let i = 2; i <= n; i++) total += Math.min(i - 1, keep);
+                return total * step;
+            }
+        };
+    }
+
     function estTurn(opts) {
         const pricing = opts.pricing || {};
         const b = estBudgets(pricing);
@@ -789,9 +809,19 @@
         const maxLegs = opts.agent ? (agent.calls || 1)
             : opts.calls + (input.dropped ? ((b.recall && b.recall.calls) || 0) : 0);
         const workIn = input.tokens + (opts.agent ? (agent.toolTokens || 0) + (agent.treeTokens || 0) : 0);
+        const most = estPrice(model, input.tokens + (opts.agent ? (agent.inTokens || 0) : 0), ceiling, maxLegs, cached) / usd;
+        const repo = repoSteps(agent.repo, opts.agent ? opts.repos : 0);
+        if (repo) {
+            const priced = function (n, out) {
+                return (estPrice(model, workIn, out, n, cached) + repo.carried(n) * Number(model.inUsdPerMTok) / 1e6) / usd;
+            };
+            const lowRepo = Math.max(floor, priced(repo.low, typicalOf(reasons, ceiling)));
+            const highRepo = Math.max(lowRepo, priced(repo.high, longOf(reasons, ceiling)));
+            return { low: lowRepo, high: highRepo, max: Math.max(highRepo, most) };
+        }
         const low = Math.max(floor, estPrice(model, workIn, typicalOf(reasons, ceiling), lowLegs, cached) / usd);
         const high = Math.max(low, estPrice(model, workIn, longOf(reasons, ceiling), longLegs, cached) / usd);
-        const max = Math.max(high, estPrice(model, input.tokens + (opts.agent ? (agent.inTokens || 0) : 0), ceiling, maxLegs, cached) / usd);
+        const max = Math.max(high, most);
         return { low: low, high: high, max: max };
     }
 
@@ -822,10 +852,11 @@
             }
             return { tier: 'standard', low: 1 + extra, high: 1 + extra, max: 1 + extra, parts: extra + 1, unpriced: unpriced };
         }
-        const repoTask = reposFor(conv || {}).length > 0 || connectorsFor(conv || {}).length > 0;
+        const repoCount = reposFor(conv || {}).length;
+        const repoTask = repoCount > 0 || connectorsFor(conv || {}).length > 0;
         const calls = repoTask ? 1 : effortCalls(conv);
         const pro = unpriced ? null : estTurn({ wire: wire, history: history, files: files, model: model, web: web, pricing: pricing,
-            calls: calls, agent: repoTask, size: reads, summary: summary });
+            calls: calls, agent: repoTask, repos: repoCount, size: reads, summary: summary });
         if (pro) {
             return { tier: 'pro', low: pro.low + extra, high: pro.high + extra, max: pro.max + extra,
                 calls, parts: extra + 1, repoTask, metered: true };
@@ -834,8 +865,11 @@
         const bump = size > 4000 ? 2 : size > 1200 ? 1 : 0;
         const base = (repoTask ? model.repoCredits : model.credits) || model.credits || 1;
         const worst = (repoTask ? model.repoMax : model.max) || model.max || base;
-        const low = base * calls + extra;
-        const high = Math.max(low, (worst + bump) * calls + extra);
+        const more = repoSteps(estBudgets(pricing).agent && estBudgets(pricing).agent.repo, repoCount);
+        const lowScale = more ? more.low / more.low0 : 1;
+        const highScale = more ? more.high / more.high0 : 1;
+        const low = base * calls * lowScale + extra;
+        const high = Math.max(low, (worst + bump) * calls * highScale + extra);
         return { tier: 'pro', low, high, max: high, calls, parts: extra + 1, repoTask, unpriced: unpriced };
     }
 
@@ -1047,6 +1081,11 @@
                     if (data && data.lost) {
                         const err = fail(new Error(t('Nymbot could not finish that one. Try again; it will not be charged twice.')));
                         err.late = true;
+                        if (data.resumable && data.resumeToken) {
+                            err.resumeToken = data.resumeToken;
+                            err.resumable = true;
+                            err.failed = true;
+                        }
                         throw err;
                     }
                     if (data && data.runCap === true) break;
@@ -1088,6 +1127,10 @@
                 err.free = data.free || null;
                 err.team = !!data.team;
                 err.required = Number(data.required) || 0;
+                if (data.resumable && data.resumeToken) {
+                    err.resumeToken = data.resumeToken;
+                    err.resumable = true;
+                }
                 throw err;
             }
             if (status >= 400 || !data || data.error) {
@@ -1102,6 +1145,7 @@
                 if (data && data.resumable && data.resumeToken) {
                     err.resumeToken = data.resumeToken;
                     err.resumable = true;
+                    err.failed = data.failed === true || (status !== 502 && status !== 504 && !Api.busy(status, data));
                 }
                 if (data && data.retryable) err.retryable = true;
                 if (data && data.resumeExpired) err.resumeExpired = true;
@@ -1476,6 +1520,7 @@
                 modelCalls: data.modelCalls || 1,
                 lowBalance: !!data.lowBalance,
                 truncated: !!data.truncated,
+                failed: data.failed === true,
                 capStopped: !!data.capStopped,
                 checkpoint: data.checkpoint || null,
                 pendingTool: data.pendingTool && data.pendingTool.kind !== 'question' && data.pendingTool.kind !== 'plan' ? data.pendingTool : null,

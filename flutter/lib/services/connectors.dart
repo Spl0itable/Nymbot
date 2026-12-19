@@ -179,6 +179,7 @@ class Connectors {
       call: 0,
       of: 0,
       flag: false,
+      at: ChatEngine.stepAt(s),
     );
   }
 

@@ -136,6 +136,31 @@
         write('settings', scrub('settings', held));
     }
 
+    let carryMoved = false;
+
+    function moveCarryDefault() {
+        if (carryMoved) return;
+        const raw = load('settings', null);
+        if (!raw || typeof raw !== 'object') return;
+        if (raw.autoContinueDefault === -1) {
+            carryMoved = true;
+            return;
+        }
+        if ('git' in raw) return;
+        const held = read('settings', null);
+        if (!held || typeof held !== 'object') return;
+        const patch = { autoContinueDefault: -1 };
+        const keys = ['autoContinueDefault'];
+        if (held.autoContinue == null || Number(held.autoContinue) === 25) {
+            patch.autoContinue = -1;
+            keys.push('autoContinue');
+        }
+        if (write('settings', Object.assign({}, held, patch))) {
+            carryMoved = true;
+            markSettings(keys);
+        }
+    }
+
     const QUIET = /^(?:draft_|thread_|sync_|free_|view_|chan:|runs_inflight$)/;
     const watchers = [];
 
@@ -184,6 +209,7 @@
 
     function write(key, value) {
         value = scrub(key, value);
+        if (key === 'settings' && !(value && value.autoContinueDefault === -1)) carryMoved = false;
         const V = window.NymbotVault;
         if (V && V.covers(key)) {
             let done;
@@ -271,7 +297,8 @@
         // Only the passive noticing; explicit saves work either way.
         memoryCapture: true,
         // Spend limit for continuing a repo task past its tool-call cap: 0 is never, -1 is the whole balance.
-        autoContinue: 25,
+        autoContinue: -1,
+        autoContinueDefault: -1,
         showProgress: true,
         notices: true,
         // Sealed to your own key and readable from every device you sign in on.
@@ -424,6 +451,7 @@
         clearSigner() { drop('signer'); },
 
         settings() {
+            moveCarryDefault();
             return Object.assign({}, DEFAULT_SETTINGS, read('settings', {}));
         },
         setSettings(patch) {

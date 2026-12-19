@@ -1,9 +1,13 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
 import '../services/chat_engine.dart';
 import '../services/connectors.dart';
 import 'i18n/i18n.dart';
 
 /// The client words each progress step from the worker's facts so it translates and matches the web app.
-String progressLine(TurnStep step) {
+String progressLine(TurnStep step, {bool legs = false}) {
   switch (step.kind) {
     case 'routing':
       return step.text.isNotEmpty && step.text != 'auto'
@@ -35,6 +39,7 @@ String progressLine(TurnStep step) {
           ? t('Looking at {n} pictures', {'n': step.call})
           : t('Looking at the picture');
     case 'model':
+      if (legs) return step.text.isEmpty ? '' : t('Asking {model}', {'model': step.text});
       return step.of > 1
           ? t('Model call {n} of {total}', {'n': step.call, 'total': step.of})
           : t('Asking {model}', {'model': step.text});
@@ -58,6 +63,99 @@ String progressLine(TurnStep step) {
     default:
       return '';
   }
+}
+
+String elapsedLabel(int ms) {
+  final sec = ms < 0 ? 0 : ms ~/ 1000;
+  if (sec < 60) return t('{n} s', {'n': figure(sec)});
+  final min = sec ~/ 60;
+  if (min < 60) {
+    final head = t('{n} min', {'n': figure(min)});
+    return sec % 60 == 0 ? head : '$head ${t('{n} s', {'n': figure(sec % 60)})}';
+  }
+  final head = t('{n} h', {'n': figure(min ~/ 60)});
+  return min % 60 == 0 ? head : '$head ${t('{n} min', {'n': figure(min % 60)})}';
+}
+
+String? spanLabel(int at, int end, int now) {
+  if (at <= 0) return null;
+  final until = end > 0 ? end : now;
+  if (until <= 0) return null;
+  return elapsedLabel(until - at);
+}
+
+List<String> timedProgressLines(List<TurnStep> steps, {int now = 0, bool legs = false}) {
+  final lines = <({String line, int at, int end})>[];
+  for (final s in trimProgress(steps)) {
+    final line = progressLine(s, legs: legs);
+    if (s.at > 0 && lines.isNotEmpty && lines.last.end == 0 && (line.isEmpty || line != lines.last.line)) {
+      final last = lines.removeLast();
+      lines.add((line: last.line, at: last.at, end: s.at));
+    }
+    if (line.isEmpty) continue;
+    if (lines.isNotEmpty && lines.last.line == line) {
+      final last = lines.removeLast();
+      lines.add((line: line, at: last.at > 0 ? last.at : s.at, end: 0));
+      continue;
+    }
+    lines.add((line: line, at: s.at, end: 0));
+  }
+  return [
+    for (final l in lines)
+      switch (spanLabel(l.at, l.end, now)) {
+        final took? => '${l.line} · $took',
+        null => l.line,
+      },
+  ];
+}
+
+bool timedSteps(List<TurnStep> steps) => steps.any((s) => s.at > 0);
+
+class ElapsedTicker extends StatefulWidget {
+  const ElapsedTicker({super.key, required this.active, required this.builder});
+
+  final bool active;
+  final Widget Function(BuildContext context, int now) builder;
+
+  @override
+  State<ElapsedTicker> createState() => _ElapsedTickerState();
+}
+
+class _ElapsedTickerState extends State<ElapsedTicker> {
+  Timer? _tick;
+
+  void _sync() {
+    if (widget.active && _tick == null) {
+      _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else if (!widget.active && _tick != null) {
+      _tick!.cancel();
+      _tick = null;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(ElapsedTicker old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, DateTime.now().millisecondsSinceEpoch);
 }
 
 /// Drops steps that repeat the line above.

@@ -13,7 +13,19 @@ export function capMilli(maxCost) {
   return maxCost == null ? null : Math.floor(maxCost * MILLI_PER_CREDIT);
 }
 
-export function capRefusal(requiredMilli, maxCost, pro) {
+export const CAP_CARRY_ON = "You can change how much a long task may carry on with in Settings > Long tasks > When a repo task runs out of room.";
+
+const CAP_WHERE = {
+  chat: "You can raise or remove it in this chat's Spending caps.",
+  fix: "You can raise or remove it in Settings > Long tasks > Credits one fix run may spend.",
+  schedule: "You can change it with Most credits one run may spend when you edit the schedule."
+};
+
+export function capWhereText(where) {
+  return CAP_WHERE[where] || CAP_WHERE.chat;
+}
+
+export function capRefusal(requiredMilli, maxCost, pro, where) {
   if (maxCost == null) return null;
   const need = Math.ceil(Number(requiredMilli) || 0);
   if (need <= capMilli(maxCost)) return null;
@@ -25,7 +37,8 @@ export function capRefusal(requiredMilli, maxCost, pro) {
     required: required,
     maxCost: maxCost,
     error: "This reply could cost up to " + required + unit + ", more than the " + maxCost + unit
-      + " this chat allows for one reply. Nothing was sent to a model and nothing was charged."
+      + (where === "fix" ? " one fix run may spend." : where === "schedule" ? " this scheduled prompt may spend in one run." : " this chat allows for one reply.")
+      + " Nothing was sent to a model and nothing was charged. " + capWhereText(where)
   };
 }
 
@@ -55,7 +68,7 @@ export function capNextUsage(messages, tools, maxOut, lastUsage) {
   return { fresh: input - warm, read: warm, wrote: 0, out: cap || CAP_OUT_CEILING_DEFAULT };
 }
 
-export function capGuard(limitMilli, priceOf, firstCallMilli, reason) {
+export function capGuard(limitMilli, priceOf, firstCallMilli, reason, where) {
   let before = 0;
   let extra = 0;
   let last = Math.max(0, Number(firstCallMilli) || 0);
@@ -77,6 +90,7 @@ export function capGuard(limitMilli, priceOf, firstCallMilli, reason) {
   return {
     limit: limitMilli,
     reason: reason === "balance" ? "balance" : "cap",
+    where: where || undefined,
     room: function (usage, calls, next) {
       const spent = seen(usage);
       const n = Math.max(1, Math.floor(Number(calls) || 1));
@@ -112,6 +126,7 @@ export function capBudget(guard, budgetMilli, priceOf) {
   return {
     limit: base ? base.limit : null,
     budget: budgetMilli,
+    where: base ? base.where : undefined,
     get reason() {
       return hit || !base ? "budget" : base.reason;
     },
@@ -135,12 +150,17 @@ export function capBudget(guard, budgetMilli, priceOf) {
   };
 }
 
-export function capStoppedReply(sofar, reason) {
+export function capStoppedReply(sofar, reason, where) {
+  const kept = " Everything so far is saved, so carrying on picks up from exactly this point, and you were only charged for the steps that ran.";
   const note = reason === "balance"
-    ? "I stopped here because the next step could have cost more than your balance had room for. Everything so far is saved, so carrying on picks up from exactly this point, and you were only charged for the steps that ran."
+    ? "I stopped here because your balance does not cover the next step, so you need more Pro credits to carry on." + kept
     : reason === "budget"
-    ? "I stopped here because this task has used the credits you let it carry on with. Everything so far is saved, so carrying on picks up from exactly this point, and you were only charged for the steps that ran."
-    : "I stopped here to stay inside the spending cap this chat sets for one reply: the next step could have gone past it. Everything so far is saved, so carrying on picks up from exactly this point, and you were only charged for the steps that ran.";
+    ? "I stopped here because this task has used the credits you let it carry on with." + kept + " " + CAP_CARRY_ON
+    : (where === "fix"
+      ? "I stopped here to stay inside the credits one fix run may spend: the next step could have gone past it."
+      : where === "schedule"
+      ? "I stopped here to stay inside the credits this scheduled prompt may spend in one run: the next step could have gone past it."
+      : "I stopped here to stay inside the spending cap this chat sets for one reply: the next step could have gone past it.") + kept + " " + capWhereText(where);
   const text = String(sofar || "").trim();
   return text ? text + "\n\n_" + note + "_" : note;
 }

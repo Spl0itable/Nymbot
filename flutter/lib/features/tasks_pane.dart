@@ -20,6 +20,7 @@ import 'i18n/i18n.dart';
 import 'label_button.dart';
 import 'motion.dart';
 import 'nym_glyph.dart';
+import 'progress_lines.dart';
 import 'run_card.dart';
 import 'sheets/sheet.dart';
 import 'transcript_sheet.dart';
@@ -239,7 +240,8 @@ class _TasksPaneState extends State<TasksPane> {
             catalog: app.mentionCatalog,
             plan: run.plan,
             run: run.key,
-            branches: run.branches));
+            branches: run.branches,
+            startedAt: app.taskStartOf(run)));
       }
       final cards = app.backgroundCardsIn(conv);
       for (final card in cards.reversed) {
@@ -254,7 +256,8 @@ class _TasksPaneState extends State<TasksPane> {
             plan: card.plan.isNotEmpty ? card.plan : (listed?.plan ?? const []),
             note: BackgroundJobs.listMeta(),
             run: card.runId,
-            branches: card.branches.isNotEmpty ? card.branches : (listed?.branches ?? const [])));
+            branches: card.branches.isNotEmpty ? card.branches : (listed?.branches ?? const []),
+            startedAt: app.taskStartOf(card)));
       }
       for (final r in app.remoteRunsIn(conv)) {
         if (cards.any((c) => c.runId == r.replyTo)) continue;
@@ -270,7 +273,8 @@ class _TasksPaneState extends State<TasksPane> {
             note: r.background ? BackgroundJobs.listMeta() : t('On another device'),
             run: r.replyTo,
             mode: _remoteMode(r.kind),
-            branches: r.branches));
+            branches: r.branches,
+            startedAt: r.startedAt));
       }
     }
     return [...out, ...Tasks.outline(app.messages, catalog: app.mentionCatalog)];
@@ -295,11 +299,23 @@ class _TasksPaneState extends State<TasksPane> {
     }
   }
 
+  int _now = 0;
+
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final theme = Theme.of(context);
     final groups = _groups(app);
+    return ElapsedTicker(
+      active: groups.any((g) => g.live && g.startedAt > 0),
+      builder: (context, now) {
+        _now = now;
+        return _pane(context, app, groups);
+      },
+    );
+  }
+
+  Widget _pane(BuildContext context, AppController app, List<TaskGroup> groups) {
+    final theme = Theme.of(context);
     if (groups.isNotEmpty && groups.first.live) {
       final items = groups.first.items;
       final active = items.where((x) => x.state == 'active').toList();
@@ -357,7 +373,9 @@ class _TasksPaneState extends State<TasksPane> {
   }
 
   String _meta(TaskGroup g) {
-    if (g.note != null) return '${Tasks.modeLabel(g.mode)} · ${g.note}';
+    final took = spanLabel(g.startedAt, g.live ? 0 : g.endedAt, g.live ? _now : 0);
+    final tail = took == null ? '' : ' · $took';
+    if (g.note != null) return '${Tasks.modeLabel(g.mode)} · ${g.note}$tail';
     final state = g.live
         ? t('running')
         : switch (g.state) {
@@ -366,7 +384,13 @@ class _TasksPaneState extends State<TasksPane> {
             'failed' => t('failed'),
             _ => t('done'),
           };
-    return '${Tasks.modeLabel(g.mode)} · $state';
+    return '${Tasks.modeLabel(g.mode)} · $state$tail';
+  }
+
+  String? _took(TaskGroup g, TaskItem it) {
+    if (it.end > 0) return spanLabel(it.at, it.end, 0);
+    if (g.live) return it.state == 'active' ? spanLabel(it.at, 0, _now) : null;
+    return spanLabel(it.at, g.endedAt, 0);
   }
 
   Widget _group(BuildContext context, AppController app, TaskGroup g) {
@@ -550,6 +574,7 @@ class _TasksPaneState extends State<TasksPane> {
       }
     }
     final run = message?.pendingTool?['kind'] == 'server-run';
+    final took = _took(g, it);
     return Padding(
       padding: EdgeInsets.only(left: it.depth * 18.0, top: 2),
       child: Column(
@@ -586,6 +611,11 @@ class _TasksPaneState extends State<TasksPane> {
                         ],
                       ),
                     ),
+                    if (took != null)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 8, top: 1),
+                        child: Text(took, key: const ValueKey('tasks-item-took'), style: faint),
+                      ),
                   ],
                 ),
               ),

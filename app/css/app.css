@@ -1527,6 +1527,7 @@ html[data-theme="light"] .tooltip { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14); 
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.progress-time { font-variant-numeric: tabular-nums; }
 .progress-step.is-thought {
     font-family: inherit;
     font-style: italic;
@@ -2119,6 +2120,8 @@ html[data-theme="light"] .tooltip { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14); 
 .task-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .task-label { font-size: 0.82rem; line-height: 1.35; overflow-wrap: anywhere; }
 .task-detail { font-size: 0.7rem; color: var(--text-faint); overflow-wrap: anywhere; }
+.task-time { flex: 0 0 auto; margin-left: auto; font-size: 0.7rem; color: var(--text-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.task-group-meta .task-time { margin-left: 0; }
 .task-mark { flex: 0 0 auto; width: 14px; height: 14px; margin-top: 0.12rem; display: grid; place-items: center; color: var(--text-faint); }
 .task-mark.is-done { color: var(--primary); }
 .task-mark.is-failed { color: var(--danger); }

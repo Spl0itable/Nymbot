@@ -14,7 +14,8 @@ class ServerSchedules {
   static const defaultCap = 5;
   static const defaultDaily = 50;
   static const runCaps = [1, 2, 5, 10, 25, 50];
-  static const dailyCaps = [10, 25, 50, 100, 250];
+  static const dailyUnlimited = -1;
+  static const dailyCaps = [10, 25, 50, 100, 250, dailyUnlimited];
   static const slotsMax = 48;
   static const lookBack = Duration(hours: 48);
 
@@ -55,7 +56,7 @@ class ServerSchedules {
       'sha256': sha(payload),
       'expiresAt': expires,
       if (mode == 'run') 'maxCreditsPerRun': cap,
-      'dailyCap': dailyCap.clamp(1, 10000),
+      'dailyCap': dailyCap == dailyUnlimited ? dailyUnlimited : dailyCap.clamp(1, 10000),
       'payload': payload,
       'push': ?push,
     };
@@ -64,6 +65,8 @@ class ServerSchedules {
   static String consent(int n) => t(
       "When this is on, Nymbot's server keeps a copy of this scheduled prompt and its settings, sealed with a key the server holds, so it can run it at the set time while your app is closed. The server can read it when it runs, the same as any message you send. It spends up to {n} credits per run from your balance. Turning this off, deleting the schedule, or wiping the app deletes the server copy at once.",
       {'n': n});
+
+  static String dailyLabel(int n) => n == dailyUnlimited ? t('No cap') : t('{n} credits', {'n': n});
 
   static String dueText() => t('A scheduled prompt is due. Open Nymbot to run it.');
 

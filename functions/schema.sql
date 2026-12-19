@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS botpm_runs (
   resume TEXT,
   started_at INTEGER NOT NULL DEFAULT 0,
   beat_at INTEGER NOT NULL DEFAULT 0,
+  owner TEXT,
   PRIMARY KEY (pubkey, asked)
 );
 CREATE INDEX IF NOT EXISTS botpm_runs_live ON botpm_runs (pubkey, state, beat_at);

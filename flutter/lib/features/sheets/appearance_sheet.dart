@@ -322,15 +322,6 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
               ],
               onChanged: (v) => app.setAutoContinue(v ?? 0),
             ),
-            const SizedBox(height: 4),
-            Text(
-              t('A repo task can stop mid-way when it has used its allowance of '
-                  'model calls. Carrying on buys it another allowance from the '
-                  'same balance, one leg at a time, and every leg says what it '
-                  'cost. Stop cancels the rest.'),
-              style: TextStyle(
-                  fontSize: 11, color: Theme.of(context).hintColor),
-            ),
             const SizedBox(height: 6),
             const BackgroundSettings(),
             SwitchListTile(
@@ -404,12 +395,14 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
             const SizedBox(height: 10),
             DropdownButtonFormField<int>(
               key: const ValueKey('pr-fix-cap'),
-              initialValue: PrWatch.capChoices.contains(s.prFixCap) ? s.prFixCap : PrWatch.capDefault,
+              initialValue: PrWatch.capChoices.contains(s.prFixCap) || s.prFixCap == PrWatch.capUnlimited
+                  ? s.prFixCap
+                  : PrWatch.capDefault,
               isExpanded: true,
               decoration: InputDecoration(labelText: t('Credits one fix run may spend')),
               items: [
-                for (final n in PrWatch.capChoices)
-                  DropdownMenuItem(value: n, child: Text('$n')),
+                for (final n in [...PrWatch.capChoices, PrWatch.capUnlimited])
+                  DropdownMenuItem(value: n, child: Text(PrWatch.capLabel(n))),
               ],
               onChanged: (v) {
                 s.prFixCap = v ?? PrWatch.capDefault;

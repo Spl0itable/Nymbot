@@ -1355,7 +1355,8 @@
                         PrWatch.fix(this, this.conv, m).catch(() => { fix.disabled = false; });
                     });
                     row.appendChild(fix);
-                    row.appendChild(el('span', 'checkpoint-note', t('Nymbot can try a fix on {branch}. It goes through your plan setting and spends at most {n} credits.', { branch: m.prWatch.branch || '', n: PrWatch.fixCap(this.settings) })));
+                    const fixCap = PrWatch.fixCap(this.settings);
+                    if (fixCap !== PrWatch.CAP_UNLIMITED) row.appendChild(el('span', 'checkpoint-note', t('Nymbot can try a fix on {branch}. It goes through your plan setting and spends at most {n} credits.', { branch: m.prWatch.branch || '', n: fixCap })));
                 }
                 body.appendChild(row);
             }
@@ -1660,6 +1661,10 @@
             return Math.max(0, cap - spent);
         },
 
+        carryLeft(turn) {
+            return (Number(this.settings.autoContinue) || 0) < 0 ? Infinity : this.continueBudget(turn);
+        },
+
         legBudget(left) {
             if (!((Number(this.settings.autoContinue) || 0) > 0) || !Number.isFinite(left)) return null;
             return Math.max(0.001, Math.floor(left * 1000) / 1000);
@@ -1695,7 +1700,7 @@
                 this.runNote(turn, t('That answer stopped early to stay inside this chat\'s spending cap.'));
                 return;
             }
-            let left = research ? Infinity : this.continueBudget(turn);
+            let left = research ? Infinity : this.carryLeft(turn);
             if (turn.manual && !(left > 0)) left = Infinity;
             if (stall == null && left <= 0) {
                 this.runNote(turn, t('That answer stopped early — the task needs more steps than one turn holds. Set “When a repo task runs out of room” in Settings and Nymbot will carry on by itself.'));
@@ -1760,6 +1765,23 @@
                         this.runNote(turn, t('Stopped.'));
                         return;
                     }
+                    if (e && e.noCredits) {
+                        if (e.resumeToken) this.keepResume(turn, e.resumeToken, research);
+                        turn.outcome = 'paused';
+                        this.creditRefused(turn, e);
+                        return;
+                    }
+                    if (e && e.capExceeded) {
+                        if (e.resumeToken) this.keepResume(turn, e.resumeToken, research);
+                        this.runNote(turn, t('Stopped: carrying on could go past this chat\'s spending cap.'));
+                        return;
+                    }
+                    if (stall == null && e && e.failed && e.resumeToken) {
+                        this.keepResume(turn, e.resumeToken, research);
+                        turn.outcome = 'failed';
+                        this.runNote(turn, (e && e.message) || t('Could not carry on from there.'));
+                        return;
+                    }
                     if (stall != null && e && e.resumable && e.resumeToken && !turn.stopped
                         && stallResumes < GitRun.MAX_STALL_RESUMES) {
                         token = e.resumeToken;
@@ -1779,11 +1801,8 @@
                     }
                     if (e && e.resumable) {
                         if (e.resumeToken) this.keepResume(turn, e.resumeToken, research);
+                        turn.outcome = 'failed';
                         this.runNote(turn, t('Stopped there — the gateway stayed busy. The work so far is saved, so ask it to carry on later.'));
-                        return;
-                    }
-                    if (e && e.capExceeded) {
-                        this.runNote(turn, t('Stopped: carrying on could go past this chat\'s spending cap.'));
                         return;
                     }
                     this.keepResume(turn, null);
@@ -1806,8 +1825,12 @@
                 } else {
                     this.placeLeg(turn, conv, next);
                 }
-                left = research ? Infinity : this.continueBudget(turn);
+                left = research ? Infinity : this.carryLeft(turn);
                 token = next.truncated ? next.resumeToken : null;
+                if (next.failed) {
+                    turn.outcome = 'failed';
+                    return;
+                }
                 if (next.background && Background) {
                     await Background.follow(this, turn, next);
                     return;
@@ -1908,7 +1931,7 @@
         // Turn progress
 
         /// The worker sends facts; the wording is client-side so it translates.
-        progressLine(step) {
+        progressLine(step, legged) {
             switch (step && step.kind) {
                 case 'routing':
                     return step.resumed
@@ -1937,7 +1960,7 @@
                         ? t('Looking at {n} pictures', { n: step.images })
                         : t('Looking at the picture');
                 case 'model':
-                    return step.of > 1
+                    return step.of > 1 && !legged
                         ? t('Model call {n} of {total}', { n: step.call, total: step.of })
                         : t('Asking {model}', { model: step.model || '' });
                 case 'effort':
@@ -2011,6 +2034,13 @@
             }
         },
 
+        legged(turn) {
+            const conv = turn && Store.conversation(turn.convId);
+            if (turn && (turn.background || turn.research || turn.team)) return true;
+            if (conv && (Chat.reposFor(conv).length || Chat.connectorsFor(conv).length)) return true;
+            return ((turn && turn.steps) || []).some(s => s && ['tool', 'connector', 'server-run'].includes(s.kind));
+        },
+
         renderProgress(turn) {
             const node = turn && turn.node;
             if (!node || !node.isConnected || (!this.settings.showProgress && !turn.research && !turn.team)) return;
@@ -2027,16 +2057,34 @@
                 return;
             }
             box.innerHTML = '';
+            const rows = [];
+            let open = null;
+            const legged = this.legged(turn);
+            for (const step of this.trimProgress(turn.steps)) {
+                const at = Number(step && step.at) || 0;
+                if (step && step.kind === 'end') {
+                    if (open && at > 0 && !(open.until > 0)) open.until = at;
+                    open = null;
+                    continue;
+                }
+                const line = this.progressLine(step, legged);
+                if (!line) continue;
+                if (open && open.line === line) continue;
+                if (open && at > 0 && !(open.until > 0)) open.until = at;
+                open = { line, at, until: 0, thought: step.kind === 'thinking' };
+                rows.push(open);
+            }
+            const Tasks = window.NymbotTasks;
             // Only the last few: this sits under a spinner.
-            let last = '';
-            for (const step of this.trimProgress(turn.steps).slice(-4)) {
-                const line = this.progressLine(step);
-                if (!line || line === last) continue;
-                last = line;
-                const row = el('div', 'progress-step'
-                    + (step.kind === 'thinking' ? ' is-thought' : ''), line);
+            for (const r of rows.slice(-4)) {
+                const row = el('div', 'progress-step' + (r.thought ? ' is-thought' : ''), r.line);
+                if (Tasks && r.at > 0 && !r.thought && (r.until > 0 || r === open)) {
+                    row.appendChild(document.createTextNode(' · '));
+                    row.appendChild(Tasks.timed(el('span', 'progress-time'), r.at, r.until));
+                }
                 box.appendChild(row);
             }
+            if (Tasks) Tasks.ticking();
             this.followTurn(turn);
         },
 
@@ -2106,7 +2154,7 @@
                                     this.renderCard(turn);
                                     continue;
                                 }
-                                turn.steps.push(s);
+                                turn.steps.push(s && !(Number(s.at) > 0) ? Object.assign({ at: Date.now() }, s) : s);
                             }
                             if (window.NymbotTasks) window.NymbotTasks.seen(this, turn, steps);
                             if (window.NymbotTranscripts) window.NymbotTranscripts.steps(this, turn, steps);
@@ -2145,7 +2193,7 @@
 
         localStep(turn, step) {
             if (!turn || !step) return;
-            turn.steps = (turn.steps || []).concat([Object.assign({}, step, { local: true })]);
+            turn.steps = (turn.steps || []).concat([Object.assign({ at: Date.now() }, step, { local: true })]);
             if (window.NymbotTranscripts) window.NymbotTranscripts.steps(this, turn, [step]);
             this.renderProgress(turn);
         },
@@ -2880,7 +2928,7 @@
                     null, { offer: [res.pro ? 'add-pro' : 'add-standard'] });
                 }
             }
-            if (res.truncated || res.background) await this.continueRun(turn, res);
+            if (!res.failed && (res.truncated || res.background)) await this.continueRun(turn, res);
             return reply;
         },
 
@@ -2933,6 +2981,7 @@
         },
 
         outcomeOf(reply, res) {
+            if (res && res.failed) return 'failed';
             if (reply && reply.pendingTool) return 'approval';
             if (reply && reply.ask) return 'question';
             if (reply && reply.proposal) return 'approval';
@@ -3224,7 +3273,7 @@
                         }
                     } else if (Runs && !Identity.isRemote) {
                         const read = await Runs.pollNym(this).catch(() => false);
-                        if (read && this._capWaiters.includes(entry) && Runs.nymBusy(this, turn.id) < (Chat.validRuns(this.settings.maxRuns) || Api.RUN_LIMIT)) {
+                        if (read && this._capWaiters.includes(entry) && Runs.nymBusy(this, turn.id) < Api.runsAllowed(Chat.validRuns(this.settings.maxRuns) || Api.RUN_LIMIT)) {
                             done(true);
                             return;
                         }
@@ -7739,6 +7788,7 @@
             const notifyWas = this.settings.replyNotify !== false;
             const schedulesWere = this.settings.serverSchedules === true;
             const schedulesOn = $('setServerSchedules').checked;
+            const dailyWas = Background ? Background.dailyCap(this) : null;
             const bgWas = this.settings.backgroundJobs;
             const bgOn = $('setBackground').checked;
             const notifyOn = $('setReplyNotify').checked;
@@ -7782,13 +7832,13 @@
                 autoContinue: Number($('setAutoContinue').value) || 0,
                 backgroundJobs: bgOn ? (bgWas === false ? true : bgWas) : false,
                 serverSchedules: schedulesOn,
-                scheduleDailyCap: Number($('setScheduleDailyCap').value) || 50,
+                scheduleDailyCap: Background ? Background.capOf($('setScheduleDailyCap').value) : 50,
                 showProgress: $('setProgress').checked,
                 maxRuns: Chat.validRuns($('setMaxRuns').value) || Api.RUN_LIMIT,
                 whenDone: this.pickedWhenDone($('setWhenDone').value),
                 prWatch: $('setPrWatch').value !== 'off',
                 prFix: ['off', 'ask', 'auto'].includes($('setPrFix').value) ? $('setPrFix').value : 'ask',
-                prFixCap: [5, 10, 20, 50, 100].includes(Number($('setPrFixCap').value)) ? Number($('setPrFixCap').value) : 20,
+                prFixCap: PrWatch ? PrWatch.fixCap({ prFixCap: $('setPrFixCap').value }) : 20,
                 policy: {
                     readOnlyTools: $('setPolicyRead').value === 'allow' ? 'allow' : 'ask',
                     serverRuns: $('setPolicyRuns').value === 'allow' ? 'allow' : 'ask',
@@ -7798,6 +7848,7 @@
                 sync: $('setSync').checked
             });
             if (schedulesWere && !schedulesOn) this.clearServerSchedules();
+            else if (Background && schedulesOn && Background.dailyCap(this) !== dailyWas) Background.recap(this).catch(() => { });
             this.refreshNotices(true);
             // Turning it off stops writing and leaves server data for other devices.
             if (this.settings.sync !== false) this.startSync();
@@ -8884,7 +8935,7 @@
                 },
                 {
                     title: t('Long tasks, and carrying them on'),
-                    body: t('A repo task runs the model in a loop — reading, searching, writing — and that loop has an allowance. When it runs out with work left, Nymbot stops and says so. Set a continuation budget in Settings and it buys another allowance instead, one leg at a time, each leg saying what it cost, until the budget is spent or the task is done. Stop cancels the rest.')
+                    body: this.continueLine()
                         + ' ' + t('Turn on "Keep long tasks going on the server while the app is closed" and, once a task runs out of room, Nymbot\'s server carries it on by itself for up to 6 hours, within the same budget, and notifies you when it finishes. It keeps the task\'s progress and settings, including repository and connector tokens, sealed with a key the server holds, and deletes them when the task ends. Stop and Add instructions still work. Never for anonymous chats or the free allowance.')
                 },
                 {

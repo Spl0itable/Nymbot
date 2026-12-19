@@ -218,12 +218,12 @@ class TranscriptBook {
     if (changed) _touch(tx);
   }
 
-  static String lineOf(Map<String, dynamic> s) {
+  static String lineOf(Map<String, dynamic> s, {bool legs = false}) {
     try {
       if (s['kind'] == 'research') return Research.stepLine(Research.stepOf(s));
       final text = s['text'];
       if (s['kind'] == 'team' && text is String && text.trim().isNotEmpty) return text;
-      return progressLine(ChatEngine.turnStep(s));
+      return progressLine(ChatEngine.turnStep(s), legs: legs);
     } catch (_) {
       return '';
     }
@@ -235,6 +235,8 @@ class TranscriptBook {
     if (tx == null || tx.end != null || raw.isEmpty) return;
     final at = now();
     var changed = false;
+    final kind = kindOf(turn);
+    final legs = kind == 'repo' || kind == 'connector' || raw.any((s) => s['kind'] == 'tool');
     for (final s in raw) {
       if (s['kind'] == 'branch') {
         if (tx.branch(s['repo'], s['branch'], at) != null) changed = true;
@@ -244,7 +246,7 @@ class TranscriptBook {
         if (tx.setPlan(ChatEngine.planOf(s['items']), at) > 0) changed = true;
         continue;
       }
-      if (tx.step(s, lineOf(s), at) != null) changed = true;
+      if (tx.step(s, lineOf(s, legs: legs), at) != null) changed = true;
     }
     if (changed) _touch(tx);
   }

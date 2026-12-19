@@ -8,6 +8,7 @@ export var PRW_FIX_MODES = ["off", "ask", "auto"];
 export var PRW_FIX_DEFAULT = "ask";
 export var PRW_CAP_DEFAULT = 20;
 export var PRW_CAP_MAX = 1000;
+export var PRW_CAP_UNLIMITED = -1;
 export var PRW_RUNNING_MS = 2 * 60000;
 export var PRW_IDLE_MS = [5 * 60000, 15 * 60000, 30 * 60000];
 export var PRW_LOW_SHARE = 0.1;
@@ -50,6 +51,12 @@ export async function prwFixIds(id, seq) {
   return { eventId: a, msgId: b };
 }
 
+export function prwFixCost(cap) {
+  var n = Number(cap);
+  if (n === PRW_CAP_UNLIMITED) return undefined;
+  return Number.isFinite(n) && n > 0 ? n : PRW_CAP_DEFAULT;
+}
+
 export function prwParseWatch(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: "The watch could not be read." };
   var n = Number(raw.number);
@@ -62,7 +69,7 @@ export function prwParseWatch(raw) {
   var fix = raw.fix == null ? PRW_FIX_DEFAULT : raw.fix;
   if (PRW_FIX_MODES.indexOf(fix) === -1) return { error: "A fix offer is off, ask or auto." };
   var cap = raw.cap == null ? PRW_CAP_DEFAULT : Number(raw.cap);
-  if (!Number.isFinite(cap) || cap <= 0 || cap > PRW_CAP_MAX) return { error: "Set how many credits one fix run may spend (up to " + PRW_CAP_MAX + ")." };
+  if (cap !== PRW_CAP_UNLIMITED && (!Number.isFinite(cap) || cap <= 0 || cap > PRW_CAP_MAX)) return { error: "Set how many credits one fix run may spend (up to " + PRW_CAP_MAX + "), or No cap." };
   var model = typeof raw.model === "string" ? raw.model.slice(0, 120) : "";
   if (fix !== "off" && !model) return { error: "A fix run needs a Pro model. Pick one first, or turn fix offers off." };
   var planFirst = ["always", "changing", "never"].indexOf(raw.planFirst) !== -1 ? raw.planFirst : "changing";

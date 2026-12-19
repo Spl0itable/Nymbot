@@ -647,6 +647,8 @@ export function mcpPauseReply(pending) {
 var MCP_MAX_ACTIONS = 40;
 var MCP_ACTION_ARGS_CHARS = 200;
 
+var MCP_CHECKPOINT_NOTE = "Still working on this. It carries on from exactly here.";
+
 var MCP_FAILED_NOTE = "I stopped here because the model call for the next step failed. Everything so far is saved, so carrying on picks up from exactly this point, and you were only charged for the steps that ran.";
 
 export var TOOL_CALLS_SEEN_MAX = 48;
@@ -702,7 +704,6 @@ export async function runMcpToolLoop(ctx) {
   var queue = Array.isArray(ctx.queue) ? ctx.queue.slice() : [];
   var approve = typeof ctx.approve === "string" ? ctx.approve : "";
   var decline = typeof ctx.decline === "string" ? ctx.decline : "";
-  var wantedMore = false;
   var guard = ctx.capGuard || null;
   var sofar = "";
 
@@ -878,18 +879,17 @@ export async function runMcpToolLoop(ctx) {
   while (true) {
     if (calls > 0 && stopped()) return done({ reply: "", canceled: true });
     if (calls > 0 && guard && !guard.room(usage, 1,
-      capNextUsage(convo, calls + 1 >= budget ? null : tools, ctx.outCeiling || ctx.proModel.maxTokens, lastUsage))) {
-      return done({ reply: capStoppedReply(sofar, guard.reason), truncated: true, capStopped: true, convo: convo });
+      capNextUsage(convo, tools, ctx.outCeiling || ctx.proModel.maxTokens, lastUsage))) {
+      return done({ reply: capStoppedReply(sofar, guard.reason, guard.where), truncated: true, capStopped: true, capReason: guard.reason || undefined, convo: convo });
     }
     if (ctx.monitor && typeof ctx.monitor.tick === "function") convo = await ctx.monitor.tick(convo);
     if (git && typeof git.compact === "function") convo = git.compact(convo);
     calls++;
-    var lastTurn = calls >= budget;
-    progress({ kind: "model", call: priorCalls + calls, of: priorCalls + budget,
+    progress({ kind: "model", call: priorCalls + calls,
       model: ctx.proModel.label || ctx.proModel.model || "" });
     var r;
     try {
-      r = await d.proGatewayChat(ctx.env, ctx.proModel, convo, ctx.proModel.maxTokens, lastTurn ? null : tools);
+      r = await d.proGatewayChat(ctx.env, ctx.proModel, convo, ctx.proModel.maxTokens, tools);
     } catch (e) {
       if (e && e.botStopped) {
         calls--;
@@ -901,7 +901,7 @@ export async function runMcpToolLoop(ctx) {
       if (e && e.usage) outputTokens += Number(e.usage.out) || 0;
       if (!d.proRateLimited(e)) {
         var note = MCP_FAILED_NOTE;
-        return done({ reply: String(sofar || "").trim() ? String(sofar).trim() + "\n\n_" + note + "_" : note, truncated: true, convo: convo });
+        return done({ reply: String(sofar || "").trim() ? String(sofar).trim() + "\n\n_" + note + "_" : note, truncated: true, failed: true, convo: convo });
       }
       return done({ reply: ctx.stalledReply || "I had to stop part-way through this one; the AI gateway is busy. Ask me to carry on in a minute.", truncated: true, convo: convo });
     }
@@ -913,14 +913,13 @@ export async function runMcpToolLoop(ctx) {
     if (thought) progress({ kind: "thinking", text: String(thought).slice(0, 600) });
     var askedCalls = toolCallsUnique(convo, msg && Array.isArray(msg.tool_calls) ? msg.tool_calls.slice(0, TOOL_CALLS_SEEN_MAX) : [], calls);
     var toolCalls = askedCalls.slice(0, perTurn);
-    if (!toolCalls.length || lastTurn) {
+    if (!toolCalls.length) {
       return done({
         reply: d.proMessageWithThinking(msg),
-        truncated: lastTurn && wantedMore,
-        convo: lastTurn && wantedMore ? convo.concat([{ role: "assistant", content: d.proMessageText(msg) || null }]) : null
+        truncated: false,
+        convo: null
       });
     }
-    wantedMore = true;
     if (String(d.proMessageText(msg) || "").trim()) sofar = d.proMessageText(msg);
     var gitNames = Object.create(null);
     if (git) for (var g = 0; g < git.tools.length; g++) gitNames[git.tools[g].function.name] = true;
@@ -944,5 +943,8 @@ export async function runMcpToolLoop(ctx) {
     convo.push({ role: "assistant", content: msg.content || null, tool_calls: fixed });
     var stop = await drain();
     if (stop) return paused(stop, d.proMessageText(msg));
+    if (calls >= budget) {
+      return done({ reply: String(sofar || "").trim() || MCP_CHECKPOINT_NOTE, truncated: true, checkpointed: true, convo: convo });
+    }
   }
 }

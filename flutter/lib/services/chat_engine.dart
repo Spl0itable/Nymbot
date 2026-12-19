@@ -57,7 +57,8 @@ class ChatFailure implements Exception {
       this.runCap,
       this.checkpoint,
       this.resumeExpired = false,
-      this.pendingInvalid});
+      this.pendingInvalid,
+      this.busy = false});
 
   final String message;
   final bool noCredits;
@@ -81,6 +82,7 @@ class ChatFailure implements Exception {
   final Map<String, dynamic>? checkpoint;
   final bool resumeExpired;
   final String? pendingInvalid;
+  final bool busy;
 
   @override
   String toString() => message;
@@ -102,6 +104,7 @@ typedef TurnResult = ({
   // Set when the run hit its tool-call cap with work left; the token buys one more leg.
   bool truncated,
   bool capStopped,
+  bool failed,
   String? resumeToken,
   int nextReserve,
   /// Repo changes and the prior branch head, so the run can be reverted.
@@ -132,6 +135,7 @@ typedef TurnStep = ({
   int of,
   /// Currently: whether a picture rerouted the message.
   bool flag,
+  int at,
 });
 
 typedef CostEstimate = ({
@@ -1333,6 +1337,7 @@ class ChatEngine {
       bool web = false,
       int calls = 1,
       bool agent = false,
+      int repos = 0,
       int held = 0,
       String size = 'standard',
       int summary = 0,
@@ -1427,7 +1432,30 @@ class ChatEngine {
                 maxLegs,
                 cached)! /
             usd);
-    return (low: low, high: high, max: max);
+    final repo = _estMap(agentBudget['repo']);
+    final lowCalls = _estInt(repo['lowCalls']);
+    final highCalls = _estInt(repo['highCalls']);
+    if (!agent || repos <= 0 || lowCalls <= 0 || highCalls <= 0) {
+      return (low: low, high: high, max: max);
+    }
+    final int lowN = lowCalls + (repos - 1) * math.max(0, _estInt(repo['addLowCalls']));
+    final int highN = highCalls + (repos - 1) * math.max(0, _estInt(repo['addHighCalls']));
+    final int stepTokens = math.max(0, _estInt(repo['stepTokens']));
+    final int carrySteps = math.max(0, _estInt(repo['carrySteps']));
+    int carried(int n) {
+      var steps = 0;
+      for (var i = 2; i <= n; i++) {
+        steps += math.min(i - 1, carrySteps);
+      }
+      return steps * stepTokens;
+    }
+
+    final pin = (model['inUsdPerMTok'] as num).toDouble();
+    double priced(int n, int out) =>
+        (estPrice(model, workIn, out, n, cached)! + carried(n) * pin / 1e6) / usd;
+    final repoLow = math.max(floor, priced(lowN, typicalOf(reasons, ceiling)));
+    final repoHigh = math.max(repoLow, priced(highN, longOf(reasons, ceiling)));
+    return (low: repoLow, high: repoHigh, max: math.max(repoHigh, max));
   }
 
   static String estimateLine(CostEstimate e) {
@@ -1517,6 +1545,7 @@ class ChatEngine {
   static CostEstimate estimate(String text, Map<String, dynamic>? pinned,
       {Conversation? conv,
       bool hasRepos = false,
+      int repos = 0,
       String wireText = '',
       List<EstTurnText> history = const [],
       int held = 0,
@@ -1572,6 +1601,7 @@ class ChatEngine {
             web: web,
             calls: calls,
             agent: hasRepos,
+            repos: hasRepos ? repos : 0,
             pricing: pricing);
     if (pro != null) {
       return (
@@ -2585,6 +2615,9 @@ class ChatEngine {
     if (res.status == 404 && res.data['unknown'] == true) {
       return (result: null, pending: false, unknown: true);
     }
+    if (res.status == 410 && res.data['failed'] == true && res.data['resumable'] == true) {
+      await finish(prepared, res.status, res.data, onThreadIds: onThreadIds);
+    }
     if (res.status != 200) {
       return (result: null, pending: res.status == 0, unknown: res.status != 0);
     }
@@ -2704,6 +2737,7 @@ class ChatEngine {
         free: FreeAllowance.fromJson(data['free']),
         team: data['team'] == true,
         required: (data['required'] as num?)?.toDouble() ?? 0,
+        resumeToken: data['resumable'] == true ? data['resumeToken'] as String? : null,
       );
     }
     if (status >= 400 || data['error'] != null) {
@@ -2718,6 +2752,7 @@ class ChatEngine {
           retryable: data['retryable'] == true,
           resumeExpired: data['resumeExpired'] == true,
           pendingInvalid: data['pendingInvalid'] is String ? data['pendingInvalid'] as String : null,
+          busy: NymbotApi.busy(status, data),
           checkpoint: data['checkpoint'] is Map<String, dynamic>
               ? data['checkpoint'] as Map<String, dynamic>
               : null);
@@ -2805,6 +2840,7 @@ class ChatEngine {
       followUps: ChatMessage.followUpsOf(data['followUps']),
       truncated: data['truncated'] == true,
       capStopped: data['capStopped'] == true,
+      failed: data['failed'] == true,
       resumeToken: data['resumeToken'] as String?,
       nextReserve: (data['nextReserve'] as num?)?.toInt() ?? 0,
       checkpoint: data['checkpoint'] as Map<String, dynamic>?,
@@ -2933,7 +2969,13 @@ class ChatEngine {
                 0,
             of: (s['of'] as num?)?.toInt() ?? (s['team'] as num?)?.toInt() ?? 0,
             flag: s['seeing'] == true,
+            at: stepAt(s),
           );
+
+  static int stepAt(Map<String, dynamic> s) {
+    final at = s['at'];
+    return at is num && at.isFinite && at > 0 ? at.toInt() : 0;
+  }
 
   Future<NostrEvent> _wrap(UnsignedEvent rumor, EventSigner signer,
           String recipientPubkey, Uint8List? kemPk) =>

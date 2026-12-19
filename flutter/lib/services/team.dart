@@ -249,6 +249,7 @@ class Team {
       call: (s['lane'] as num?)?.floor() ?? 0,
       of: (s['workers'] as num?)?.toInt() ?? 0,
       flag: false,
+      at: ChatEngine.stepAt(s),
     );
   }
 

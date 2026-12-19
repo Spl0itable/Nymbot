@@ -5,6 +5,7 @@
     const FIX_DEFAULT = 'ask';
     const CAP_DEFAULT = 20;
     const CAP_CHOICES = [5, 10, 20, 50, 100];
+    const CAP_UNLIMITED = -1;
     const MAX = 5;
     const LIST_EVERY_MS = 120000;
     const PEEK_EVERY_MS = 120000;
@@ -38,6 +39,7 @@
 
     function fixCap(settings) {
         const n = Number(settings && settings.prFixCap);
+        if (n === CAP_UNLIMITED) return CAP_UNLIMITED;
         return Number.isFinite(n) && n > 0 && n <= 1000 ? n : CAP_DEFAULT;
     }
 
@@ -79,7 +81,7 @@
             sha: /^[0-9a-f]{40,64}$/i.test(String(job.sha || '')) ? String(job.sha) : '',
             thread: /^[0-9a-f]{64}$/.test(String(opts.thread || '')) ? String(opts.thread) : '',
             fix: fix !== 'off' && !model ? 'off' : fix,
-            cap: Number(opts.cap) > 0 ? Number(opts.cap) : CAP_DEFAULT,
+            cap: Number(opts.cap) > 0 || Number(opts.cap) === CAP_UNLIMITED ? Number(opts.cap) : CAP_DEFAULT,
             model: fix !== 'off' ? model : '',
             planFirst: ['always', 'changing', 'never'].includes(opts.planFirst) ? opts.planFirst : 'changing'
         };
@@ -125,7 +127,7 @@
     }
 
     const PrWatch = {
-        FIX_MODES, FIX_DEFAULT, CAP_DEFAULT, CAP_CHOICES, MAX, LIST_EVERY_MS, PEEK_EVERY_MS,
+        FIX_MODES, FIX_DEFAULT, CAP_DEFAULT, CAP_CHOICES, CAP_UNLIMITED, MAX, LIST_EVERY_MS, PEEK_EVERY_MS,
         watchDefault, repoChoice, watchOn, fixMode, fixCap, canWatch, keyOf, liveText, watchBody, fresh, eventMessage, stageOf,
         records, recordFor,
         live: new Map(),

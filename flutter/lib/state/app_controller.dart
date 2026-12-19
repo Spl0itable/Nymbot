@@ -1828,6 +1828,11 @@ class AppController extends ChangeNotifier {
     return left < 0 ? 0 : left;
   }
 
+  double _carryLeft(ChatTurn turn) =>
+      turn.research != null || settings.autoContinue < 0
+          ? double.infinity
+          : continueBudgetAfter(turn.continuedSpend);
+
   double? legBudget(ChatTurn turn) {
     if (turn.research != null || settings.autoContinue <= 0) return null;
     final left = continueBudgetAfter(turn.continuedSpend);
@@ -1945,7 +1950,7 @@ class AppController extends ChangeNotifier {
         after = ChatEngine.stepCursor(raw, after);
         if (steps.isNotEmpty && showSteps) {
           turn.steps = [...turn.steps, ...steps];
-          turn.log = [...turn.log, ...Tasks.compactAll(raw)];
+          turn.log = Tasks.extend(turn.log, raw);
         }
         if (draft != null) {
           turn.draft = draft;
@@ -2385,6 +2390,7 @@ class AppController extends ChangeNotifier {
       final est = ChatEngine.estimate(text, model,
           conv: conv,
           hasRepos: reposOf(conv).isNotEmpty,
+          repos: reposOf(conv).length,
           web: webOn,
           history: ChatEngine.estHistoryOf(_messagesOf(conv)),
           summary: ChatEngine.estSummaryChars(_messagesOf(conv), catalogPricing),
@@ -4871,14 +4877,36 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> note(String text, {Conversation? conv, String? replyTo, Map<String, dynamic>? credit}) =>
+  Future<void> note(String text,
+          {Conversation? conv, String? replyTo, Map<String, dynamic>? credit, Map<String, dynamic>? resume}) =>
       _addTo(conv ?? current!, ChatMessage(
         id: bytesToHex(randomBytes(8)),
         role: ChatRole.note,
         content: text,
         replyTo: replyTo,
         credit: credit,
+        resume: resume,
       ));
+
+  Future<void> _heldNote(ChatTurn turn, String text, String? token,
+      {Map<String, dynamic>? credit}) async {
+    final conv = turn.conv;
+    final resume = token == null || token.isEmpty
+        ? null
+        : <String, dynamic>{
+            'token': token,
+            'at': DateTime.now().millisecondsSinceEpoch,
+            'research': turn.research != null,
+          };
+    final id = turn.lastReplyId;
+    final held = id == null ? null : _messagesOf(conv).where((m) => m.id == id).firstOrNull;
+    if (held != null) {
+      await _setResume(conv, id, resume);
+      await note(text, conv: conv, replyTo: held.replyTo ?? _linkOf(turn), credit: credit);
+      return;
+    }
+    await note(text, conv: conv, replyTo: _linkOf(turn), credit: credit, resume: resume);
+  }
 
   static Map<String, dynamic>? outOfCredits(ChatFailure e) => CreditNote.outOf(e.message,
           pro: e.pro,
@@ -5270,13 +5298,17 @@ class AppController extends ChangeNotifier {
 
   // Sending
 
+  static const runsUnlimited = -1;
+  static const runsUnlimitedMax = 50;
+
   int get runLimit {
     final n = settings.maxRuns;
+    if (n == runsUnlimited) return runsUnlimitedMax;
     return n >= 1 && n <= 10 ? n : 3;
   }
 
   Future<void> setMaxRuns(int n) async {
-    settings.maxRuns = n.clamp(1, 10);
+    settings.maxRuns = n == runsUnlimited ? runsUnlimited : n.clamp(1, 10);
     await _storeSettings();
     notifyListeners();
     _wakeSlots();
@@ -5325,7 +5357,7 @@ class AppController extends ChangeNotifier {
   }
 
   Map<String, dynamic> _runExtras(Conversation conv, {String? kind}) => {
-        if (settings.maxRuns > 0 && !conv.anon) 'maxRuns': settings.maxRuns,
+        if ((settings.maxRuns > 0 || settings.maxRuns == runsUnlimited) && !conv.anon) 'maxRuns': settings.maxRuns,
         'policy': policyOf(conv),
         'runKind': ?kind,
         'context': ?ChatEngine.contextOption(conv, catalogPricing),
@@ -5551,6 +5583,20 @@ class AppController extends ChangeNotifier {
     return turn == null ? null : liveTasksOf(turn);
   }
 
+  int taskStartOf(ChatTurn turn) {
+    final began = turn.began.millisecondsSinceEpoch;
+    final remote = remoteRuns.where((r) => r.replyTo == turn.runId).firstOrNull?.startedAt ?? 0;
+    var first = 0;
+    for (final s in turn.log) {
+      final at = s['at'];
+      if (at is num && at > 0) {
+        first = at.toInt();
+        break;
+      }
+    }
+    return [began, if (remote > 0) remote, if (first > 0) first].reduce(math.min);
+  }
+
   LiveTasks liveTasksOf(ChatTurn turn) => (
         steps: turn.log,
         team: turn.team,
@@ -5576,8 +5622,12 @@ class AppController extends ChangeNotifier {
     if (hit == null) return;
     final rec = Tasks.record(
         (steps: turn.log, team: turn.team, research: turn.research != null, label: ''),
-        turn.stopped ? 'stopped' : (hit['bot'] == true ? 'done' : 'failed'),
-        plan: turn.plan);
+        turn.stopped
+            ? 'stopped'
+            : (turn.outcome == 'failed' || hit['bot'] != true ? 'failed' : 'done'),
+        plan: turn.plan,
+        startedAt: taskStartOf(turn),
+        finishedAt: DateTime.now().millisecondsSinceEpoch);
     if (rec == null) return;
     final now = _messagesOf(conv);
     final next = [for (final m in now) m.id == hit['id'] ? m.copyWith(tasks: rec) : m];
@@ -5622,7 +5672,7 @@ class AppController extends ChangeNotifier {
 
   static Map<String, dynamic>? resumeOf(TurnResult res, {bool handed = false}) {
     final token = res.resumeToken;
-    if (!res.truncated || token == null || token.isEmpty || handed) return null;
+    if (!(res.truncated || res.failed) || token == null || token.isEmpty || handed) return null;
     return {
       'token': token,
       'at': DateTime.now().millisecondsSinceEpoch,
@@ -5734,6 +5784,7 @@ class AppController extends ChangeNotifier {
       est = ChatEngine.estimate(t('Continue.'), _runModel(conv, m),
           conv: conv,
           hasRepos: reposOf(conv).isNotEmpty,
+          repos: reposOf(conv).length,
           web: webOn,
           history: ChatEngine.estHistoryOf(_messagesOf(conv)),
           summary: ChatEngine.estSummaryChars(_messagesOf(conv), catalogPricing),
@@ -5761,6 +5812,7 @@ class AppController extends ChangeNotifier {
     if (res.pendingTool != null) return 'approval';
     if (res.ask != null) return 'question';
     if (res.proposal != null) return 'approval';
+    if (res.failed) return 'failed';
     final token = res.resumeToken;
     return token != null && token.isNotEmpty ? 'paused' : 'done';
   }
@@ -5850,7 +5902,7 @@ class AppController extends ChangeNotifier {
       }
     }
     if (handed != null) return null;
-    return res.truncated ? res : null;
+    return res.truncated && !res.failed ? res : null;
   }
 
   Future<bool> _commonFailure(ChatTurn turn, ChatFailure e,
@@ -6515,7 +6567,13 @@ class AppController extends ChangeNotifier {
         turn.status = null;
         await _dropClaim(turn);
         if (!await _commonFailure(turn, e)) {
-          await _placeError(turn, e.message, retryEvent: prepared.eventId);
+          final again = e.resumeToken;
+          if (again != null && again.isNotEmpty) {
+            turn.outcome = 'failed';
+            await _heldNote(turn, e.message, again);
+          } else {
+            await _placeError(turn, e.message, retryEvent: prepared.eventId);
+          }
         }
         if (turn.phase != 'claiming') {
           _endTurn(turn);
@@ -7242,6 +7300,9 @@ class AppController extends ChangeNotifier {
     return run.taken && token is String && token.isNotEmpty;
   }
 
+  bool _carryAllowed(BackgroundRun run) =>
+      run.taken || settings.autoContinue < 0 || continueBudgetAfter(0).floor() > 0;
+
   bool _carriedLive(BackgroundRun run) =>
       _heldToken(run) &&
       turns.values.any((t) => t.conv.id == run.conv && (t.runId == run.runId || t.msgId == run.runId));
@@ -7329,7 +7390,7 @@ class AppController extends ChangeNotifier {
           final changed = moved || steps.isNotEmpty || draft != null || card.plan.isNotEmpty;
           if (moved || sealing) _kickBackground([legIdle]);
           try {
-            if (steps.isNotEmpty) card.log = [...card.log, ...Tasks.compactAll(raw)];
+            if (steps.isNotEmpty) card.log = Tasks.extend(card.log, raw);
             await noteBranchSteps(card, raw);
           } finally {
             if (changed) notifyListeners();
@@ -7673,7 +7734,7 @@ class AppController extends ChangeNotifier {
     final reason = bg is Map ? bg['reason'] : null;
     final blocked = run.last['noCredits'] == true ||
         run.last['capExceeded'] == true ||
-        reason == 'credits';
+        (reason == 'credits' && settings.autoContinue >= 0);
     final state = over
         ? live
         : end == 'stopped'
@@ -7690,23 +7751,43 @@ class AppController extends ChangeNotifier {
     if (state == null || !all) return;
     final shown = _bgCards[run.runId];
     final halted = (shown?.stopped ?? false) || _stoppedRuns.contains(run.runId);
+    final checkpoint = run.last['checkpointed'] == true;
     final carry = token != null &&
         !blocked &&
         !halted &&
-        (run.taken || continueBudgetAfter(0).floor() > 0) &&
+        _carryAllowed(run) &&
         !turns.values.any((t) =>
             t.conv.id == conv.id &&
             (t.runId == run.runId || t.msgId == run.runId));
-    final plain = !blocked && reason != 'legs' && reason != 'time';
+    final plain = !blocked && (checkpoint || (reason != 'legs' && reason != 'time'));
     final said = halted && !over
         ? BackgroundJobs.endNote('stopped')
         : BackgroundJobs.endNote(token != null ? 'parked' : state, body: run.last);
+    final saved = r['resumeToken'];
+    final again = live == 'failed' && !halted && r['resumable'] == true && saved is String && saved.isNotEmpty
+        ? <String, dynamic>{'token': saved, 'at': DateTime.now().millisecondsSinceEpoch, 'research': r['kind'] == 'research'}
+        : null;
+    final latest = _messagesOf(conv).where((m) => m.role == ChatRole.bot && m.replyTo == run.runId).lastOrNull;
+    final onNote = again != null && latest == null;
+    if (again != null && latest != null && !latest.resumeFresh) await _setResume(conv, latest.id, again);
+    final owed = run.last['held'];
+    final broke = run.last['noCredits'] == true;
+    final topUp = broke && !halted && owed is String && owed.isNotEmpty
+        ? <String, dynamic>{'token': owed, 'at': DateTime.now().millisecondsSinceEpoch, 'research': r['kind'] == 'research'}
+        : checkpoint && !carry && !halted && token != null
+            ? <String, dynamic>{'token': token, 'at': DateTime.now().millisecondsSinceEpoch, 'research': run.last['research'] == true}
+            : null;
     if (said != null && !(carry && plain)) {
-      await note(said, conv: conv, replyTo: run.runId);
+      await note(said,
+          conv: conv,
+          replyTo: run.runId,
+          resume: onNote ? again : topUp,
+          credit: broke ? const CreditNote('out', pro: true).toJson() : null);
     }
     if (_checksWanted) await DoneSince.markSeen(store, [run.runId]);
     if (shown != null) {
       _unwatchRun(shown);
+      if (live == 'failed') shown.outcome = 'failed';
       await _keepTasks(shown);
     }
     if (carry && _heldToken(run)) {
@@ -7720,9 +7801,10 @@ class AppController extends ChangeNotifier {
     await _dropBackground(run);
     if (carry) {
       unawaited(_resumeLive(conv, token,
-          research: paused?.resume?['research'] == true,
+          research: paused?.resume?['research'] == true || (checkpoint && run.last['research'] == true),
           link: run.runId,
           manual: false,
+          server: checkpoint,
           held: paused));
     }
   }
@@ -7757,17 +7839,26 @@ class AppController extends ChangeNotifier {
                       ? 'paused'
                       : null;
       final own = back && run.claimed.isEmpty && _unanswered(conv, run);
+      final checkpoint = !back &&
+          last &&
+          !halted &&
+          seen['checkpointed'] == true &&
+          end == 'paused' &&
+          token.isNotEmpty &&
+          settings.autoContinue < 0;
       run.last = {
         if (bg is Map) 'background': bg,
         'end': ?end,
         if (end == 'paused' && token.isNotEmpty) 'resume': token,
-        if (back && res.research) 'research': true,
+        if ((back || checkpoint) && res.research) 'research': true,
         if (own) 'own': true,
+        if (checkpoint) 'checkpointed': true,
       };
       if (back) {
         run.taken = true;
         return;
       }
+      if (checkpoint) return;
       var reply = _replyOf(shadow, res, handed: handed);
       if (reply.resume == null && stopped && token.isNotEmpty) {
         reply = reply.copyWith(resume: {
@@ -7789,6 +7880,7 @@ class AppController extends ChangeNotifier {
         if (data['noCredits'] == true) 'noCredits': true,
         if (data['capExceeded'] == true) 'capExceeded': true,
         if (data['background'] is Map) 'background': data['background'],
+        if (data['noCredits'] == true && (e.resumeToken ?? '').isNotEmpty) 'held': e.resumeToken,
       };
       if (data['noCredits'] == true || data['capExceeded'] == true) return;
       await note(e.message, conv: conv, replyTo: run.runId);
@@ -7823,13 +7915,27 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> setScheduleDailyCap(int credits) async {
-    settings.scheduleDailyCap = credits.clamp(1, 10000);
+    settings.scheduleDailyCap = credits == ServerSchedules.dailyUnlimited ? credits : credits.clamp(1, 10000);
     await _storeSettings();
     notifyListeners();
-    final held = schedules.where((s) => s.server != null).firstOrNull;
-    if (held != null && settings.serverSchedules) {
-      unawaited(saveServerSchedule(held, held.server));
-    }
+    if (!settings.serverSchedules) return;
+    final cap = settings.scheduleDailyCap;
+    final held = schedules
+        .where((s) =>
+            s.server == 'run' &&
+            s.enabled &&
+            s.serverSha != null &&
+            !s.serverOff &&
+            (cap == ServerSchedules.dailyUnlimited || s.serverCap <= cap))
+        .toList();
+    if (held.isEmpty) return;
+    unawaited(() async {
+      for (final s in held) {
+        try {
+          await saveServerSchedule(s, s.server);
+        } catch (_) {}
+      }
+    }());
   }
 
   Future<String> toggleSchedule(Schedule s) async {
@@ -8503,6 +8609,7 @@ class AppController extends ChangeNotifier {
           ChatEngine.estimate(body, model,
               conv: conv,
               hasRepos: reposOf(conv).isNotEmpty,
+              repos: reposOf(conv).length,
               web: webOn,
               history: ChatEngine.estHistoryOf(_messagesOf(conv)),
               summary: ChatEngine.estSummaryChars(_messagesOf(conv), catalogPricing),
@@ -8654,6 +8761,7 @@ class AppController extends ChangeNotifier {
     return ChatEngine.estimate(body, model ?? modelOf(conv),
         conv: conv,
         hasRepos: reposOf(conv).isNotEmpty,
+        repos: reposOf(conv).length,
         web: webOn,
         history: ChatEngine.estHistoryOf(msgs),
         summary: ChatEngine.estSummaryChars(msgs, catalogPricing),
@@ -8798,6 +8906,7 @@ class AppController extends ChangeNotifier {
         free: null,
         truncated: true,
         capStopped: false,
+        failed: false,
         resumeToken: token,
         nextReserve: 0,
         checkpoint: null,
@@ -8820,7 +8929,7 @@ class AppController extends ChangeNotifier {
 
   bool canCarryOn(ChatMessage m, {Conversation? conv}) {
     final c = conv ?? current;
-    if (c == null || m.role != ChatRole.bot || !m.resumeFresh) return false;
+    if (c == null || (m.role != ChatRole.bot && m.role != ChatRole.note) || !m.resumeFresh) return false;
     if (m.pendingTool != null || m.ask != null || m.proposal != null) return false;
     final link = m.replyTo;
     if (link == null) {
@@ -8861,6 +8970,7 @@ class AppController extends ChangeNotifier {
       {required bool research,
       required String? link,
       required bool manual,
+      bool server = false,
       ChatMessage? held,
       ChatTurn? card,
       BackgroundRun? taken}) async {
@@ -8873,7 +8983,7 @@ class AppController extends ChangeNotifier {
     final turn = ChatTurn(conv, askId: askId, msgId: link);
     turn.sent = true;
     turn.manual = manual || taken != null;
-    turn.noBackground = !manual || taken != null;
+    turn.noBackground = !server && (!manual || taken != null);
     turn.ownLeg = taken != null && taken.last['own'] == true;
     turn.lastReplyId = held?.id;
     turn.model = card != null
@@ -8966,9 +9076,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     if (!turn.noBackground) await _askBackgroundOnce(turn, model ?? modelOf(conv));
-    var left = research != null
-        ? double.infinity
-        : continueBudgetAfter(turn.continuedSpend);
+    var left = _carryLeft(turn);
     if (turn.manual && left <= 0) left = double.infinity;
     Map<String, dynamic> paused(String token) => {
           'token': token,
@@ -9023,7 +9131,18 @@ class AppController extends ChangeNotifier {
           _startClaim(turn);
           return;
         }
+        if (e.noCredits) {
+          _creditBalance(e.pro, e.balance, anonKey: conv.anon, anonPk: conv.anonPk);
+          turn.outcome = 'paused';
+          await _heldNote(turn, e.message, e.resumeToken, credit: outOfCredits(e));
+          return;
+        }
         final again = e.resumeToken;
+        if (stall == null && !e.busy && again != null && again.isNotEmpty) {
+          turn.outcome = 'failed';
+          await _heldNote(turn, e.message, again);
+          return;
+        }
         if (stall != null &&
             again != null &&
             again.isNotEmpty &&
@@ -9058,6 +9177,7 @@ class AppController extends ChangeNotifier {
               conv: conv, replyTo: _linkOf(turn));
           return;
         }
+        turn.outcome = 'failed';
         await _setResume(conv, turn.lastReplyId);
         await note(e.message, conv: conv, replyTo: _linkOf(turn));
         return;
@@ -9065,6 +9185,7 @@ class AppController extends ChangeNotifier {
         _stopWatching(turn);
         turn.status = null;
         if (turn.stopped) return;
+        turn.outcome = 'failed';
         await _setResume(conv, turn.lastReplyId);
         await note(t('Could not carry on from there.'), conv: conv, replyTo: _linkOf(turn));
         return;
@@ -9148,10 +9269,9 @@ class AppController extends ChangeNotifier {
         await _trackBackground(turn, handed);
         return;
       }
+      if (next.failed) return;
 
-      left = research != null
-          ? double.infinity
-          : continueBudgetAfter(turn.continuedSpend);
+      left = _carryLeft(turn);
       token = next.truncated ? next.resumeToken : null;
       stall = stallWait(
           stalled: next.stalled,
@@ -9849,6 +9969,7 @@ class AppController extends ChangeNotifier {
   CostEstimate _estimateWith(String text, String wire) => ChatEngine.estimate(text, activeModel,
       conv: current,
       hasRepos: activeRepos.isNotEmpty,
+      repos: activeRepos.length,
       pricing: catalogPricing,
       history: ChatEngine.estHistoryOf(messages),
       summary: ChatEngine.estSummaryChars(messages, catalogPricing),

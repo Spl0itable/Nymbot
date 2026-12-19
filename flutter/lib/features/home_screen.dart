@@ -2562,14 +2562,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         steps: run.steps,
       );
     } else {
-      final status = TypingIndicator(
-        label: run.status ??
-            (app.reposOf(run.conv).isNotEmpty && app.modelOf(run.conv) != null
-                ? t('Nymbot is reading your repositories')
-                : t('Nymbot is thinking')),
-        showAvatar: app.settings.avatars,
-        steps: _progressLines(run.steps),
-      );
+      final legs = app.reposOf(run.conv).isNotEmpty || app.connectorsOf(run.conv).isNotEmpty;
+      final label = run.status ??
+          (app.reposOf(run.conv).isNotEmpty && app.modelOf(run.conv) != null
+              ? t('Nymbot is reading your repositories')
+              : t('Nymbot is thinking'));
+      final Widget status = timedSteps(run.steps)
+          ? ElapsedTicker(
+              active: true,
+              builder: (context, now) => TypingIndicator(
+                label: label,
+                showAvatar: app.settings.avatars,
+                steps: timedProgressLines(run.steps, now: now, legs: legs),
+              ),
+            )
+          : TypingIndicator(
+              label: label,
+              showAvatar: app.settings.avatars,
+              steps: _progressLines(run.steps, legs: legs),
+            );
       final partial = run.draft?.trim() ?? '';
       if (partial.isEmpty) {
         progress = status;
@@ -2791,11 +2802,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ? RunCapActions(message: m)
                     : m.role == ChatRole.bot && m.steerOffer != null
                         ? SteerOfferActions(message: m)
-                        : carries
-                            ? CarryOnActions(message: m)
-                            : credit != null
-                                ? CreditActions(message: m, note: credit)
-                                : null;
+                        : carries && credit != null
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  CreditActions(message: m, note: credit),
+                                  CarryOnActions(message: m),
+                                ],
+                              )
+                            : carries
+                                ? CarryOnActions(message: m)
+                                : credit != null
+                                    ? CreditActions(message: m, note: credit)
+                                    : null;
             final out = KeyedSubtree(
               key: key,
               child: extra == null
@@ -4187,10 +4207,10 @@ class _FadedChatListState extends State<_FadedChatList> {
 }
 
 /// Steps that still say something new, never the same line twice in a row.
-List<String> _progressLines(List<TurnStep> steps) {
+List<String> _progressLines(List<TurnStep> steps, {bool legs = false}) {
   final out = <String>[];
   for (final s in trimProgress(steps)) {
-    final line = progressLine(s);
+    final line = progressLine(s, legs: legs);
     if (line.isEmpty || (out.isNotEmpty && out.last == line)) continue;
     out.add(line);
   }

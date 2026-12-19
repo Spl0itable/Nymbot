@@ -119,7 +119,7 @@ class _BackgroundSettingsState extends State<BackgroundSettings> {
             items: [
               for (final n in ServerSchedules.dailyCaps)
                 DropdownMenuItem(
-                    value: n, child: Text(t('{n} credits', {'n': n}))),
+                    value: n, child: Text(ServerSchedules.dailyLabel(n))),
             ],
             onChanged: (v) => app.setScheduleDailyCap(v ?? ServerSchedules.defaultDaily),
           ),

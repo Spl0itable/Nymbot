@@ -417,6 +417,7 @@ export async function runResearch(deps, input) {
       outputTokens,
       usage,
       truncated: true,
+      failed: why === "failed" || undefined,
       state
     };
   };

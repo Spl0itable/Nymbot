@@ -18,6 +18,8 @@
     const SLOTTED = new Set(['pm']);
     const RUN_LIMIT = 3;
     const RUN_CEILING = 10;
+    const RUN_UNLIMITED = -1;
+    const RUN_UNLIMITED_MAX = 50;
 
     const BUSY_STATUS = new Set([429, 503, 529]);
     const BUSY_TEXT = /rate[- ]?limit|too many requests|overloaded|over capacity|no capacity|try again later|temporarily unavailable/i;
@@ -30,10 +32,17 @@
         return pools.get(k);
     }
 
+    function runsAllowed(raw) {
+        const n = Number(raw);
+        if (n === RUN_UNLIMITED) return RUN_UNLIMITED_MAX;
+        if (!Number.isFinite(n)) return RUN_LIMIT;
+        return Math.max(1, Math.min(RUN_CEILING, Math.floor(n)));
+    }
+
     function runLimit() {
         let n = RUN_LIMIT;
         try { n = Number(Api.runLimit()) || RUN_LIMIT; } catch (_) { n = RUN_LIMIT; }
-        return Math.max(1, Math.min(RUN_CEILING, Math.floor(n)));
+        return runsAllowed(n);
     }
 
     function pump(key) {
@@ -253,6 +262,9 @@
         runLimit: () => RUN_LIMIT,
         RUN_LIMIT,
         RUN_CEILING,
+        RUN_UNLIMITED,
+        RUN_UNLIMITED_MAX,
+        runsAllowed,
 
         inFlight() {
             let busy = 0;

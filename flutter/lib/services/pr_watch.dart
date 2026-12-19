@@ -8,6 +8,7 @@ class PrWatch {
   static const fixModes = ['off', 'ask', 'auto'];
   static const fixDefault = 'ask';
   static const capDefault = 20;
+  static const capUnlimited = -1;
   static const capChoices = [5, 10, 20, 50, 100];
   static const max = 5;
   static const listEvery = Duration(milliseconds: 120000);
@@ -55,6 +56,7 @@ class PrWatch {
 
   static int fixCap(Object? raw) {
     final n = raw is num ? raw : (raw is String ? num.tryParse(raw) : null);
+    if (n == capUnlimited) return capUnlimited;
     if (n == null || !n.isFinite || n <= 0 || n > 1000) return capDefault;
     return n.toInt();
   }
@@ -124,7 +126,7 @@ class PrWatch {
         'sha': _sha.hasMatch(sha) ? sha : '',
         'thread': _hex64.hasMatch(thread ?? '') ? thread : '',
         'fix': mode != 'off' && m.isEmpty ? 'off' : mode,
-        'cap': cap != null && cap > 0 ? cap : capDefault,
+        'cap': cap == capUnlimited ? capUnlimited : (cap != null && cap > 0 ? cap : capDefault),
         'model': mode != 'off' ? m : '',
         'planFirst': const ['always', 'changing', 'never'].contains(planFirst) ? planFirst : 'changing',
         'push': ?push,
@@ -172,7 +174,11 @@ class PrWatch {
   static String encodeRecords(List<Map<String, dynamic>> list) => jsonEncode(
       list.length > recordsMax ? list.sublist(list.length - recordsMax) : list);
 
-  static String fixHint(String branch, int cap) => t(
+  static String capLabel(int n) => n == capUnlimited ? t('No cap') : '$n';
+
+  static String fixHint(String branch, int cap) => cap == capUnlimited
+      ? ''
+      : t(
       'Nymbot can try a fix on {branch}. It goes through your plan setting and spends at most {n} credits.',
       {'branch': branch, 'n': cap});
 

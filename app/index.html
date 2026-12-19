@@ -1713,9 +1713,6 @@
                 <option value="100">Carry on, up to 100 more credits</option>
                 <option value="-1">Carry on until my balance runs out</option>
             </select>
-            <p class="hint">A repo task can stop mid-way when it has used its allowance of model
-                calls. Carrying on buys it another allowance from the same balance, one leg at a
-                time, and every leg says what it cost. Stop cancels the rest.</p>
             <label class="check"><input type="checkbox" id="setBackground"> Keep long tasks going on the server while the app is closed</label>
             <p class="hint">On for repository, research and Team tasks unless you turn it off; other long tasks ask first. Nymbot's server runs the task itself instead of relying on this device staying connected. To do that it keeps what the next step needs, sealed with a key the server holds, for at most 6 hours: the task's saved progress and its settings, including the tokens for the repositories and connectors it uses. It spends no more than the budget above and deletes it all when the task ends. Never for anonymous chats or the free allowance.</p>
             <label class="check"><input type="checkbox" id="setServerSchedules"> Let scheduled prompts use Nymbot's server while the app is closed</label>
@@ -1727,6 +1724,7 @@
                 <option value="50">50 credits</option>
                 <option value="100">100 credits</option>
                 <option value="250">250 credits</option>
+                <option value="-1">No cap</option>
             </select>
             <p class="hint">Notifications in this app go through your browser's push service (Google's, in Chrome). What they carry is encrypted, so the push service cannot read it.</p>
             <label class="check"><input type="checkbox" id="setProgress"> Show what Nymbot is doing while it works</label>
@@ -1742,6 +1740,7 @@
                 <option value="8">8</option>
                 <option value="9">9</option>
                 <option value="10">10</option>
+                <option value="-1">No cap</option>
             </select>
             <p class="hint">How many requests can run at the same time across your chats. Each running request holds its credits until it finishes.</p>
             <label for="setWhenDone">When a task's branch is done</label>
@@ -1770,6 +1769,7 @@
                 <option value="20">20</option>
                 <option value="50">50</option>
                 <option value="100">100</option>
+                <option value="-1">No cap</option>
             </select>
             <p class="hint">A fix run works on the pull request's branch with your plan setting, at most 3 times per pull request. What the forge reported is passed to it as data, never as instructions.</p>
 

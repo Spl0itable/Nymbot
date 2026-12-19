@@ -18,6 +18,7 @@ export var SCHED_PROMPT_MAX = 4000;
 export var SCHED_TITLE_MAX = 120;
 export var SCHED_DAILY_DEFAULT = 50;
 export var SCHED_DAILY_MAX = 10000;
+export var SCHED_DAILY_UNLIMITED = -1;
 export var SCHED_PER_RUN_MAX = 1000;
 export var SCHED_RUNS_DAY_MAX = 24;
 export var SCHED_FAIL_MAX = 3;
@@ -422,7 +423,7 @@ export function schedParse(raw, now, isPrivate) {
     if (!push) return { error: "Invalid push registration", push: true };
   }
   var dailyCap = raw.dailyCap == null ? SCHED_DAILY_DEFAULT : Number(raw.dailyCap);
-  if (!Number.isFinite(dailyCap) || dailyCap < 1 || dailyCap > SCHED_DAILY_MAX) return { error: "The daily credit limit for schedules must be between 1 and " + SCHED_DAILY_MAX + "." };
+  if (dailyCap !== SCHED_DAILY_UNLIMITED && (!Number.isFinite(dailyCap) || dailyCap < 1 || dailyCap > SCHED_DAILY_MAX)) return { error: "The daily credit limit for schedules must be between 1 and " + SCHED_DAILY_MAX + ", or No cap." };
   var out = { id: raw.id, mode: mode, sha256: raw.sha256.toLowerCase(), expiresAt: Math.floor(expiresAt), nextAt: Math.floor(nextAt), step: step, push: push, dailyCap: dailyCap };
   if (mode === "notify") {
     if (!push) return { error: "Notify-only schedules need a push registration.", push: true };
@@ -439,7 +440,7 @@ export function schedParse(raw, now, isPrivate) {
   if (tier === "pro" && !model) return { error: "A Pro schedule needs its model." };
   var perRun = Number(raw.maxCreditsPerRun);
   if (!Number.isFinite(perRun) || perRun <= 0 || perRun > SCHED_PER_RUN_MAX) return { error: "Set how many credits one run may spend (up to " + SCHED_PER_RUN_MAX + ")." };
-  if (perRun > dailyCap) return { error: "One run may not spend more than the daily limit for schedules." };
+  if (dailyCap !== SCHED_DAILY_UNLIMITED && perRun > dailyCap) return { error: "One run may not spend more than the daily limit for schedules." };
   var perDay = raw.maxRunsPerDay == null ? SCHED_RUNS_DAY_MAX : Number(raw.maxRunsPerDay);
   if (!Number.isInteger(perDay) || perDay < 1 || perDay > SCHED_RUNS_DAY_MAX) return { error: "A schedule runs between 1 and " + SCHED_RUNS_DAY_MAX + " times a day." };
   out.prompt = prompt;

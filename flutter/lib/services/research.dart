@@ -123,6 +123,7 @@ class Research {
             0,
         of: (s['of'] as num?)?.toInt() ?? 0,
         flag: s['news'] == true,
+        at: ChatEngine.stepAt(s),
       );
 
   static String stepLine(TurnStep step) {

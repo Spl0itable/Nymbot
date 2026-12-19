@@ -4,6 +4,7 @@
     const HEX = /^[0-9a-f]{64}$/;
     const CHAT_RE = /^[A-Za-z0-9_-]{1,64}$/;
     const MAX_LEGS = 40;
+    const MAX_GRANT_CREDITS = 100000;
     const WINDOW_MS = 6 * 3600000;
     const KEEP_MS = WINDOW_MS + 24 * 3600000;
     const SCHED_MS = 90 * 86400000;
@@ -81,8 +82,17 @@
             if (!this.wanted(ui, conv, o)) return null;
             if (!this.eligible(ui, conv) || !this.paidFor(ui, conv)) return null;
             if (o.research || o.team) return { maxLegs: MAX_LEGS, follow: true };
+            if (this.untilBroke(ui)) return { maxCredits: MAX_GRANT_CREDITS, maxLegs: MAX_LEGS, follow: true };
             const credits = this.budget(ui, turn);
             return credits >= 1 ? { maxCredits: credits, maxLegs: MAX_LEGS, follow: true } : null;
+        },
+
+        untilBroke(ui) {
+            return (Number(ui.settings.autoContinue) || 0) < 0;
+        },
+
+        carriesOn(ui, turn) {
+            return this.untilBroke(ui) || this.budget(ui, turn) > 0;
         },
 
         async grantWithPush(ui, conv, turn, opts) {
@@ -260,7 +270,12 @@
                 if (done === null) return { held: true };
                 const ended = done && done.status === 200 && done.data && Array.isArray(done.data.runs) ? done.data.runs : null;
                 const end = ended ? ended.find(r => r && r.replyTo === rec.runId) : null;
-                if (end) return { state: String(end.state || ''), legs: this.legIds(end.legs), listed: false, log: end.log };
+                if (end) {
+                    return {
+                        state: String(end.state || ''), legs: this.legIds(end.legs), listed: false, log: end.log,
+                        resumeToken: end.resumable && typeof end.resumeToken === 'string' ? end.resumeToken : null
+                    };
+                }
                 return runs || ended ? { state: '', legs: [], listed: false } : null;
             } catch (_) {
                 return null;
@@ -342,7 +357,7 @@
             const data = res.data || {};
             if (res.status === 202 || data.pending) return { wait: true };
             if (res.status === 404 || data.unknown) return { skip: true };
-            if (data.noCredits) return { end: 'nocredits' };
+            if (data.noCredits) return { end: 'nocredits', token: data.resumable && data.resumeToken ? String(data.resumeToken) : null };
             if (data.capExceeded) return { end: 'capexceeded' };
             if (!data.event) return res.status >= 500 || res.status === 0 ? { wait: true } : { skip: true };
             const conv = Store().conversation(rec.convId);
@@ -359,7 +374,10 @@
             if (turn.stopped) return { wait: true };
             if (next.stopped) return { end: 'stopped' };
             this.legLanded(ui, turn);
-            const handBack = !!(data.background && data.background.state === 'paused' && next.resumeToken && !String(next.reply || '').trim());
+            const pausedNow = !!(data.background && data.background.state === 'paused');
+            const checkpoint = pausedNow && data.checkpointed === true && !!next.resumeToken && !turn.noCarry
+                && ['legs', 'time'].includes(String(data.background.reason || '')) && this.untilBroke(ui);
+            const handBack = checkpoint || !!(pausedNow && next.resumeToken && !String(next.reply || '').trim());
             if (handBack) {
                 if (turn.noCarry || !(at && at.last)) return { more: true };
                 if (!(await this.own(turn, rec.runId)) || turn.stopped) return { wait: true };
@@ -368,12 +386,14 @@
             } else {
                 ui.placeLeg(turn, conv, next);
             }
+            if (next.failed) return { end: 'failed', next };
             if (data.expired === true) return { end: 'expired', next };
             if (next.ask && next.ask.runId) return { end: 'question', next };
             if (next.proposal && next.proposal.runId) return { end: 'question', next, plan: true };
             if (next.background) return { more: true };
             if (next.pendingTool) return { end: 'approval', next };
             const paused = data.background && data.background.state === 'paused' ? String(data.background.reason || '') : '';
+            if (checkpoint) return { end: 'paused', reason: paused, next, checkpoint: true };
             if (paused || next.capStopped) return { end: 'paused', reason: paused, next };
             if (next.resumeToken) return { end: 'paused', reason: '', next };
             return { end: 'done', next };
@@ -418,7 +438,7 @@
                 if (turn.stopped || end || waiting) continue;
                 idle = seen.state === 'done' && !seen.legs.length ? idle + 1 : 0;
                 if (seen.state === 'expired') end = { end: 'expired' };
-                else if (seen.state === 'failed') end = { end: 'failed' };
+                else if (seen.state === 'failed') end = { end: 'failed', token: seen.resumeToken || null };
                 else if (seen.state === 'stopped') end = { end: 'stopped' };
                 else if (seen.state === 'done' && seen.legs.length) end = { end: 'done' };
                 else if (idle >= 2) end = { end: 'over' };
@@ -461,16 +481,20 @@
                     turn.outcome = 'stopped';
                     return;
                 case 'failed':
-                case 'lost':
+                case 'lost': {
                     turn.outcome = 'failed';
-                    ui.runNote(turn, t('That task failed in the background. Nothing more was charged.'));
+                    const token = (got.next && got.next.resumeToken) || got.token || null;
+                    if (token) this.holdToken(ui, turn, token, !!(turn.takenResearch || turn.research));
+                    if (!got.next) ui.runNote(turn, t('That task failed in the background. Nothing more was charged.'));
                     return;
+                }
                 case 'stopped':
                     turn.outcome = 'stopped';
                     ui.runNote(turn, t('Stopped.'));
                     return;
                 case 'nocredits':
                     turn.outcome = 'paused';
+                    if (got.token) this.holdToken(ui, turn, got.token, !!(turn.takenResearch || turn.research));
                     ui.runNote(turn, t('Paused in the background: you are out of credits. Top up, then ask it to carry on.'), null,
                         { offer: [ui.chatModel(Store().conversation(turn.convId) || ui.conv || {}).pro ? 'add-pro' : 'add-standard'] });
                     return;
@@ -485,6 +509,15 @@
                     return;
                 default:
                     break;
+            }
+            if (got.reason === 'credits' && this.untilBroke(ui)) {
+                await this.finish(ui, turn, { end: 'nocredits', token: (got.next && got.next.resumeToken) || got.token || null });
+                return;
+            }
+            if (got.checkpoint && got.next && got.next.resumeToken && this.untilBroke(ui)) {
+                const research = !!(got.next.research || turn.takenResearch || turn.research);
+                await ui.continueRun(turn, research && !got.next.research ? Object.assign({}, got.next, { research: true }) : got.next);
+                return;
             }
             turn.outcome = 'paused';
             const why = {
@@ -501,9 +534,9 @@
                 if (turn.taken) turn.background = false;
                 if (own && !(ui.continueBudget(turn) > 0)) turn.manual = true;
                 await ui.continueRun(turn, research && !next.research ? Object.assign({}, next, { research: true }) : next);
-            } else if (!why && next && next.resumeToken) {
+            } else if (next && next.resumeToken && (!why || got.checkpoint)) {
                 if (turn.taken) this.holdToken(ui, turn, next.resumeToken, research);
-                ui.runNote(turn, t('Paused. Open the chat to carry on.'));
+                if (!why) ui.runNote(turn, t('Paused. Open the chat to carry on.'));
             }
         },
 
@@ -594,9 +627,14 @@
             return ui.settings.serverSchedules === true;
         },
 
-        dailyCap(ui) {
-            const n = Number(ui.settings.scheduleDailyCap);
+        capOf(raw) {
+            const n = Number(raw);
+            if (n === -1) return -1;
             return n >= 1 && n <= 10000 ? Math.floor(n) : 50;
+        },
+
+        dailyCap(ui) {
+            return this.capOf(ui.settings.scheduleDailyCap);
         },
 
         runsOnServer(ui, entry) {
@@ -691,6 +729,16 @@
             } catch (_) {
                 return false;
             }
+        },
+
+        async recap(ui) {
+            if (!this.schedulesOn(ui)) return 0;
+            let n = 0;
+            for (const s of Store().schedules().filter(x => x.serverSha && x.server === 'run' && !x.serverOff)) {
+                const got = await this.put(ui, s, s.server, s.serverCap).catch(() => null);
+                if (got && got.ok) n++;
+            }
+            return n;
         },
 
         dropServer(entry) {

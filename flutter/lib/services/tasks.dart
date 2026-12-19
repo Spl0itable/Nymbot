@@ -26,7 +26,9 @@ class TaskItem {
       this.group = false,
       this.question = false,
       this.planned = false,
-      this.run})
+      this.run,
+      this.at = 0,
+      this.end = 0})
       : children = children ?? [];
 
   String label;
@@ -41,6 +43,8 @@ class TaskItem {
   final bool question;
   final bool planned;
   Map<String, dynamic>? run;
+  int at;
+  int end;
 }
 
 class TaskGroup {
@@ -54,6 +58,8 @@ class TaskGroup {
     this.plan = const [],
     this.note,
     this.run,
+    this.startedAt = 0,
+    this.endedAt = 0,
   });
 
   final String id;
@@ -66,6 +72,8 @@ class TaskGroup {
   final String? note;
 
   final String? run;
+  final int startedAt;
+  final int endedAt;
 }
 
 class Tasks {
@@ -73,7 +81,7 @@ class Tasks {
 
   static const _kinds = {'team', 'research', 'tool', 'connector', 'server-run', 'search', 'page'};
   static const _text = ['stage', 'text', 'query', 'host', 'tool', 'target', 'connector', 'image', 'command', 'model'];
-  static const _numbers = ['lane', 'credits', 'code', 'subs', 'queries', 'found', 'sources', 'workers', 'ms', 'round'];
+  static const _numbers = ['lane', 'credits', 'code', 'subs', 'queries', 'found', 'sources', 'workers', 'ms', 'round', 'at', 'endAt'];
   static const maxSteps = 160;
   static const _headSteps = 40;
   static const _maxWorkers = 4;
@@ -107,6 +115,28 @@ class Tasks {
   static List<Map<String, dynamic>> compactAll(List<Object?> steps) =>
       steps.map(compact).whereType<Map<String, dynamic>>().toList();
 
+  static int _ms(Object? v) => v is num && v.isFinite && v > 0 ? v.toInt() : 0;
+
+  static List<Map<String, dynamic>> extend(List<Map<String, dynamic>> log, List<Object?> raw) {
+    final out = [...log];
+    for (final s in raw) {
+      final at = s is Map ? _ms(s['at']) : 0;
+      if (at > 0 && out.isNotEmpty && _ms(out.last['at']) > 0 && _ms(out.last['endAt']) == 0) {
+        out[out.length - 1] = {...out.last, 'endAt': at};
+      }
+      final kept = compact(s);
+      if (kept != null) out.add(kept);
+    }
+    return out;
+  }
+
+  static List<Map<String, dynamic>> _closed(List<Map<String, dynamic>> steps, int end) {
+    if (end <= 0 || steps.isEmpty) return steps;
+    final last = steps.last;
+    if (_ms(last['at']) == 0 || _ms(last['endAt']) > 0) return steps;
+    return [...steps.sublist(0, steps.length - 1), {...last, 'endAt': end}];
+  }
+
   static List<Map<String, dynamic>> _bounded(List<Map<String, dynamic>> list) {
     if (list.length <= maxSteps) return list;
     return [...list.sublist(0, _headSteps), ...list.sublist(list.length - (maxSteps - _headSteps))];
@@ -120,8 +150,8 @@ class Tasks {
   }
 
   static Map<String, dynamic>? record(LiveTasks live, String end,
-      {List<Map<String, dynamic>> plan = const []}) {
-    final steps = _bounded(live.steps);
+      {List<Map<String, dynamic>> plan = const [], int startedAt = 0, int finishedAt = 0}) {
+    final steps = _bounded(_closed(live.steps, finishedAt));
     final mode = modeOf(live.team, live.research, steps);
     if (steps.isEmpty && mode == 'chat' && plan.isEmpty) return null;
     final workers = (live.team?['workers'] as num?)?.floor() ?? 0;
@@ -132,6 +162,8 @@ class Tasks {
       'steps': steps,
       if (workers > 0) 'workers': workers > _maxWorkers ? _maxWorkers : workers,
       if (plan.isNotEmpty) 'plan': plan,
+      if (startedAt > 0 && finishedAt >= startedAt) 'startedAt': startedAt,
+      if (startedAt > 0 && finishedAt >= startedAt) 'finishedAt': finishedAt,
     };
   }
 
@@ -160,13 +192,23 @@ class Tasks {
     ];
   }
 
-  static ({String mode, String end, List<Map<String, dynamic>> steps, int workers})? normalize(Object? raw) {
+  static ({String mode, String end, List<Map<String, dynamic>> steps, int workers, int startedAt, int finishedAt})?
+      normalize(Object? raw) {
     if (raw is! Map || raw['steps'] is! List) return null;
     final mode = const ['team', 'research', 'repo', 'chat'].contains(raw['mode']) ? raw['mode'] as String : 'chat';
     final end = const ['done', 'stopped', 'failed'].contains(raw['end']) ? raw['end'] as String : 'done';
     final steps = _bounded(compactAll(raw['steps'] as List));
     final w = (raw['workers'] as num?)?.floor() ?? 0;
-    return (mode: mode, end: end, steps: steps, workers: w < 0 ? 0 : (w > _maxWorkers ? _maxWorkers : w));
+    final began = _ms(raw['startedAt']);
+    final ended = _ms(raw['finishedAt']);
+    return (
+      mode: mode,
+      end: end,
+      steps: steps,
+      workers: w < 0 ? 0 : (w > _maxWorkers ? _maxWorkers : w),
+      startedAt: began > 0 && ended >= began ? began : 0,
+      finishedAt: began > 0 && ended >= began ? ended : 0,
+    );
   }
 
   static Map<String, dynamic>? target(List<ChatMessage> list, DateTime since) {
@@ -433,10 +475,12 @@ class Tasks {
     final runs = <TaskItem>[];
     for (final s in steps) {
       final kind = s['kind'];
+      final at = _ms(s['at']);
+      final until = _ms(s['endAt']);
       if (kind == 'server-run') {
         if (s['stage'] == 'start') {
           final run = <String, dynamic>{'image': s['image'], 'command': s['command']};
-          final it = TaskItem(_runLabel(run), 'active', run: run, detail: '${s['image'] ?? ''}');
+          final it = TaskItem(_runLabel(run), 'active', run: run, detail: '${s['image'] ?? ''}', at: at);
           runs.add(it);
           out.add(it);
         } else if (s['stage'] == 'done') {
@@ -446,6 +490,7 @@ class Tasks {
           it.run!.addAll({'code': s['code'], 'ms': s['ms'], 'credits': s['credits']});
           it.state = s['code'] == null || s['code'] == 0 ? 'done' : 'failed';
           it.detail = _runDetail(it.run!);
+          if (it.at > 0) it.end = at;
         }
         continue;
       }
@@ -454,14 +499,22 @@ class Tasks {
         final tool = '${s['tool'] ?? ''}';
         if (out.isNotEmpty && out.last.tool == tool && out.last.run == null) {
           if (target.isNotEmpty && !out.last.children.contains(target)) out.last.children.add(target);
+          if (out.last.at == 0) out.last.at = at;
+          out.last.end = until;
           continue;
         }
-        out.add(TaskItem(toolLabel(tool), 'done', tool: tool, children: target.isEmpty ? [] : [target]));
+        out.add(TaskItem(toolLabel(tool), 'done',
+            tool: tool, children: target.isEmpty ? [] : [target], at: at, end: until));
         continue;
       }
       final line = progressLine(ChatEngine.turnStep(s));
-      if (line.isEmpty || (out.isNotEmpty && out.last.label == line)) continue;
-      out.add(TaskItem(line, 'done'));
+      if (line.isEmpty) continue;
+      if (out.isNotEmpty && out.last.label == line) {
+        if (out.last.at == 0) out.last.at = at;
+        out.last.end = until;
+        continue;
+      }
+      out.add(TaskItem(line, 'done', at: at, end: until));
     }
     final kept = m?.serverRuns ?? const <Map<String, dynamic>>[];
     for (var i = 0; i < kept.length; i++) {
@@ -579,6 +632,8 @@ class Tasks {
     }
     if (mode == null) return null;
     final end = rec?.end ?? 'done';
+    final began = rec?.startedAt ?? 0;
+    final ended = rec?.finishedAt ?? 0;
     final items = itemsFor(mode, rec?.steps ?? const [], m.role == ChatRole.bot ? m : null, false, end,
         rec?.workers ?? 0, catalog);
     if (items.isEmpty) return null;
@@ -590,6 +645,8 @@ class Tasks {
       title: asked.isNotEmpty ? asked : modeLabel(mode),
       state: items.any((x) => x.state == 'waiting') ? 'waiting' : end,
       items: items,
+      startedAt: began,
+      endedAt: ended,
     );
   }
 
@@ -601,7 +658,8 @@ class Tasks {
       String? note,
       String? run,
       String? mode,
-      List<Map<String, dynamic>> branches = const []}) {
+      List<Map<String, dynamic>> branches = const [],
+      int startedAt = 0}) {
     final kind = mode ?? modeOf(live.team, live.research, live.steps);
     final workers = (live.team?['workers'] as num?)?.floor() ?? 0;
     var items = live.steps.isEmpty && (kind == 'chat' || mode != null)
@@ -625,6 +683,7 @@ class Tasks {
       plan: plan,
       note: note,
       run: run,
+      startedAt: startedAt,
     );
   }
 

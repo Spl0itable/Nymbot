@@ -1070,7 +1070,8 @@ class _MessageBubbleState extends State<MessageBubble> {
             onPressed: widget.onPrFix == null ? null : () => widget.onPrFix!(),
             child: Text(t('Fix'), style: const TextStyle(fontSize: 12)),
           ),
-          Text(PrWatch.fixHint('${w['branch'] ?? ''}', widget.prFixCap), style: hint),
+          if (widget.prFixCap != PrWatch.capUnlimited)
+            Text(PrWatch.fixHint('${w['branch'] ?? ''}', widget.prFixCap), style: hint),
         ],
       ),
     );

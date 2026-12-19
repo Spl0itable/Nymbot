@@ -824,7 +824,7 @@ class AppSettings {
     this.anonAutoTopTier = 'both',
     this.autoDeleteDays = 0,
     this.memoryCapture = true,
-    this.autoContinue = 25,
+    this.autoContinue = -1,
     this.showProgress = true,
     this.sync = true,
     this.notices = true,
@@ -934,6 +934,8 @@ class AppSettings {
         'autoDeleteDays': autoDeleteDays,
         'memoryCapture': memoryCapture,
         'autoContinue': autoContinue,
+        'autoContinueV': autoContinueVersion,
+        'autoContinueDefault': -1,
         'showProgress': showProgress,
         'sync': sync,
         'notices': notices,
@@ -954,6 +956,18 @@ class AppSettings {
         'serverSchedules': serverSchedules,
         'scheduleDailyCap': scheduleDailyCap,
       };
+
+  static const int autoContinueVersion = 2;
+
+  static int autoContinueOf(Map<String, dynamic> j) {
+    final raw = j['autoContinue'];
+    if (raw is! num) return -1;
+    final v = raw.toInt();
+    return v == 25 && !movedCarryDefault(j) ? -1 : v;
+  }
+
+  static bool movedCarryDefault(Map j) =>
+      ((j['autoContinueV'] as num?)?.toInt() ?? 0) >= autoContinueVersion || j['autoContinueDefault'] == -1;
 
   static T _enumOf<T>(List<T> values, Object? name, T fallback) {
     for (final v in values) {
@@ -991,7 +1005,7 @@ class AppSettings {
         anonAutoTopTier: j['anonAutoTopTier'] as String? ?? 'both',
         autoDeleteDays: (j['autoDeleteDays'] as num?)?.toInt() ?? 0,
         memoryCapture: j['memoryCapture'] as bool? ?? true,
-        autoContinue: (j['autoContinue'] as num?)?.toInt() ?? 25,
+        autoContinue: autoContinueOf(j),
         showProgress: j['showProgress'] as bool? ?? true,
         sync: j['sync'] as bool? ?? true,
         notices: j['notices'] != false,
@@ -1004,7 +1018,7 @@ class AppSettings {
         nickname: j['nickname'] is String ? j['nickname'] as String : '',
         nicknameAt: (j['nicknameAt'] as num?)?.toInt() ?? 0,
         maxRuns: j['maxRuns'] is num
-            ? (j['maxRuns'] as num).toInt().clamp(0, 10)
+            ? ((j['maxRuns'] as num).toInt() == -1 ? -1 : (j['maxRuns'] as num).toInt().clamp(0, 10))
             : 0,
         readOnlyTools:
             j['policy'] is Map && (j['policy'] as Map)['readOnlyTools'] == 'allow'
@@ -1020,15 +1034,16 @@ class AppSettings {
         whenDone: whenDoneOf(j['whenDone']),
         prWatch: j['prWatch'] != false,
         prFix: const ['off', 'ask', 'auto'].contains(j['prFix']) ? j['prFix'] as String : 'ask',
-        prFixCap: j['prFixCap'] is num && const [5, 10, 20, 50, 100].contains((j['prFixCap'] as num).toInt())
+        prFixCap: j['prFixCap'] is num && const [5, 10, 20, 50, 100, -1].contains((j['prFixCap'] as num).toInt())
             ? (j['prFixCap'] as num).toInt()
             : 20,
         backgroundJobs:
             j['backgroundJobs'] is bool ? j['backgroundJobs'] as bool : null,
         serverSchedules: j['serverSchedules'] == true,
-        scheduleDailyCap: j['scheduleDailyCap'] is num &&
-                (j['scheduleDailyCap'] as num) >= 1
-            ? (j['scheduleDailyCap'] as num).toInt().clamp(1, 10000)
-            : 50,
+        scheduleDailyCap: j['scheduleDailyCap'] is num && (j['scheduleDailyCap'] as num) == -1
+            ? -1
+            : j['scheduleDailyCap'] is num && (j['scheduleDailyCap'] as num) >= 1
+                ? (j['scheduleDailyCap'] as num).toInt().clamp(1, 10000)
+                : 50,
       );
 }

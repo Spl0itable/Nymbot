@@ -560,12 +560,13 @@ class RunSettings extends StatelessWidget {
         const SizedBox(height: 10),
         DropdownButtonFormField<int>(
           key: const ValueKey('max-runs'),
-          initialValue: app.runLimit,
+          initialValue: s.maxRuns == AppController.runsUnlimited ? AppController.runsUnlimited : app.runLimit,
           isExpanded: true,
           decoration: InputDecoration(labelText: t('Requests at once')),
           items: [
             for (var n = 1; n <= 10; n++)
               DropdownMenuItem(value: n, child: Text('$n')),
+            DropdownMenuItem(value: AppController.runsUnlimited, child: Text(t('No cap'))),
           ],
           onChanged: (v) => app.setMaxRuns(v ?? 3),
         ),

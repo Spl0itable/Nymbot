@@ -168,13 +168,7 @@ List<HelpTopic> helpTopics() => [
       ),
       HelpTopic(
         t('Long tasks, and carrying them on'),
-        '${t('A repo task runs the model in a loop — reading, searching, writing — '
-            'and that loop has an allowance. When it runs out with work left, '
-            'Nymbot stops and says so. Set a continuation budget in Settings '
-            'and it buys another allowance instead, one leg at a time, each leg '
-            'saying what it cost, until the budget is spent or the task is done. '
-            'Stop cancels the rest.')}\n\n'
-            '${t('Turn on "Keep long tasks going on the server while the app is closed" and, once a task runs out of room, Nymbot\'s server carries it on by itself for up to 6 hours, within the same budget, and notifies you when it finishes. It keeps the task\'s progress and settings, including repository and connector tokens, sealed with a key the server holds, and deletes them when the task ends. Stop and Add instructions still work. Never for anonymous chats or the free allowance.')}',
+        t('Turn on "Keep long tasks going on the server while the app is closed" and, once a task runs out of room, Nymbot\'s server carries it on by itself for up to 6 hours, within the same budget, and notifies you when it finishes. It keeps the task\'s progress and settings, including repository and connector tokens, sealed with a key the server holds, and deletes them when the task ends. Stop and Add instructions still work. Never for anonymous chats or the free allowance.'),
       ),
       HelpTopic(
         t('Asking a question differently'),
