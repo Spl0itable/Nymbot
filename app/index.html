@@ -468,10 +468,6 @@
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3Z"></path><line x1="9.6" y1="18.6" x2="14.4" y2="18.6"></line><line x1="10.6" y1="21" x2="13.4" y2="21"></line></svg>
                         <span class="chip-label">Effort</span>
                     </button>
-                    <button class="chip" type="button" data-act="open-context" id="chipContext" hidden title="What this chat sends to the model, and how much of it">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 12V3"></path><path d="M12 12l6.4 6.4"></path></svg>
-                        <span class="chip-label">Context</span>
-                    </button>
                     <button class="chip" type="button" data-act="toggle-research" id="chipResearch" title="Research the next message in depth">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6"></circle><line x1="20" y1="20" x2="15.5" y2="15.5"></line><line x1="8.5" y1="11" x2="13.5" y2="11"></line><line x1="11" y1="8.5" x2="11" y2="13.5"></line></svg>
                         <span class="chip-label">Research</span>
@@ -616,6 +612,10 @@
                     <span class="composer-hint" id="costHint"></span>
                     <button class="composer-hint-act" type="button" data-act="open-models" id="costHintAct" hidden>Pick a Pro model</button>
                     <span class="composer-hint composer-hint-right" id="lenHint"></span>
+                    <button class="context-meter" type="button" data-act="open-context" id="chipContext" hidden title="What this chat sends to the model, and how much of it">
+                        <span class="context-meter-bar"><span class="context-meter-fill" id="contextMeterFill"></span></span>
+                        <span class="context-meter-label">Context</span>
+                    </button>
                 </div>
                 <input type="file" id="filePicker" multiple hidden
                     accept="image/*,video/*,text/*,.pdf,.docx,.htm,.md,.json,.yml,.yaml,.toml,.csv,.tsv,.log,.sql,.sh,.js,.mjs,.ts,.tsx,.jsx,.dart,.py,.rb,.go,.rs,.java,.kt,.swift,.c,.h,.cpp,.hpp,.cs,.php,.lua,.html,.css,.scss,.xml,.svg,.diff,.patch">

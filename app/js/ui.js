@@ -5684,9 +5684,12 @@
             try { use = this.contextNow(); } catch (_) { use = null; }
             chip.hidden = !use;
             if (!use) return;
-            chip.querySelector('.chip-label').textContent = t('Context') + ' ' + num(use.percent) + '%';
+            chip.querySelector('.context-meter-label').textContent = t('Context') + ' ' + num(use.percent) + '%';
             chip.classList.toggle('is-active', use.size !== 'standard' || !!use.summary);
             chip.classList.toggle('is-full', use.percent >= CONTEXT_FULL);
+            chip.classList.toggle('is-over', use.percent >= 90);
+            const fill = $('contextMeterFill');
+            if (fill) fill.style.width = Math.max(0, Math.min(100, use.percent)) + '%';
         },
 
         contextChipSoon() {

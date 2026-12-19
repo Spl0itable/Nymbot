@@ -2289,6 +2289,19 @@ html[data-motion="reduce"] .tasks-btn.is-running::after, html[data-motion="reduc
 .composer-foot { display: flex; gap: 0.5rem; margin-top: 0.3rem; }
 .composer-hint { font-size: 0.72rem; color: var(--text-faint); }
 .composer-hint-right { margin-left: auto; }
+.composer-foot { align-items: center; }
+.composer-foot > #costHint { min-width: 0; }
+.context-meter { display: inline-flex; align-items: center; gap: 0.4rem; flex: 0 0 auto; max-width: 60%; min-height: 1.6rem; padding: 0.15rem 0.4rem; margin-right: -0.4rem; border: 0; border-radius: var(--radius-btn); background: transparent; color: var(--text-faint); font: inherit; font-size: 0.72rem; white-space: nowrap; cursor: pointer; }
+.context-meter[hidden] { display: none; }
+.context-meter:hover, .context-meter:focus-visible { background: var(--line); color: var(--text-dim); }
+.context-meter-bar { position: relative; flex: 0 0 auto; width: 1.75rem; height: 4px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--primary) 25%, transparent); }
+.context-meter-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 999px; background: var(--primary); }
+.context-meter-label { overflow: hidden; text-overflow: ellipsis; }
+.context-meter.is-active .context-meter-label { color: var(--secondary); }
+.context-meter.is-full .context-meter-bar { background: color-mix(in srgb, var(--lightning) 25%, transparent); }
+.context-meter.is-full .context-meter-fill { background: var(--lightning); }
+.context-meter.is-over .context-meter-bar { background: color-mix(in srgb, var(--danger) 25%, transparent); }
+.context-meter.is-over .context-meter-fill { background: var(--danger); }
 
 .attach-tray { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.4rem; }
 .attach-item {
