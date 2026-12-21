@@ -15,6 +15,7 @@
         quote: '<path d="M9 7H5a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h2v1a3 3 0 0 1-3 3"></path><path d="M19 7h-4a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h2v1a3 3 0 0 1-3 3"></path>',
         thumbUp: '<path d="M7 21V10l5-7a2 2 0 0 1 3 2l-1 5h5a2 2 0 0 1 2 2.4l-1.4 7A2 2 0 0 1 17.6 21H7Z"></path><rect x="2" y="10" width="5" height="11" rx="1"></rect>',
         thumbDown: '<path d="M17 3v11l-5 7a2 2 0 0 1-3-2l1-5H5a2 2 0 0 1-2-2.4l1.4-7A2 2 0 0 1 6.4 3H17Z"></path><rect x="17" y="3" width="5" height="11" rx="1"></rect>',
+        flag: '<path d="M5 21V4"></path><path d="M5 4h12l-2.5 4.5L17 13H5"></path>',
         pencil: '<path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path>',
         sendAgain: '<path d="M3 11l18-8-8 18-2-7-8-3Z"></path><path d="M21 3 11 13"></path>',
         star: '<polygon points="12 3 14.9 9 21.5 9.8 16.7 14.3 18 20.8 12 17.6 6 20.8 7.3 14.3 2.5 9.8 9.1 9 12 3"></polygon>',

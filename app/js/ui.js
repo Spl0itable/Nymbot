@@ -22,6 +22,8 @@
     const CARRY_FRESH_MS = 27 * 60 * 1000;
     const SHOWN_STEP = 120;
     const CONTEXT_FULL = 70;
+    const REPORT_TOPIC = 'Report a reply';
+    const REPORT_QUOTE_MAX = 1500;
     const LEG_GAP_JITTER_MS = 1500;
     const LEG_STALL_WAITS_MS = [8000, 20000, 45000];
     const NOTICE_EVERY_MS = 15 * 60 * 1000;
@@ -1585,6 +1587,7 @@
                 const down = add('thumbDown', t('Poor reply'), 'msg-down',
                     { cls: 'is-down', filled: m.rating === -1 });
                 if (m.rating === -1) down.classList.add('is-on');
+                add('flag', t('Report a reply'), 'msg-report');
             }
             if (m.role === 'self') {
                 add('pencil', t('Ask this differently'), 'msg-edit');
@@ -4358,6 +4361,9 @@
                     this.replaceMessage(Object.assign({}, m, { rating }));
                     return;
                 }
+                case 'msg-report':
+                    this.reportReply(m);
+                    return;
                 case 'msg-pin': {
                     const pinned = !m.pinned;
                     Store.patchMessage(this.conv.id, m.id, { pinned });
@@ -9037,6 +9043,28 @@
 
         openSupportContact() {
             this.openAbout({ contact: true });
+        },
+
+        reportDraft(m) {
+            const words = String(m.content || '').trim();
+            const cut = words.length > REPORT_QUOTE_MAX ? words.slice(0, REPORT_QUOTE_MAX).trimEnd() + '…' : words;
+            const quoted = cut.split('\n').map(line => line ? '> ' + line : '>').join('\n');
+            const who = [m.model, m.ts ? new Date(m.ts).toISOString() : ''].filter(Boolean).join(' · ');
+            return quoted + (who ? '\n> — ' + who : '') + '\n\n';
+        },
+
+        reportReply(m) {
+            if (!m || m.role !== 'bot') return;
+            const field = $('aboutContactMessage');
+            const topic = $('aboutContactTopic');
+            if (topic) topic.value = REPORT_TOPIC;
+            if (field) field.value = this.reportDraft(m);
+            this.openAbout({ contact: true });
+            if (field) {
+                const end = field.value.length;
+                try { field.setSelectionRange(end, end); } catch (_) { }
+                field.scrollTop = field.scrollHeight;
+            }
         },
 
         openApi() {
