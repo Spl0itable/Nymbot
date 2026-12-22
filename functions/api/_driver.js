@@ -187,6 +187,29 @@ async function driverConsumeOne(msg, env) {
   msg.ack();
 }
 
+const DRIVER_HEARTBEAT_PK = "0".repeat(63) + "1";
+const DRIVER_HEARTBEAT_BLOB = "canary";
+
+export async function driverHeartbeat(env) {
+  const ns = env && env.RUN_DRIVER;
+  if (!ns || env.DRIVER_HEARTBEAT === "0") return false;
+  const now = Date.now();
+  try {
+    const res = await ns.get(ns.idFromName("u:" + DRIVER_HEARTBEAT_PK)).fetch("https://driver/op", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        drive: "run-put", pubkey: DRIVER_HEARTBEAT_PK, runId: driverHex(crypto.getRandomValues(new Uint8Array(32))),
+        blob: DRIVER_HEARTBEAT_BLOB, leg: 2, until: now + 15 * 60000, at: now
+      })
+    });
+    const out = await res.json();
+    return !!(out && out.ok);
+  } catch (e) {
+    return false;
+  }
+}
+
 export async function driverConsume(batch, env) {
   const list = batch && Array.isArray(batch.messages) ? batch.messages : [];
   for (const msg of list) await driverConsumeOne(msg, env || {});
