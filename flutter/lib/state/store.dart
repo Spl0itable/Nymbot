@@ -417,9 +417,37 @@ class Store {
     return _ghosts.containsKey(convId);
   }
 
+  static const int _readKept = 64;
+  final Map<String, (String, List<ChatMessage>)> _readMessages = {};
+  final Map<String, (String, List<Artifact>)> _readArtifacts = {};
+
   List<ChatMessage> messages(String convId) {
     if (isGhost(convId)) return [...?_ghosts[convId]];
-    return ChatMessage.decodeList(_prefs.getString('msgs_$convId'));
+    final raw = _prefs.getString('msgs_$convId');
+    if (raw == null || raw.isEmpty) return [];
+    final held = _readMessages.remove(convId);
+    if (held != null && identical(held.$1, raw)) {
+      _readMessages[convId] = held;
+      return [...held.$2];
+    }
+    final list = ChatMessage.decodeList(raw);
+    _readMessages[convId] = (raw, list);
+    if (_readMessages.length > _readKept) _readMessages.remove(_readMessages.keys.first);
+    return [...list];
+  }
+
+  List<Artifact> _storedArtifacts(String convId) {
+    final raw = _prefs.getString('artifacts_$convId');
+    if (raw == null || raw.isEmpty) return [];
+    final held = _readArtifacts.remove(convId);
+    if (held != null && identical(held.$1, raw)) {
+      _readArtifacts[convId] = held;
+      return [...held.$2];
+    }
+    final list = Artifact.decodeList(raw);
+    _readArtifacts[convId] = (raw, list);
+    if (_readArtifacts.length > _readKept) _readArtifacts.remove(_readArtifacts.keys.first);
+    return [...list];
   }
 
   final Map<String, String> _lowered = {};
@@ -525,11 +553,10 @@ class Store {
 
   List<Artifact> artifacts(String convId) {
     if (isGhost(convId)) return [...?_ghostArtifacts[convId]];
-    return Artifact.decodeList(_prefs.getString('artifacts_$convId'));
+    return _storedArtifacts(convId);
   }
 
-  List<Artifact> keptArtifacts(String convId) =>
-      Artifact.decodeList(_prefs.getString('artifacts_$convId'));
+  List<Artifact> keptArtifacts(String convId) => _storedArtifacts(convId);
 
   Future<void> saveArtifacts(String convId, List<Artifact> list) async {
     final kept = list.length > 60 ? list.sublist(list.length - 60) : list;
@@ -552,6 +579,8 @@ class Store {
 
   Future<void> dropConversation(String convId) async {
     _lowered.remove(convId);
+    _readMessages.remove(convId);
+    _readArtifacts.remove(convId);
     _ghosts.remove(convId);
     _ghostArtifacts.remove(convId);
     _ghostTx.remove(convId);
@@ -679,6 +708,8 @@ class Store {
     _lowered.clear();
     _txCache.clear();
     _ghostTx.clear();
+    _readMessages.clear();
+    _readArtifacts.clear();
     vault.forget();
     await vault.biometrics.erase();
     await _prefs.clear();

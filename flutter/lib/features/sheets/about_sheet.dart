@@ -144,13 +144,17 @@ Color buildIntegrityColor(ThemeData theme, BuildIntegrityState state) =>
       BuildIntegrityState.unsupported => theme.colorScheme.onSurface,
     };
 
-Future<void> showAboutSheet(BuildContext context, {bool contact = false}) =>
-    showNymSheet<void>(context, (_) => _AboutSheet(contact: contact));
+Future<void> showAboutSheet(BuildContext context,
+        {bool contact = false, String? topic, String? draft}) =>
+    showNymSheet<void>(context,
+        (_) => _AboutSheet(contact: contact, topic: topic, draft: draft));
 
 class _AboutSheet extends StatefulWidget {
-  const _AboutSheet({this.contact = false});
+  const _AboutSheet({this.contact = false, this.topic, this.draft});
 
   final bool contact;
+  final String? topic;
+  final String? draft;
 
   @override
   State<_AboutSheet> createState() => _AboutSheetState();
@@ -177,6 +181,15 @@ class _AboutSheetState extends State<_AboutSheet> {
     _loadCanary(sources);
     _loadVersion(sources);
     if (_buildSupported) _loadBuild(sources);
+    final topic = widget.topic;
+    if (topic != null && kContactTopics.contains(topic)) _topic = topic;
+    final draft = widget.draft;
+    if (draft != null && draft.isNotEmpty) {
+      _message.value = TextEditingValue(
+        text: draft,
+        selection: TextSelection.collapsed(offset: draft.length),
+      );
+    }
     if (widget.contact) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _focusContact());
     }
@@ -288,6 +301,7 @@ class _AboutSheetState extends State<_AboutSheet> {
         'Bug report' => t('Bug report'),
         'Feature request' => t('Feature request'),
         'Question' => t('Question'),
+        kReportTopic => t('Report a reply'),
         _ => t('General feedback'),
       };
 

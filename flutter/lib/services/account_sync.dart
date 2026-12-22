@@ -498,6 +498,7 @@ class AccountSync {
     if (size <= partBytes) return _sealPart(plaintext);
     final sealed = <String>[];
     for (final part in splitParts(plaintext)) {
+      await _breathe();
       final blob = await _sealPart(part);
       if (blob == null) return null;
       sealed.add(blob);
@@ -554,6 +555,7 @@ class AccountSync {
     if (!_isParts(blob)) return _openPart(signer, blob);
     final plain = StringBuffer();
     for (final part in _partsOf(blob)) {
+      await _breathe();
       plain.write(await _openPart(signer, part));
     }
     return plain.toString();
@@ -1006,6 +1008,7 @@ class AccountSync {
       for (final c in chats) _convToWire(c, _remoteRecord('chats', c.id))
     ];
     for (final conv in chats) {
+      await _breathe();
       final msgs = _store.messages(conv.id);
       if (msgs.isEmpty) continue;
       final kept = msgs.length > maxMessages
@@ -1026,6 +1029,7 @@ class AccountSync {
     }
     final knownRows = {..._names.values, ..._remote.keys};
     for (final conv in chats) {
+      await _breathe();
       final arts = [
         for (final a in _store.artifacts(conv.id))
           if (a.id.isNotEmpty && !graves.containsKey(a.id)) a.toJson()
@@ -1787,6 +1791,7 @@ class AccountSync {
         final wanted = <String>[];
         for (final key in local.keys) {
           if (remote.containsKey(key)) continue;
+          await _breathe();
           final category = categoryFor(key);
           if (_prints[category] == _print(bare[key])) {
             skip.add(key);

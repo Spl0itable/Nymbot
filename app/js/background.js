@@ -343,6 +343,16 @@
             return null;
         },
 
+        CARRY_ON_REPLY: 'Still working on this. It carries on from exactly here.',
+
+        quietLeg(next) {
+            const bg = next && next.background;
+            const text = String((next && next.reply) || '').trim();
+            return !!(bg && typeof bg === 'object' && !bg.waiting && bg.runId)
+                && !next.ask && !next.proposal && !next.pendingTool && !next.failed
+                && (!text || text === this.CARRY_ON_REPLY);
+        },
+
         async claimLeg(ui, turn, rec, legId, at) {
             let res;
             const chanWrap = String(legId).startsWith('cw:') && this._chanWraps ? this._chanWraps.get(legId) : null;
@@ -383,6 +393,9 @@
                 if (!(await this.own(turn, rec.runId)) || turn.stopped) return { wait: true };
                 if (!turn.taken) turn.ownLeg = !!(at.first && this.unanswered(turn, rec));
                 turn.taken = true;
+            } else if (this.quietLeg(next)) {
+                if (Array.isArray(next.plan)) turn.plan = next.plan;
+                if (next.checkpoint) Chat().rememberBranches(conv, next.checkpoint);
             } else {
                 ui.placeLeg(turn, conv, next);
             }

@@ -278,9 +278,16 @@ class AppController extends ChangeNotifier {
     return f;
   }
 
+  DateTime _composedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  String? _composedIn;
+
   void composing() {
     final conv = current;
     if (conv == null || !signedIn) return;
+    final now = DateTime.now();
+    if (_composedIn == conv.id && now.difference(_composedAt) < const Duration(seconds: 3)) return;
+    _composedAt = now;
+    _composedIn = conv.id;
     if (!conv.anon && !conv.support) unawaited(_freshen());
     if (conv.anon && conv.anonPk == null) return;
     if (!conv.support) unawaited(recoverStored(conv));
@@ -7408,6 +7415,7 @@ class AppController extends ChangeNotifier {
 
   final Map<String, int> _reclaimAt = {};
   final Set<String> _reclaimHeld = {};
+  final Map<String, BackgroundRun> _claimedGone = {};
   final Set<String> _legsOwed = {};
   final Map<String, Map<String, Map<String, dynamic>>> _chanWraps = {};
   final Map<String, int> _chanDoneAt = {};
@@ -7508,11 +7516,16 @@ class AppController extends ChangeNotifier {
 
   Future<void> _trackBackground(
       ChatTurn turn, ({String runId, int until}) handed) async {
+    final before = backgroundRuns.where((r) => r.runId == handed.runId).firstOrNull;
+    final gone = _claimedGone.remove(handed.runId);
     final run = BackgroundRun(
         runId: handed.runId,
         conv: turn.conv.id,
-        ask: turn.askId,
-        chan: turn.prepared?.chan != null,
+        ask: turn.askId ?? before?.ask ?? gone?.ask,
+        chan: turn.prepared?.chan != null || (before?.chan ?? false) || (gone?.chan ?? false),
+        taken: before?.taken ?? false,
+        claimed: {...?before?.claimed, ...?gone?.claimed},
+        startedAt: before?.startedAt ?? gone?.startedAt,
         until: handed.until > 0
             ? handed.until
             : DateTime.now().millisecondsSinceEpoch +
@@ -7637,6 +7650,12 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _dropBackground(BackgroundRun run) async {
+    if (run.claimed.isNotEmpty) {
+      _claimedGone[run.runId] = run;
+      while (_claimedGone.length > 32) {
+        _claimedGone.remove(_claimedGone.keys.first);
+      }
+    }
     _reclaimAt.remove(run.runId);
     _reclaimHeld.remove(run.runId);
     _legsOwed.remove(run.runId);
@@ -7829,7 +7848,15 @@ class AppController extends ChangeNotifier {
         run.last = {'end': 'stopped'};
         return;
       }
-      final end = res.ask != null || res.proposal != null
+      final id = replyIdOf(res);
+      final held = res.wireId == null
+          ? null
+          : _messagesOf(conv).where((m) => m.id == id).firstOrNull;
+      final decided = held != null &&
+          (held.ask != null || held.proposal != null) &&
+          !Ask.pending(held.ask) &&
+          !Plan.pending(held.proposal);
+      final end = (res.ask != null || res.proposal != null) && !decided
           ? 'question'
           : handed
               ? null
@@ -7859,6 +7886,14 @@ class AppController extends ChangeNotifier {
         return;
       }
       if (checkpoint) return;
+      if (end == null &&
+          res.ask == null &&
+          res.proposal == null &&
+          res.pendingTool == null &&
+          BackgroundJobs.quietLeg(bg, res.reply)) {
+        await _count(conv, res, message: false);
+        return;
+      }
       var reply = _replyOf(shadow, res, handed: handed);
       if (reply.resume == null && stopped && token.isNotEmpty) {
         reply = reply.copyWith(resume: {

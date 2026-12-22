@@ -298,6 +298,20 @@ class _ToolbarLayout extends MultiChildLayoutDelegate {
       active: repos.isNotEmpty,
       onTap: () => showReposSheet(context),
     ),
+    _ChipSpec(
+      glyph: 'web',
+      paidOnly: true,
+      label: t('Web'),
+      active: app.settings.webSearch,
+      onTap: () => app.setWebSearch(!app.settings.webSearch),
+    ),
+    _ChipSpec(
+      glyph: 'anon',
+      paidOnly: true,
+      label: t('Anon'),
+      active: app.current?.anon ?? false,
+      onTap: () => _anonChip(context, app),
+    ),
     if (app.runnerAvailable && repos.isNotEmpty)
       _ChipSpec(
         glyph: 'server-runs',
@@ -416,20 +430,6 @@ class _ToolbarLayout extends MultiChildLayoutDelegate {
         active: app.teamSetting != null,
         onTap: () => showTeamSheet(context),
       ),
-    _ChipSpec(
-      glyph: 'web',
-      paidOnly: true,
-      label: t('Web'),
-      active: app.settings.webSearch,
-      onTap: () => app.setWebSearch(!app.settings.webSearch),
-    ),
-    _ChipSpec(
-      glyph: 'anon',
-      paidOnly: true,
-      label: t('Anon'),
-      active: app.current?.anon ?? false,
-      onTap: () => _anonChip(context, app),
-    ),
   ].map((c) => c.paidOnly && locked ? c.locked(context) : c).toList();
 
   final on = chips.where((c) => c.active).toList();

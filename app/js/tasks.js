@@ -852,6 +852,8 @@
         jumpBtn.appendChild(metaNode);
         jumpBtn.addEventListener('click', () => jump(ui, g.messageId, ''));
         head.appendChild(jumpBtn);
+        section.appendChild(head);
+        const tools = el('div', 'task-group-actions');
         const T = window.NymbotTranscripts;
         const conv = ui.conv;
         if (T && conv) {
@@ -864,7 +866,7 @@
                 tx.dataset.conv = conv.id;
                 if (g.live) tx.dataset.tx = g.run || '';
                 else tx.dataset.msg = g.messageId;
-                head.appendChild(tx);
+                tools.appendChild(tx);
             }
         }
         if (g.live && g.steer) {
@@ -873,7 +875,7 @@
             steer.tabIndex = -1;
             steer.dataset.act = 'run-steer';
             steer.dataset.run = g.run || '';
-            head.appendChild(steer);
+            tools.appendChild(steer);
         }
         if (g.live) {
             const stop = el('button', 'btn btn-small btn-ghost task-stop task-focus', t('Stop'));
@@ -881,9 +883,9 @@
             stop.tabIndex = -1;
             stop.dataset.act = g.run ? 'run-stop' : 'stop';
             if (g.run) stop.dataset.run = g.run;
-            head.appendChild(stop);
+            tools.appendChild(stop);
         }
-        section.appendChild(head);
+        if (tools.childNodes.length) section.appendChild(tools);
         if (g.plan && g.plan.length) section.appendChild(planNode(g.plan));
         const list = el('ol', 'task-list');
         for (const it of g.items) list.appendChild(itemNode(ui, g, it));

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 
@@ -315,16 +316,8 @@ class Attachments {
       }
       final rgba = await frame.toByteData(format: ui.ImageByteFormat.rawRgba);
       if (rgba == null) throw const FormatException('no pixels');
-      final jpeg = Uint8List.fromList(img.encodeJpg(
-        img.Image.fromBytes(
-          width: frame.width,
-          height: frame.height,
-          bytes: rgba.buffer,
-          numChannels: 4,
-          order: img.ChannelOrder.rgba,
-        ),
-        quality: 85,
-      ));
+      final jpeg = await compute(_encodeJpeg,
+          (width: frame.width, height: frame.height, rgba: rgba.buffer.asUint8List(rgba.offsetInBytes, rgba.lengthInBytes)));
       if (jpeg.length > maxImageBytes) {
         return (file: null, problem: t('too large — 4 MB is the limit for a picture'));
       }
@@ -347,3 +340,16 @@ class Attachments {
     }
   }
 }
+
+Uint8List _encodeJpeg(({int width, int height, Uint8List rgba}) x) =>
+    Uint8List.fromList(img.encodeJpg(
+      img.Image.fromBytes(
+        width: x.width,
+        height: x.height,
+        bytes: x.rgba.buffer,
+        bytesOffset: x.rgba.offsetInBytes,
+        numChannels: 4,
+        order: img.ChannelOrder.rgba,
+      ),
+      quality: 85,
+    ));

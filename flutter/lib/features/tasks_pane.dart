@@ -411,63 +411,60 @@ class _TasksPaneState extends State<TasksPane> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  label: '${g.title}, ${_meta(g)}',
-                  excludeSemantics: true,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(6),
-                    onTap: () => widget.onJump(g.id),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(g.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                          Text(_meta(g), style: TextStyle(fontSize: 11, color: theme.hintColor)),
-                        ],
-                      ),
-                    ),
-                  ),
+          Semantics(
+            button: true,
+            label: '${g.title}, ${_meta(g)}',
+            excludeSemantics: true,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => widget.onJump(g.id),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(g.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                    Text(_meta(g), style: TextStyle(fontSize: 11, color: theme.hintColor)),
+                  ],
                 ),
               ),
-              if (g.live) ...[
-                if (_steerable(app, g))
+            ),
+          ),
+          if (g.live || _transcriptOf(app, g) != null)
+            Wrap(
+              spacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (_transcriptOf(app, g) case final tx?)
+                  TextButton.icon(
+                    key: const ValueKey('tasks-transcript'),
+                    icon: const NymGlyph('tasks', size: 14),
+                    label: Text(t('Transcript')),
+                    onPressed: () => unawaited(showTranscriptSheet(context,
+                        convId: tx.conv, id: tx.id, remote: g.note != null && tx.id == tx.run)),
+                  ),
+                if (g.live && _steerable(app, g))
                   TextButton(
                     key: const ValueKey('tasks-steer'),
                     onPressed: () => unawaited(_steer(app, g)),
                     child: Text(t('Add instructions')),
                   ),
-                TextButton(
-                  key: const ValueKey('tasks-stop'),
-                  onPressed: () => _stop(app, g),
-                  child: Text(t('Stop')),
-                ),
+                if (g.live)
+                  TextButton(
+                    key: const ValueKey('tasks-stop'),
+                    onPressed: () => _stop(app, g),
+                    child: Text(t('Stop')),
+                  ),
               ],
-            ],
-          ),
+            ),
           for (final it in g.items) _item(context, app, g, it),
           if (g.plan.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
               child: RunPlan(plan: g.plan),
-            ),
-          if (_transcriptOf(app, g) case final tx?)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                key: const ValueKey('tasks-transcript'),
-                icon: const NymGlyph('tasks', size: 14),
-                label: Text(t('Transcript')),
-                onPressed: () => unawaited(showTranscriptSheet(context,
-                    convId: tx.conv, id: tx.id, remote: g.note != null && tx.id == tx.run)),
-              ),
             ),
         ],
       ),

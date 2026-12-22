@@ -114,7 +114,8 @@ import { gitCompactConvo, gitCompactWhenFull, gitConvoChars, GIT_CONTEXT_MAX_CHA
   gitGrep, gitGlobList, gitGlobMatcher, GIT_SEARCH_MAX_CHARS, GIT_SEARCH_MAX_MATCHES, GIT_ARCHIVE_MAX_TOTAL_BYTES,
   gitCiLogs, gitFetchTail, gitIssueRead, gitPullRead, gitCompareFiles, gitUnifiedDiff, gitMessageClean, gitMessageSubject,
   GIT_LOG_TAIL_CHARS, gitIgnoreMatcher } from "./_gitrun.js";
-import { runnerSettings, runnerAvailable, runnerInfo, runnerMargin, runnerBrowserSurcharge } from "./_runner.js";
+import { runnerSettings, runnerAvailable, runnerInfo, runnerMargin, runnerBrowserSurcharge, runnerChargeMilli } from "./_runner.js";
+import { wsEnabled, wsIds, wsCall, wsBase64, wsNeedsPcre, wsSnapshot, WS_OPEN_MS, WS_OP_MS, WS_READ_BYTES, WS_POOL_BYTES, WS_POOL_FILES } from "./_workspace.js";
 import { serverRunAction, serverRunTool, serverRunKeepAliveMs, serverRunPauseReply, SERVER_RUN_TOOL, SERVER_RUN_KEEP_MAX } from "./_serverrun.js";
 import { fileSession, filePrompt, fileRecallBlock, renderArtifact, FILE_TOOL } from "./_files.js";
 import { monitorNew, MONITOR_MAX_TOKENS } from "./_monitor.js";
@@ -2303,11 +2304,25 @@ function botProShort(m, required, balance, agentTask, repo, start, again) {
   };
 }
 
+async function botWorkspaceMilli(env, billedMs) {
+  var ms = Math.max(0, Number(billedMs) || 0);
+  if (!(ms > 0)) return 0;
+  var settings = null;
+  try { settings = await runnerSettings(env); } catch (e) { settings = null; }
+  return runnerChargeMilli("node", ms, 0, await botBtcPrice(), {
+    margin: runnerMargin(env, settings), milliForUsd: botRunnerMilliForUsd, maxMilli: Number.MAX_SAFE_INTEGER
+  });
+}
+
 async function botSideChargeMilli(env, side) {
   if (!Array.isArray(side) || !side.length) return 0;
   var total = 0;
   for (var i = 0; i < side.length; i++) {
     var part = side[i];
+    if (part && part.kind === "workspace") {
+      total += await botWorkspaceMilli(env, part.billedMs);
+      continue;
+    }
     if (!part || !part.model || !botUsageBilled(part.usage)) continue;
     var rates = await botStandardRates(env, part.model);
     if (!rates) continue;
@@ -5009,27 +5024,293 @@ var GIT_SNAPSHOT_GRACE_MS = 1500;
 var GIT_SNAPSHOT_LIST_MS = 5000;
 var GIT_READ_CACHE_FILE_CHARS = 2 * 1024 * 1024;
 var GIT_READ_CACHE_CHARS = 12 * 1024 * 1024;
+var GIT_SNAPSHOT_TEXT_BYTES = 40 * 1024 * 1024;
+
+function gitSnapshotTextBytes(env) {
+  var raw = env && env.BOT_GIT_SNAPSHOT_TEXT_MB;
+  var mb = raw === undefined || raw === null || raw === "" ? 0 : Number(raw);
+  return Number.isFinite(mb) && mb > 0 ? Math.floor(mb * 1024 * 1024) : GIT_SNAPSHOT_TEXT_BYTES;
+}
+
+function gitShareMemory(env, list) {
+  var n = Math.max(1, list.length);
+  var text = Math.max(1024 * 1024, Math.floor(gitSnapshotTextBytes(env) / n));
+  var reads = Math.max(256 * 1024, Math.floor(GIT_READ_CACHE_CHARS / n));
+  list.forEach(function (c) {
+    c.archiveTextBytes = text;
+    c.readCacheChars = reads;
+  });
+}
+
+function gitReleaseMemory(cfg) {
+  if (!cfg) return;
+  cfg._snapDropped = true;
+  cfg._snapTried = true;
+  cfg._snap = null;
+  cfg._snapWait = null;
+  cfg._snapEdits = null;
+  cfg._reads = null;
+}
+
+function gitWorkspaceAttach(env, list) {
+  var on = wsEnabled(env);
+  list.forEach(function (c) {
+    Object.defineProperty(c, "_ws", {
+      value: on ? { env: env, off: false, live: false, ids: null, mark: null } : null,
+      writable: true, configurable: true, enumerable: false
+    });
+  });
+}
+
+function gitWorkspaceOf(cfg) {
+  var ws = cfg && Object.prototype.hasOwnProperty.call(cfg, "_ws") ? cfg._ws : null;
+  return ws && !ws.off ? ws : null;
+}
+
+function gitWorkspaceFrom(cfg) {
+  return cfg.jobState && cfg.jobState.made && cfg.jobState.branch ? cfg.jobState.branch : cfg.resolvedBranch;
+}
+
+function gitWorkspaceMark(sha) {
+  return sha && /^[0-9a-f]{7,64}$/i.test(String(sha)) ? String(sha) : "ref:" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+function gitWorkspaceOpenBody(cfg, ws, mark) {
+  var ref = /^[0-9a-f]{40,64}$/i.test(mark) ? mark : gitWorkspaceFrom(cfg);
+  var url = ref ? gitArchiveUrl(cfg, gitApiBase(cfg), ref) : null;
+  if (!url) return null;
+  return {
+    box: ws.ids.box, op: "open", dir: ws.ids.dir, mark: mark, url: url,
+    headers: gitHeaders(cfg, cfg.provider === "github" ? "application/vnd.github+json" : "*/*"),
+    authHosts: cfg.provider === "github" ? ["codeload.github.com"] : []
+  };
+}
+
+async function gitWorkspaceSnap(cfg) {
+  var ws = gitWorkspaceOf(cfg);
+  if (!ws || !cfg.resolvedBranch) return null;
+  try {
+    if (!ws.ids) ws.ids = await wsIds([cfg.provider, cfg.host, cfg.repo, cfg.jobId || cfg.resolvedBranch, cfg.token]);
+    var sha = cfg.jobState && cfg.jobState.made && cfg.jobState.sha ? cfg.jobState.sha : null;
+    var prov = GIT_PROVIDERS[cfg.provider];
+    if (!sha && prov && prov.headSha) {
+      try { sha = await prov.headSha(cfg, gitWorkspaceFrom(cfg)); } catch (e) { sha = null; }
+    }
+    var mark = gitWorkspaceMark(sha);
+    var body = gitWorkspaceOpenBody(cfg, ws, mark);
+    var opened = body ? await wsCall(ws.env, body, WS_OPEN_MS) : { ok: false };
+    if (!opened.ok) { ws.off = true; return null; }
+    ws.used = true;
+    ws.mark = mark;
+    var listed = await wsCall(ws.env, { box: ws.ids.box, op: "list", dir: ws.ids.dir }, WS_OP_MS);
+    if (!listed.ok) { ws.off = true; return null; }
+    ws.live = true;
+    var snap = gitScopeSnapshot(cfg, wsSnapshot(listed.data.files || [], listed.data.cut));
+    snap.lite = true;
+    return snap;
+  } catch (e) {
+    ws.off = true;
+    return null;
+  }
+}
+
+async function gitWorkspaceOp(cfg, body, ms) {
+  var ws = gitWorkspaceOf(cfg);
+  if (!ws || !ws.live) return null;
+  var full = Object.assign({ box: ws.ids.box, dir: ws.ids.dir }, body);
+  var r = await wsCall(ws.env, full, ms || WS_OP_MS);
+  if (!r.ok && r.gone) {
+    var again = gitWorkspaceOpenBody(cfg, ws, ws.mark || gitWorkspaceMark(null));
+    var reopened = again ? await wsCall(ws.env, again, WS_OPEN_MS) : { ok: false };
+    if (reopened.ok) r = await wsCall(ws.env, full, ms || WS_OP_MS);
+  }
+  if (!r.ok && !(r.data && r.data.pattern) && (r.status === 0 || r.status >= 500 || r.gone)) ws.off = true;
+  return r;
+}
+
+async function gitWorkspaceRead(cfg, snap, path) {
+  var key = "ws\n" + path;
+  if (cfg._reads && typeof cfg._reads.map[key] === "string") return { text: cfg._reads.map[key] };
+  var r = await gitWorkspaceOp(cfg, { op: "read", path: path, maxBytes: WS_READ_BYTES });
+  if (!r || !r.ok) return null;
+  if (r.data.missing) return { missing: true };
+  if (r.data.binary) {
+    snap.binary[path] = true;
+    return { error: "Error: '" + path + "' is a binary file." };
+  }
+  if (typeof r.data.text !== "string") return null;
+  gitReadKeep(cfg, key, r.data.text);
+  return { text: r.data.text };
+}
+
+async function gitWorkspaceCommitted(cfg, files, sha) {
+  var ws = gitWorkspaceOf(cfg);
+  if (!ws || !ws.live || !files.length) return;
+  var mark = gitWorkspaceMark(sha);
+  var batch = [];
+  var ok = true;
+  var send = async function (last) {
+    var r = await gitWorkspaceOp(cfg, { op: "apply", files: batch, mark: last ? mark : null });
+    if (!r || !r.ok || (r.data.failed && r.data.failed.length)) ok = false;
+    batch = [];
+  };
+  for (var i = 0; i < files.length && ok; i++) {
+    var f = files[i];
+    batch.push({ path: f.path, data: f.content == null ? null : wsBase64(f.content) });
+    if (batch.length >= 200) await send(i === files.length - 1);
+  }
+  if (ok && batch.length) await send(true);
+  ws.mark = mark;
+}
+
+async function gitWorkspaceMeter(cfg, closing) {
+  var ws = cfg && Object.prototype.hasOwnProperty.call(cfg, "_ws") ? cfg._ws : null;
+  if (!ws || ws.closed || ws.off) return 0;
+  if (closing && !ws.ids && (cfg.jobId || cfg.resolvedBranch)) {
+    ws.ids = await wsIds([cfg.provider, cfg.host, cfg.repo, cfg.jobId || cfg.resolvedBranch, cfg.token]);
+  }
+  if (!ws.ids || (!ws.used && !closing)) return 0;
+  var r = await wsCall(ws.env, { box: ws.ids.box, op: closing ? "close" : "meter" }, 10000);
+  if (closing) {
+    ws.live = false;
+    ws.closed = true;
+  }
+  return r.ok ? Math.max(0, Number(r.data.billedMs) || 0) : 0;
+}
+
+async function gitWorkspaceBill(records, closing) {
+  var cfgs = [];
+  for (var k in records) {
+    if (Object.prototype.hasOwnProperty.call(records, k) && records[k] && records[k].cfg) cfgs.push(records[k].cfg);
+  }
+  var got = await Promise.all(cfgs.map(function (c) { return gitWorkspaceMeter(c, closing); }));
+  var ms = got.reduce(function (a, b) { return a + b; }, 0);
+  if (!(ms > 0)) return null;
+  return [{ kind: "workspace", billedMs: Math.ceil(ms / 1000) * 1000 }];
+}
+
+function botSidesWith(sides, more) {
+  if (!Array.isArray(more) || !more.length) return sides;
+  return (Array.isArray(sides) ? sides : []).concat(more);
+}
+
+async function gitWorkspaceSearch(cfg, record, branch, snap, q, gopt, gdir, globOk, resultRoom) {
+  var overlay = Object.create(null);
+  Object.keys(snap.files).forEach(function (p) { overlay[p] = snap.files[p]; });
+  var held = gitStageBranch(record.stage, branch) || Object.create(null);
+  Object.keys(held).forEach(function (p) {
+    if (gitPathInScope(cfg, p)) overlay[p] = held[p].content == null ? null : held[p].content;
+  });
+  var wanted = function (p) {
+    return gitPathInScope(cfg, p) && (!gdir || p === gdir || p.indexOf(gdir + "/") === 0) && (!globOk || globOk(p));
+  };
+  var skipping = !gopt.advanced || (!gdir && !gopt.glob);
+  var globs = [];
+  if (skipping) {
+    Object.keys(BOT_GIT_TREE_SKIP_DIRS).forEach(function (d) { globs.push("!" + d + "/"); });
+    Object.keys(BOT_GIT_TREE_SKIP_FILES).forEach(function (f) { globs.push("!" + f); });
+  }
+  var body = { op: "search", pattern: q, fixed: !gopt.regex, ignoreCase: !gopt.caseSensitive, globs: globs.slice(0, 80) };
+  if (gopt.regex && wsNeedsPcre(q)) body.pcre = true;
+  if (gdir) body.path = gdir;
+  var r = await gitWorkspaceOp(cfg, body);
+  if (!r || !r.ok) return null;
+  var candidates = (r.data.paths || []).filter(function (p) {
+    return !Object.prototype.hasOwnProperty.call(overlay, p) && wanted(p) && !(skipping && gitSkipPath(p));
+  });
+  var texts = Object.create(null);
+  var used = 0;
+  var read = 0;
+  var stop = false;
+  for (var at = 0; at < candidates.length && !stop; at += 100) {
+    var chunk = candidates.slice(at, at + 100);
+    var room = WS_POOL_BYTES - used;
+    if (room < 4096 || read >= WS_POOL_FILES) break;
+    var got = await gitWorkspaceOp(cfg, { op: "many", paths: chunk, maxEach: WS_READ_BYTES, maxBytes: room });
+    if (!got || !got.ok) return null;
+    (got.data.files || []).forEach(function (f) {
+      if (read >= WS_POOL_FILES || typeof f.text !== "string") return;
+      texts[f.path] = f.text;
+      used += f.text.length;
+      read++;
+    });
+    if (got.data.more) stop = true;
+  }
+  var unread = candidates.filter(function (p) { return texts[p] == null; }).length;
+  Object.keys(overlay).forEach(function (p) {
+    if (typeof overlay[p] === "string" && wanted(p)) texts[p] = overlay[p];
+  });
+  var whole = !r.data.more && unread === 0;
+  var cutNote = whole ? "" : "\n\n[More files match than one search reads" + (unread ? " (" + unread + " not shown)" : "") +
+    ". Narrow it with path or glob to see the rest.]";
+  if (gopt.advanced) {
+    var found = gitGrep(texts, {
+      pattern: q, regex: gopt.regex, caseSensitive: gopt.caseSensitive, context: gopt.context, mode: gopt.mode,
+      offset: gopt.offset, limit: gopt.limit, wholeFiles: !!gdir && typeof texts[gdir] === "string",
+      filter: wanted,
+      skip: skipping ? gitSkipPath : null,
+      maxChars: gopt.limit > GIT_SEARCH_MAX_MATCHES ? Math.max(GIT_SEARCH_MAX_CHARS, resultRoom - 1000) : GIT_SEARCH_MAX_CHARS
+    });
+    if (found.error) return found.error;
+    if (!found.text && found.stopped) {
+      return "The search stopped early: it ran past its time or size budget before it found a match, so the rest of '" + branch +
+        "' was not searched. Narrow it with path or glob, or simplify the pattern.";
+    }
+    if (!found.text) {
+      return "No matches for " + (gopt.regex ? "the pattern /" + q.slice(0, 120) + "/" : "'" + q.slice(0, 120) + "'") +
+        (gdir ? " under '" + gdir + "'" : "") + (gopt.glob ? " in files matching '" + gopt.glob.slice(0, 120) + "'" : "") +
+        " on '" + branch + "'." + cutNote;
+    }
+    return gitUntrusted(cfg.repo + " search", found.text + cutNote);
+  }
+  var needle = q.toLowerCase();
+  var named = Object.create(null);
+  snap.paths.concat(Object.keys(overlay)).forEach(function (p) {
+    if (overlay[p] === null || !gitPathInScope(cfg, p) || p.toLowerCase().indexOf(needle) === -1) return;
+    named[p] = true;
+  });
+  var byName = Object.keys(named).sort().slice(0, 40);
+  var inside = gitSearchTexts(texts, q, { skip: gitSkipPath });
+  var parts = [];
+  if (byName.length) parts.push("Files whose path matches '" + q + "':\n" + byName.join("\n"));
+  if (inside.count) parts.push((byName.length ? "Matches inside files:\n" : "") + inside.text);
+  if (parts.length) return gitUntrusted(cfg.repo + " search", parts.join("\n\n") + cutNote);
+  if (whole && !snap.cut) {
+    return "No matches — no path contains '" + q + "', and no file on '" + branch + "' does either (the whole branch was searched).";
+  }
+  return "No matches for '" + q.slice(0, 120) + "' in the files this search read on '" + branch + "'." + cutNote;
+}
+
+async function gitArchiveSnapshot(cfg) {
+  var cap = Number(cfg.archiveBytes) || 0;
+  if (cap <= 0) return null;
+  var from = gitWorkspaceFrom(cfg);
+  var url = gitArchiveUrl(cfg, gitApiBase(cfg), from);
+  if (!url) return null;
+  var snap = null;
+  try {
+    var got = await gitFetchSnapshot(url, gitHeaders(cfg, cfg.provider === "github" ? "application/vnd.github+json" : "*/*"), {
+      capBytes: cap,
+      maxTotalBytes: Number(cfg.archiveTextBytes) > 0 ? Number(cfg.archiveTextBytes) : undefined,
+      bulk: function (p, size) { return gitSkipPath(p) || gitBulkFile(p, size); }
+    });
+    if (got.ok) snap = gitScopeSnapshot(cfg, got.snap);
+  } catch (e) {
+    snap = null;
+  }
+  return snap;
+}
 
 function gitSnapshotLoad(cfg) {
   if (cfg._snapTried) return cfg._snapWait || Promise.resolve(cfg._snap || null);
   cfg._snapTried = true;
   cfg._snap = null;
-  var cap = Number(cfg.archiveBytes) || 0;
-  if (cap <= 0 || !cfg.resolvedBranch) return Promise.resolve(null);
-  var from = cfg.jobState && cfg.jobState.made && cfg.jobState.branch ? cfg.jobState.branch : cfg.resolvedBranch;
-  var url = gitArchiveUrl(cfg, gitApiBase(cfg), from);
-  if (!url) return Promise.resolve(null);
+  if (!cfg.resolvedBranch) return Promise.resolve(null);
+  if (!gitWorkspaceOf(cfg) && !(Number(cfg.archiveBytes) > 0 && gitArchiveUrl(cfg, gitApiBase(cfg), gitWorkspaceFrom(cfg)))) return Promise.resolve(null);
   cfg._snapWait = (async function () {
-    var snap = null;
-    try {
-      var got = await gitFetchSnapshot(url, gitHeaders(cfg, cfg.provider === "github" ? "application/vnd.github+json" : "*/*"), {
-        capBytes: cap,
-        bulk: function (p, size) { return gitSkipPath(p) || gitBulkFile(p, size); }
-      });
-      if (got.ok) snap = gitScopeSnapshot(cfg, got.snap);
-    } catch (e) {
-      snap = null;
-    }
+    var snap = await gitWorkspaceSnap(cfg);
+    if (!snap) snap = await gitArchiveSnapshot(cfg);
+    if (cfg._snapDropped) return null;
     cfg._snap = snap;
     cfg._snapWait = null;
     var edits = cfg._snapEdits;
@@ -5097,7 +5378,7 @@ function gitReadKeep(cfg, key, text) {
   if (!cfg._reads) cfg._reads = { map: Object.create(null), chars: 0 };
   var held = cfg._reads;
   if (held.map[key] != null) held.chars -= held.map[key].length;
-  if (held.chars + text.length > GIT_READ_CACHE_CHARS) {
+  if (held.chars + text.length > (Number(cfg.readCacheChars) > 0 ? Number(cfg.readCacheChars) : GIT_READ_CACHE_CHARS)) {
     held.map = Object.create(null);
     held.chars = 0;
   }
@@ -5120,6 +5401,10 @@ async function gitReadRaw(cfg, record, branch, path) {
       if (typeof snap.files[path] === "string") return { text: snap.files[path] };
       if (snap.binary[path]) return { error: "Error: '" + path + "' is a binary file." };
       if (snap.sizes[path] == null && !snap.big[path] && !snap.cut) return { missing: true };
+      if (snap.lite) {
+        var held = await gitWorkspaceRead(cfg, snap, path);
+        if (held) return held;
+      }
     }
   }
   var ref = gitJobRead(cfg, record, branch);
@@ -5180,6 +5465,12 @@ async function gitFlushRecord(cfg, record, onlyBranch, message) {
       continue;
     }
     var done = res.files || [];
+    if (br === cfg.resolvedBranch && done.length) {
+      await gitWorkspaceCommitted(cfg, done.map(function (p) {
+        var e = gitStageEntry(record.stage, br, p);
+        return { path: p, content: e ? e.content : null };
+      }), res.sha || null);
+    }
     if (dest !== br && done.length) {
       var jobHead = res.sha || null;
       if (!jobHead) {
@@ -5479,6 +5770,11 @@ async function execGitTool(cfg, name, args, record, scope, limits) {
       if (gdir && !gitDirInScope(cfg, gdir)) return gitScopeRefusal(cfg, gdir);
       var globOk = gopt.glob ? gitGlobMatcher(gopt.glob) : null;
       if (gopt.glob && !globOk) return "Error: the glob '" + gopt.glob.slice(0, 120) + "' cannot be read (check its braces).";
+      if (snap && snap.lite) {
+        var wsFound = await gitWorkspaceSearch(cfg, record, branch, snap, q, gopt, gdir, globOk, resultRoom);
+        if (wsFound != null) return wsFound;
+        snap = null;
+      }
       if (snap) {
         var pool2 = gitSearchPool(cfg, record, branch, snap);
         var found = gitGrep(pool2, {
@@ -5506,6 +5802,11 @@ async function execGitTool(cfg, name, args, record, scope, limits) {
           " (it is too large, or archive reads are off). Search for a plain string instead, without regex.";
       }
       apiNote = "\n\n[The repository archive is not available here, so this used the forge's own search, which ignores path, glob, case_sensitive, context, output_mode, offset and limit.]";
+    }
+    if (snap && snap.lite) {
+      var wsHit = await gitWorkspaceSearch(cfg, record, branch, snap, q, gopt, "", null, resultRoom);
+      if (wsHit != null) return wsHit;
+      snap = null;
     }
     if (snap) {
       var texts = gitSearchPool(cfg, record, branch, snap);
@@ -5963,6 +6264,8 @@ async function runProGitChat(env, proModel, repos, messages, options) {
   var explorer = { used: 0, usage: botUsageZero(), model: null };
   var monitor = opts.monitor || botRunMonitor(env, opts.monitorState, progress);
   var archiveBytes = gitArchiveBytes(env);
+  gitShareMemory(env, all);
+  gitWorkspaceAttach(env, all);
   var records = {};
   for (var ri = 0; ri < all.length; ri++) {
     var c = all[ri];
@@ -6002,6 +6305,9 @@ async function runProGitChat(env, proModel, repos, messages, options) {
     var notes = [];
     var reviews = [];
     var parkedStage = null;
+    for (var rk in records) {
+      if (Object.prototype.hasOwnProperty.call(records, rk)) gitReleaseMemory(records[rk].cfg);
+    }
     for (var k in records) {
       if (!Object.prototype.hasOwnProperty.call(records, k)) continue;
       var rec = records[k];
@@ -6030,6 +6336,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
     }
     if (notes.length) out.reply = String(out.reply || "") + "\n\n" + notes.join("\n").replace(/^Error: /gm, "Note: ");
     await gitJobsFinish(records, !out.truncated && !out.pendingTool);
+    var wsSide = await gitWorkspaceBill(records, !out.truncated && !out.pendingTool);
     out.checkpoint = checkpointOf();
     if (reviews.length) {
       out.staged = reviews[0];
@@ -6041,7 +6348,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
       if (parkedJob) out.parkedJob = parkedJob;
     }
     if (gateOn && planned.approved) out.planOk = true;
-    var sides = botSides(explorer, monitor);
+    var sides = botSidesWith(botSides(explorer, monitor), wsSide);
     if (sides) out.sideUsage = sides;
     out.monitor = monitor.saved();
     return out;
@@ -6053,6 +6360,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
   var lastUsage = null;
   var gitChat = typeof opts.chat === "function" ? opts.chat : proGatewayChat;
   var retried = 0;
+  if (opts.handOff !== true) all.forEach(function (c) { if (gitWorkspaceOf(c)) gitSnapshotLoad(c); });
   if (opts.handOff === true) {
     return await finish({
       reply: BOT_HANDOFF_TEXT,
@@ -6068,7 +6376,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
     if (calls > 0 && typeof opts.stopped === "function" && opts.stopped()) {
       return {
         reply: "", canceled: true, modelCalls: calls, outputTokens: outputTokens, usage: usage,
-        sideUsage: botSides(explorer, monitor)
+        sideUsage: botSidesWith(botSides(explorer, monitor), await gitWorkspaceBill(records, true))
       };
     }
     var nextUse = calls > 0 && opts.capGuard ? botUsageTier(proModel, capNextUsage(gitCompactWhenFull(convo, { maxChars: fitChars }), tools, botOutCeiling(proModel), lastUsage)) : null;
@@ -6108,7 +6416,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
       if (e && e.botStopped) {
         return {
           reply: "", canceled: true, modelCalls: calls - 1, outputTokens: outputTokens, usage: usage,
-          sideUsage: botSides(explorer, monitor)
+          sideUsage: botSidesWith(botSides(explorer, monitor), await gitWorkspaceBill(records, true))
         };
       }
       console.error(proFailLine("repo model call " + (priorCalls + calls) + " failed", e));
@@ -6128,7 +6436,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
         continue;
       }
       if (calls < 2 && !priorCalls) {
-        var thrownSides = botSides(explorer, monitor);
+        var thrownSides = botSidesWith(botSides(explorer, monitor), await gitWorkspaceBill(records, false));
         if (thrownSides && e && typeof e === "object") e.sideUsage = thrownSides;
         throw e;
       }
@@ -6262,6 +6570,8 @@ function mcpGitAdapter(all, env, parked, serverRun, options) {
   var adapterOpts = options || {};
   var anyWrites = all.some(function (c) { return c.allowWrites; });
   var archiveBytes = gitArchiveBytes(env);
+  gitShareMemory(env, all);
+  gitWorkspaceAttach(env, all);
   var records = {};
   for (var i = 0; i < all.length; i++) {
     var c = all[i];
@@ -6339,10 +6649,16 @@ function mcpGitAdapter(all, env, parked, serverRun, options) {
       return await execGitTool(picked, name, args, records[picked.repo]);
     },
     checkpoint: checkpointOf,
+    bill: function (closing) {
+      return gitWorkspaceBill(records, closing);
+    },
     finish: async function (parkIt) {
       var notes = [];
       var reviews = [];
       var parkedStage = null;
+      for (var rk in records) {
+        if (Object.prototype.hasOwnProperty.call(records, rk)) gitReleaseMemory(records[rk].cfg);
+      }
       for (var k in records) {
         if (!Object.prototype.hasOwnProperty.call(records, k)) continue;
         var rec = records[k];
@@ -6375,7 +6691,8 @@ function mcpGitAdapter(all, env, parked, serverRun, options) {
         if (reviews.length > 1) staged.also = reviews.slice(1);
       }
       await gitJobsFinish(records, !parkIt);
-      return { notes: notes, checkpoint: checkpointOf(), staged: staged, parkedStage: parkedStage, parkedJob: parkIt ? gitJobParked(records) : null };
+      var wsSide = await gitWorkspaceBill(records, !parkIt);
+      return { workspace: wsSide, notes: notes, checkpoint: checkpointOf(), staged: staged, parkedStage: parkedStage, parkedJob: parkIt ? gitJobParked(records) : null };
     }
   };
 }
@@ -6807,7 +7124,7 @@ async function runPmConnectors(context, proModel, messages, ghConfig, runOpts) {
     return {
       reply: "", canceled: true, modelCalls: out.modelCalls, outputTokens: out.outputTokens, usage: out.usage || null,
       connectors: runtime.servers.length, serverRunMilli: serverRun ? serverRun.chargedMilli() : 0,
-      sideUsage: botSides(git ? git.explorer : null, monitor)
+      sideUsage: botSidesWith(botSides(git ? git.explorer : null, monitor), git ? await git.bill(true) : null)
     };
   }
   var park = (out.truncated || out.pendingTool) && out.convo;
@@ -6830,7 +7147,7 @@ async function runPmConnectors(context, proModel, messages, ghConfig, runOpts) {
     connectors: runtime.servers.length,
     serverRunMilli: serverRun ? serverRun.chargedMilli() : 0,
     serverRuns: serverRun && serverRun.runs().length ? serverRun.runs() : undefined,
-    sideUsage: botSides(git ? git.explorer : null, monitor),
+    sideUsage: botSidesWith(botSides(git ? git.explorer : null, monitor), fin ? fin.workspace : null),
     resumeState: park
       ? {
         convo: out.pendingTool ? out.convo : gitParkable(out.convo),
@@ -9308,7 +9625,7 @@ async function botTeamRepoTurn(context, proModel, messages, ghConfig, runOpts) {
     checkpoint: fin.checkpoint,
     staged: fin.staged,
     team: result.team,
-    teamMilli: result.charge.totalMilli,
+    teamMilli: result.charge.totalMilli + await botSideChargeMilli(env, fin.workspace),
     truncated: false,
     resumeState: null
   }, runExtras);

@@ -14,7 +14,25 @@ const List<String> kContactTopics = [
   'Bug report',
   'Feature request',
   'Question',
+  kReportTopic,
 ];
+
+const String kReportTopic = 'Report a reply';
+
+const int kReportQuoteMax = 1500;
+
+String reportDraft(String plain, {String? model, DateTime? at}) {
+  final words = plain.trim();
+  final cut = words.length > kReportQuoteMax
+      ? '${words.substring(0, kReportQuoteMax).trimRight()}…'
+      : words;
+  final quoted = cut.split('\n').map((l) => l.isEmpty ? '>' : '> $l').join('\n');
+  final who = [
+    if (model != null && model.isNotEmpty) model,
+    if (at != null) at.toUtc().toIso8601String(),
+  ].join(' · ');
+  return '$quoted${who.isEmpty ? '' : '\n> — $who'}\n\n';
+}
 
 enum ContactOutcome { sent, empty, tooLong, refused, failed }
 

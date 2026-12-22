@@ -74,6 +74,12 @@ class BackgroundJobs {
   static const keepAfter = Duration(hours: 24);
   static const runsKey = 'bg_runs';
   static const stoppedReply = 'Stopped.';
+  static const carryOnReply = 'Still working on this. It carries on from exactly here.';
+
+  static bool quietLeg(Object? background, String reply) {
+    final text = reply.trim();
+    return handover(background) != null && (text.isEmpty || text == carryOnReply);
+  }
 
   static bool eligible({
     required bool anon,

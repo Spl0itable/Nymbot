@@ -199,7 +199,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String? _shownConv;
   int _settling = 0;
   String? _revealId;
-  int _revealAt = 0;
+  final ValueNotifier<int> _revealAt = ValueNotifier<int>(0);
   Timer? _revealTimer;
   Completer<void>? _revealDone;
   String? _dictation;
@@ -630,6 +630,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _inputScroll.dispose();
     _scroll.dispose();
     _atBottom.dispose();
+    _revealAt.dispose();
     _voice.dispose();
     super.dispose();
   }
@@ -721,19 +722,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final step = math.max(2, (length / 90).round());
     setState(() {
       _revealId = reply.id;
-      _revealAt = 0;
+      _revealAt.value = 0;
     });
     _revealTimer = Timer.periodic(const Duration(milliseconds: 12), (_) {
       if (!mounted || _revealId != reply.id) {
         _stopReveal();
         return;
       }
-      final next = _revealAt + step;
+      final next = _revealAt.value + step;
       if (next >= length) {
         setState(_stopReveal);
         return;
       }
-      setState(() => _revealAt = next);
+      _revealAt.value = next;
     });
     return done.future;
   }
@@ -1704,6 +1705,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         await app.rate(m, 1);
       case MessageAction.rateDown:
         await app.rate(m, -1);
+      case MessageAction.report:
+        await showAboutSheet(
+          context,
+          contact: true,
+          topic: kReportTopic,
+          draft: reportDraft(shownContent(m),
+              model: m.model, at: m.at),
+        );
       case MessageAction.pin:
         await app.togglePinMessage(m);
         _say(m.pinned ? t('Removed from saved messages.') : t('Saved.'));
@@ -2733,7 +2742,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               _voice.speakingId == m.id,
               _highlighted == m.id,
               i == offer,
-              _revealId == m.id ? _revealAt : null,
+              _revealId == m.id,
               grouped,
               lastInGroup,
               messages[groupStart[i]].id,
@@ -2751,7 +2760,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             if (reusable && hit != null && identical(hit.$1, m) && listEquals(hit.$2, sig)) {
               return hit.$3;
             }
-            final bubble = MessageBubble(
+            MessageBubble make(int? reveal) => MessageBubble(
               message: m,
               artifacts: app.artifactsOf(m.id),
               actionsOpen: _openActions == m.id,
@@ -2792,9 +2801,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               followUps: i == offer ? m.followUps : const [],
               onFollowUp: (text) => _followUp(m, text),
               onEditFollowUp: _editFollowUp,
-              reveal: _revealId == m.id ? _revealAt : null,
+              reveal: reveal,
               hasTranscript: covered,
             );
+            final Widget bubble = _revealId == m.id
+                ? ValueListenableBuilder<int>(
+                    valueListenable: _revealAt,
+                    builder: (_, at, _) => make(at),
+                  )
+                : make(null);
             final credit = CreditNote.of(m);
             final extra = m.pending != null
                 ? PendingActions(message: m, onEdit: _takePending)

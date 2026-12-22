@@ -2078,6 +2078,7 @@ html[data-theme="light"] .tooltip { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14); 
 .task-group.is-live { border-color: var(--line-strong); }
 .task-group.is-waiting { border-color: var(--lightning); }
 .task-group-head { display: flex; align-items: center; gap: 0.35rem; }
+.task-group-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; padding: 0 0.3rem 0.15rem; }
 .task-group-title {
     flex: 1;
     min-width: 0;

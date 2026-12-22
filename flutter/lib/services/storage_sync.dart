@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:flutter/foundation.dart' show compute;
 import 'package:http/http.dart' as http;
 
 import '../config.dart';
@@ -159,7 +160,10 @@ class StorageSync {
             body: SignedBody.withAuth(text, auth.toJson()),
           )
           .timeout(timeout ?? const Duration(seconds: 15));
-      final decoded = jsonDecode(resp.body);
+      final bytes = resp.bodyBytes;
+      final decoded = bytes.length > _asideBytes
+          ? await compute(_decodeBody, bytes)
+          : jsonDecode(resp.body);
       return decoded is Map<String, dynamic> ? decoded : null;
     } catch (_) {
       return null;
@@ -264,3 +268,7 @@ class StorageSync {
     }
   }
 }
+
+const int _asideBytes = 256 * 1024;
+
+Object? _decodeBody(Uint8List bytes) => jsonDecode(utf8.decode(bytes));
