@@ -873,16 +873,23 @@ function chanSocket(o) {
       }
       if (!quietFrom) quietFrom = Date.now();
       if (Date.now() - quietFrom < CHAN_TIMING.deadMs) return false;
-      var again = await chanRunGet(env, ch.u, run);
-      if (!again || again.phase !== "live") return false;
+      var row = await chanRunGet(env, ch.u, run);
+      if (!row || row.phase !== "live") return false;
       await chanRunPut(env, ch.u, run, "failed", null);
-      try {
-        var kept = await o.ledger({ op: "side-get", key: "cr:" + ch.u + ":" + run });
-        var held = kept && kept.side;
-        if (held && typeof held.id === "string" && held.state) {
-          await o.ledger({ op: "resume-put", id: held.id, owner: ch.u, state: held.state, ttl: held.ttl || undefined });
-        }
-      } catch (e) { }
+      var tried = null;
+      try { tried = await o.ledger({ op: "side-get", key: "cx:" + ch.u + ":" + run }); } catch (e) { tried = null; }
+      var again = !(tried && tried.side && tried.side.n);
+      console.warn("channel leg lost: its worker stopped without storing a reply; the run is marked failed" + (again ? " and its continuation put back once" : " and not put back again"));
+      if (again) {
+        try {
+          await o.ledger({ op: "side-put", keys: ["cx:" + ch.u + ":" + run], side: { n: 1 }, ttl: CHAN_TIMING.keepS });
+          var kept = await o.ledger({ op: "side-get", key: "cr:" + ch.u + ":" + run });
+          var held = kept && kept.side;
+          if (held && typeof held.id === "string" && held.state) {
+            await o.ledger({ op: "resume-put", id: held.id, owner: ch.u, state: held.state, ttl: held.ttl || undefined });
+          }
+        } catch (e) { }
+      }
       out(ch, TYPES.ERROR, { run: run, code: "failed", info: { message: CHAN_LOST_TEXT } });
       return true;
     };

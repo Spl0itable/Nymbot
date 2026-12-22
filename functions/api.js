@@ -7,6 +7,13 @@ import { isNymchatClient } from './api/_client.js';
 import { ledgerCall } from './api/_ledger.js';
 import { chanSocket } from './api/_chanserve.js';
 
+function chanLegLog(action, e) {
+  const kind = e && typeof e === 'object' ? String(e.name || 'Error').slice(0, 60) : typeof e;
+  const said = String((e && e.message) || '').replace(/"[^"]*"|'[^']*'|`[^`]*`/g, '…').replace(/[0-9a-f]{16,}/gi, '…').slice(0, 160);
+  const at = String((e && e.stack) || '').split('\n').slice(1, 6).map((l) => l.trim().replace(/^at /, '').replace(/\(?(?:file|https?):\/\/[^)]*\/(functions\/[^)]*)\)?/, '($1)')).join(' < ');
+  return 'bot channel leg error (' + String(action || '').slice(0, 30) + '): ' + kind + (said ? ': ' + said : '') + (at ? ' at ' + at.slice(0, 600) : '');
+}
+
 const BOT_ACTIONS = {
   'pm': 1, 'clear-history': 1, 'balance': 1,
   'create-invoice': 1, 'check-invoice': 1, 'claim-credits': 1, 'transfer-credits': 1,
@@ -105,13 +112,22 @@ export async function onRequest(context) {
     botSk: botPub ? botPrivkey : null,
     authFresh: (auth) => wsAuthFresh(env, auth),
     ledger: (a) => ledgerCall(env, a),
-    call: (hooks, body) => handleBotPMAction({
-      env,
-      request: { url: reqUrl, headers: request.headers },
-      waitUntil,
-      _wsAuthedPubkey: hooks.user,
-      _chan: hooks
-    }, body, botPrivkey, botPub)
+    call: async (hooks, body) => {
+      const ctx = {
+        env,
+        request: { url: reqUrl, headers: request.headers },
+        waitUntil,
+        _wsAuthedPubkey: hooks.user,
+        _chan: hooks
+      };
+      try {
+        return await handleBotPMAction(ctx, body, botPrivkey, botPub);
+      } catch (e) {
+        console.error(chanLegLog(body && body.action, e));
+        await botReleaseStrandedTurn(ctx);
+        throw e;
+      }
+    }
   });
 
   server.addEventListener('message', async (ev) => {
@@ -186,10 +202,22 @@ export async function onRequest(context) {
   // Hold the invocation open for the socket's lifetime, or an idle WS worker is reaped as "hung".
   let endLifetime;
   const lifetime = new Promise((resolve) => { endLifetime = resolve; });
+  let closing = 0;
   const closeLifetime = () => {
     try { chan.close(); } catch {}
     try { if (server.readyState === 0 || server.readyState === 1) server.close(1012, 'renew'); } catch {}
-    try { endLifetime(); } catch {}
+    if (closing) return;
+    closing = Date.now();
+    const settle = () => {
+      let busy = working > 0;
+      try { busy = busy || chan.busy(); } catch {}
+      if (busy && Date.now() - closing < SOCKET_BUSY_MAX_MS) {
+        setTimeout(settle, SOCKET_BUSY_CHECK_MS);
+        return;
+      }
+      try { endLifetime(); } catch {}
+    };
+    settle();
   };
   server.addEventListener('close', closeLifetime);
   server.addEventListener('error', closeLifetime);

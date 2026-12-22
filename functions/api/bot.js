@@ -5408,6 +5408,7 @@ async function gitWorkspaceSearch(cfg, record, branch, snap, q, gopt, gdir, glob
   if (gopt.regex && wsNeedsPcre(q)) body.pcre = true;
   if (gdir) body.path = gdir;
   var r = await gitWorkspaceOp(cfg, body);
+  if (r && !r.ok && r.data && r.data.pattern) return "Error: " + String(r.error || "the pattern could not be searched").slice(0, 300);
   if (!r || !r.ok) return null;
   var candidates = (r.data.paths || []).filter(function (p) {
     return !Object.prototype.hasOwnProperty.call(overlay, p) && wanted(p) && !(skipping && gitSkipPath(p));
