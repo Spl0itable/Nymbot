@@ -160,6 +160,7 @@ class _ArtifactScreenState extends State<ArtifactScreen> {
               itemBuilder: (_) => [
                 PopupMenuItem(value: 'pdf', child: Text(t('Download as PDF'))),
                 PopupMenuItem(value: 'docx', child: Text(t('Download as DOCX'))),
+                PopupMenuItem(value: 'pptx', child: Text(t('Download as PPTX'))),
               ],
             ),
           ],
@@ -220,7 +221,11 @@ class _ArtifactScreenState extends State<ArtifactScreen> {
     final messenger = ScaffoldMessenger.of(context);
     messenger
       ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: UiText(format == 'pdf' ? t('Making the PDF…') : t('Making the DOCX…'))));
+      ..showSnackBar(SnackBar(content: UiText(format == 'pdf'
+              ? t('Making the PDF…')
+              : format == 'pptx'
+                  ? t('Making the PPTX…')
+                  : t('Making the DOCX…'))));
     try {
       final made = await app.renderArtifactFile(artifact, format, _body.text);
       final file = made.file;

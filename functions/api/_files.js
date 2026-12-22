@@ -18,6 +18,7 @@ export var FILE_FORMATS = {
   pdf: { ext: "pdf", type: "application/pdf", label: "PDF" },
   docx: { ext: "docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", label: "Word document" },
   xlsx: { ext: "xlsx", type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", label: "Excel spreadsheet" },
+  pptx: { ext: "pptx", type: "application/vnd.openxmlformats-officedocument.presentationml.presentation", label: "PowerPoint presentation", converted: true },
   csv: { ext: "csv", type: "text/csv", label: "CSV", text: true },
   md: { ext: "md", type: "text/markdown", label: "Markdown", text: true },
   txt: { ext: "txt", type: "text/plain", label: "Text", text: true },
@@ -28,10 +29,11 @@ export var FILE_FORMATS = {
 
 var ALIASES = {
   markdown: "md", text: "txt", plain: "txt", htm: "html", word: "docx", doc: "docx",
-  excel: "xlsx", xls: "xlsx", spreadsheet: "xlsx", sheet: "xlsx", tsv: "csv", "zip-archive": "zip"
+  excel: "xlsx", xls: "xlsx", spreadsheet: "xlsx", sheet: "xlsx", tsv: "csv", "zip-archive": "zip",
+  powerpoint: "pptx", ppt: "pptx", slides: "pptx", deck: "pptx", presentation: "pptx"
 };
 
-var STRIP_EXT = /\.(exe|com|bat|cmd|msi|msp|scr|pif|cpl|jar|js|mjs|jse|vbs|vbe|wsf|wsh|ps1|psm1|sh|bash|zsh|command|app|apk|ipa|dmg|pkg|deb|rpm|dll|so|dylib|lnk|reg|hta|svg|xhtml|htm|html|php|py|rb|pl|pdf|docx?|xlsx?|xlsm|docm|csv|tsv|md|markdown|txt|json|zip|rtf)$/i;
+var STRIP_EXT = /\.(exe|com|bat|cmd|msi|msp|scr|pif|cpl|jar|js|mjs|jse|vbs|vbe|wsf|wsh|ps1|psm1|sh|bash|zsh|command|app|apk|ipa|dmg|pkg|deb|rpm|dll|so|dylib|lnk|reg|hta|svg|xhtml|htm|html|php|py|rb|pl|pdf|docx?|xlsx?|xlsm|docm|pptx?|pptm|csv|tsv|md|markdown|txt|json|zip|rtf)$/i;
 var RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 
 export function fileFormat(raw) {
@@ -66,17 +68,18 @@ export function fileToolDef() {
     type: "function",
     function: {
       name: FILE_TOOL,
-      description: "Make a real file and attach it to your reply as a download (PDF, Word, Excel, CSV, Markdown, text, HTML, JSON, or a ZIP of several). " +
+      description: "Make a real file and attach it to your reply as a download (PDF, Word, Excel, PowerPoint, CSV, Markdown, text, HTML, JSON, or a ZIP of several). " +
         "Use it whenever the user asks for a file or a document, or to put something from the conversation into one. " +
         "pdf and docx take Markdown (headings, lists, tables, bold/italic, code blocks; a line with only \\pagebreak starts a new page). " +
         "xlsx takes Markdown tables (one sheet per table, named after the heading above it), CSV, or a JSON array of rows; simple formulas such as =SUM(B2:B9) are kept. " +
+        "pptx takes Markdown: each # or ## heading starts a slide, with its bullets, tables and text below it. " +
         "The file appears under your reply on its own: do not paste its content or a link to it in the reply.",
       parameters: {
         type: "object",
         properties: {
           filename: { type: "string", description: "File name with its extension, e.g. report.pdf" },
           format: { type: "string", enum: Object.keys(FILE_FORMATS), description: "Defaults to the filename's extension." },
-          content: { type: "string", description: "The full content: Markdown for pdf/docx, tables or CSV for xlsx, the text itself for the others. Not used for zip." },
+          content: { type: "string", description: "The full content: Markdown for pdf/docx/pptx, tables or CSV for xlsx, the text itself for the others. Not used for zip." },
           title: { type: "string", description: "Optional document title for pdf/docx/xlsx metadata." },
           paper: { type: "string", enum: ["letter", "a4"], description: "Page size for pdf/docx; letter by default." },
           files: {
@@ -99,18 +102,19 @@ export function fileToolDef() {
   };
 }
 
-export function filePrompt() {
+export function filePrompt(opts) {
+  var converted = !!(opts && opts.convert);
   return [
     "",
     "=== FILES (PDF, WORD, EXCEL AND MORE) ===",
-    "You can hand the user real files: pdf, docx, xlsx, csv, md, txt, html, json, or a zip of several. When they ask for a file or a document, or to put something from this conversation into one (\"put that in a PDF\", \"export this table to Excel\"), make it. Never say you cannot send files.",
+    "You can hand the user real files: pdf, docx, xlsx, " + (converted ? "pptx, " : "") + "csv, md, txt, html, json, or a zip of several. When they ask for a file or a document, or to put something from this conversation into one (\"put that in a PDF\", \"export this table to Excel\"), make it. Never say you cannot send files.",
     "If a " + FILE_TOOL + " tool is offered to you, use it. Otherwise write the file as a fenced block whose info line is nymbot-file with a name, and Nymbot turns the block into the file:",
     "````nymbot-file name=\"report.pdf\" title=\"Quarterly report\"",
     "# Quarterly report",
     "Markdown content of the file...",
     "````",
-    "The name's extension picks the format. pdf and docx are written in Markdown: headings, lists, tables, **bold**, *italic*, code blocks, and a line with only \\pagebreak for a new page. xlsx takes Markdown tables (one sheet per table, named after the heading above it) or CSV; simple formulas such as =SUM(B2:B9) are kept. Open the block with four backticks so ``` fences inside it stay in the file. Blocks that share zip=\"bundle.zip\" arrive as one zip.",
-    "Put the whole content in the file, never placeholders. Keep your reply around it to a sentence saying what the file is: the file appears under your message as a card, so do not repeat its content and do not write a link to it. At most " + FILE_MAX_PER_REPLY + " files a reply, " + (FILE_MAX_BYTES / 1048576) + " MB each. PDF text covers Latin, Greek and Cyrillic scripts; for Chinese, Japanese, Korean, Arabic, Hebrew, Indic scripts or emoji make a docx, html or md instead, which keep every character.",
+    "The name's extension picks the format. pdf and docx are written in Markdown: headings, lists, tables, **bold**, *italic*, code blocks, and a line with only \\pagebreak for a new page. xlsx takes Markdown tables (one sheet per table, named after the heading above it) or CSV; simple formulas such as =SUM(B2:B9) are kept." + (converted ? " pptx is Markdown too: each # or ## heading starts a slide." : "") + " Open the block with four backticks so ``` fences inside it stay in the file. Blocks that share zip=\"bundle.zip\" arrive as one zip.",
+    "Put the whole content in the file, never placeholders. Keep your reply around it to a sentence saying what the file is: the file appears under your message as a card, so do not repeat its content and do not write a link to it. At most " + FILE_MAX_PER_REPLY + " files a reply, " + (FILE_MAX_BYTES / 1048576) + " MB each." + (converted ? "" : " PDF text covers Latin, Greek and Cyrillic scripts; for Chinese, Japanese, Korean, Arabic, Hebrew, Indic scripts or emoji make a docx, html or md instead, which keep every character."),
     "Files you made earlier in this chat are listed under FILES YOU MADE EARLIER with the source each was built from; to change one, make a new file from that source."
   ].join("\n");
 }
@@ -120,7 +124,7 @@ export function fileSpec(raw, inZip) {
   var name = typeof r.filename === "string" ? r.filename : typeof r.name === "string" ? r.name : "";
   var extMatch = /\.([A-Za-z0-9]{1,10})\s*$/.exec(name);
   var format = fileFormat(r.format) || (extMatch ? fileFormat(extMatch[1]) : "");
-  if (!format) return { ok: false, error: "say which format to make (pdf, docx, xlsx, csv, md, txt, html, json or zip), or give the filename its extension" };
+  if (!format) return { ok: false, error: "say which format to make (pdf, docx, xlsx, pptx, csv, md, txt, html, json or zip), or give the filename its extension" };
   if (inZip && format === "zip") return { ok: false, error: "a zip cannot contain another zip" };
   var spec = {
     name: cleanFileName(name, format),
@@ -309,11 +313,24 @@ function asMarkdown(content) {
   return looksLikeHtml(content) ? htmlToMarkdown(content) : content;
 }
 
-export async function renderFileSpec(spec) {
+export async function renderFileSpec(spec, opts) {
+  var o = opts || {};
   var notes = [];
   var bytes;
   var pages = 0;
-  if (spec.format === "pdf") {
+  var converted = null;
+  if ((spec.format === "pdf" || spec.format === "docx" || spec.format === "pptx") && typeof o.convert === "function") {
+    try {
+      converted = await o.convert({ to: spec.format, from: "markdown", content: asMarkdown(spec.content), paper: spec.paper, title: spec.title });
+    } catch (e) {
+      converted = null;
+    }
+  }
+  if (converted && converted.ok && converted.bytes && converted.bytes.length) {
+    bytes = converted.bytes;
+  } else if (spec.format === "pptx") {
+    throw new Error("PowerPoint files need the document converter, which is not available right now; make a pdf or docx instead");
+  } else if (spec.format === "pdf") {
     var made = await renderPdf(asMarkdown(spec.content), { title: spec.title, paper: spec.paper });
     bytes = made.bytes;
     pages = made.pages;
@@ -342,7 +359,7 @@ export async function renderFileSpec(spec) {
   } else if (spec.format === "zip") {
     var entries = [];
     for (var i = 0; i < spec.files.length; i++) {
-      var inner = await renderFileSpec(spec.files[i]);
+      var inner = await renderFileSpec(spec.files[i], o);
       inner.notes.forEach(function (n) { notes.push(spec.files[i].name + ": " + n); });
       entries.push({ name: spec.files[i].name, data: inner.bytes });
     }
@@ -466,15 +483,17 @@ export function fileSession(o) {
   var bytesSoFar = 0;
   var count = 0;
 
-  async function host(spec) {
+  async function host(spec, ready) {
     if (count >= FILE_MAX_PER_REPLY) throw new Error("this reply already has " + FILE_MAX_PER_REPLY + " files, the most one reply can carry");
     count++;
-    var rendered;
-    try {
-      rendered = await renderFileSpec(spec);
-    } catch (e) {
-      count--;
-      throw e;
+    var rendered = ready || null;
+    if (!rendered) {
+      try {
+        rendered = await renderFileSpec(spec, { convert: opts.convert });
+      } catch (e) {
+        count--;
+        throw e;
+      }
     }
     if (bytesSoFar + rendered.bytes.length > FILE_MAX_REPLY_BYTES) {
       count--;
@@ -495,7 +514,7 @@ export function fileSession(o) {
     }
     bytesSoFar += rendered.bytes.length;
     var src = "";
-    if (!info.text) {
+    if (!info.text && !ready) {
       try {
         var s = await upload(utf8(sourceOf(spec)), "text/plain");
         if (typeof s === "string" && /^https:\/\//.test(s)) src = s;
@@ -520,6 +539,12 @@ export function fileSession(o) {
   return {
     tool: fileToolDef(),
     name: FILE_TOOL,
+    attach: async function (name, format, bytes) {
+      if (!FILE_FORMATS[format] || !(bytes && bytes.length)) throw new Error("nothing to attach");
+      var file = await host({ name: cleanFileName(name, format), format: format }, { bytes: bytes, notes: [], pages: 0 });
+      pending.push(file);
+      return file;
+    },
     exec: async function (args) {
       var checked = fileSpec(args);
       if (!checked.ok) return "Error: " + checked.error + ". Nothing was made.";
@@ -647,7 +672,7 @@ export async function fileRecallBlock(turns, fetcher, opts) {
   return parts.join("\n");
 }
 
-export var ARTIFACT_FORMATS = { pdf: true, docx: true };
+export var ARTIFACT_FORMATS = { pdf: true, docx: true, pptx: true };
 
 export function artifactMarkdown(body, lang, title) {
   var text = String(body == null ? "" : body).replace(/\r\n?/g, "\n");
@@ -674,7 +699,7 @@ export function artifactMarkdown(body, lang, title) {
 
 export async function renderArtifact(o) {
   var format = String(o && o.format || "").toLowerCase();
-  if (!ARTIFACT_FORMATS[format]) return { ok: false, error: "only pdf and docx are offered for artifacts" };
+  if (!ARTIFACT_FORMATS[format]) return { ok: false, error: "only pdf, docx and pptx are offered for artifacts" };
   var body = String(o && o.body || "");
   if (!body.trim()) return { ok: false, error: "the artifact is empty" };
   if (body.length > FILE_MAX_CHARS) return { ok: false, error: "the artifact is too long to convert (" + body.length + " characters; the limit is " + FILE_MAX_CHARS + ")" };
@@ -682,7 +707,7 @@ export async function renderArtifact(o) {
   var checked = fileSpec({ filename: title || "artifact", format: format, title: title, content: artifactMarkdown(body, o && o.lang, title) });
   if (!checked.ok) return { ok: false, error: checked.error };
   try {
-    var made = await renderFileSpec(checked.spec);
+    var made = await renderFileSpec(checked.spec, { convert: o && o.convert });
     return { ok: true, name: checked.spec.name, type: FILE_FORMATS[format].type, bytes: made.bytes, notes: made.notes };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e).slice(0, 300) };

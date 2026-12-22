@@ -674,6 +674,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                 AttachmentKind.image => 'picture',
                 AttachmentKind.video => 'film',
                 AttachmentKind.text => 'artifacts',
+                AttachmentKind.archive => 'archive',
               },
               size: 13,
             ),

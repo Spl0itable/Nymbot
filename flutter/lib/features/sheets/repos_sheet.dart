@@ -446,11 +446,11 @@ class _ReposSheetState extends State<_ReposSheet> {
                       r.allowWrites ? '${r.subtitle} · ${t('writes')}' : r.subtitle,
                       if (r.allowWrites)
                         r.jobBranches
-                            ? t('Each task gets its own branch · when done: {choice}', {
+                            ? t('Each job gets its own branch · when done: {choice}', {
                                 'choice': whenDoneLabel(
                                     whenDoneFor(r.whenDone, app.settings.whenDone))
                               })
-                            : t('Commits straight to the working branch, one task at a time'),
+                            : t('Commits straight to the working branch, one job at a time'),
                       if (r.token.isEmpty)
                         t('No access token on this device. Edit it to add one.'),
                     ].join('\n'),
@@ -613,10 +613,10 @@ class _ReposSheetState extends State<_ReposSheet> {
               key: const ValueKey('repo-job-branches'),
               contentPadding: EdgeInsets.zero,
               value: _jobBranches,
-              title: Text(t('Each task gets its own branch'),
+              title: Text(t('Each job gets its own branch'),
                   style: const TextStyle(fontSize: 13)),
               subtitle: Text(
-                  t('Off commits straight to the working branch, one task at a time.'),
+                  t('Off commits straight to the working branch, for example main, one job at a time.'),
                   style: const TextStyle(fontSize: 11)),
               onChanged: (v) => setState(() => _jobBranches = v),
             ),

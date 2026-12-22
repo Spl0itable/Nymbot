@@ -2482,6 +2482,8 @@ class ChatEngine {
         'repos': repos
             .map((r) => r.toPayload(defaultWhenDone: defaultWhenDone))
             .toList(),
+      if (proModel != null && repos.isEmpty && conv.archive != null)
+        'archive': conv.archive,
       if (proModel != null && research != null) 'research': research,
       if (proModel != null && team != null) 'team': team,
       if (connectors.isNotEmpty)

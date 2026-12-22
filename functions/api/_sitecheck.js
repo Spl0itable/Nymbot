@@ -146,6 +146,48 @@ export async function callSiteCheck(env, request) {
   }
 }
 
+export var SITE_RENDER_TIMEOUT_MS = 20000;
+
+export function siteRenderMilli(browserMs, o) {
+  var ms = Math.max(0, Number(browserMs) || 0);
+  if (!(ms > 0)) return 0;
+  return toMilli(o, ms / 60000 * o.usdPerMinute);
+}
+
+export async function callSiteRender(env, url, timeoutMs) {
+  var limit = Number(timeoutMs) > 0 ? Number(timeoutMs) : SITE_RENDER_TIMEOUT_MS;
+  var body = JSON.stringify({ url: url, timeoutMs: limit });
+  var ts = Date.now();
+  var abort = new AbortController();
+  var timer = setTimeout(function () { abort.abort(); }, limit + 3000);
+  try {
+    var res = await env.SITE_CHECK.fetch("https://sitecheck/render", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Site-Check-Ts": String(ts),
+        "X-Site-Check-Sig": await siteSign(String(env.SITE_CHECK_SECRET || ""), ts, body)
+      },
+      body: body,
+      signal: abort.signal
+    });
+    var data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    if (!res.ok || !data || typeof data !== "object") return { ok: false, html: "", browserMs: 0 };
+    return {
+      ok: data.ok === true && typeof data.html === "string",
+      html: typeof data.html === "string" ? data.html : "",
+      title: typeof data.title === "string" ? data.title.slice(0, 200) : "",
+      finalUrl: typeof data.finalUrl === "string" ? data.finalUrl : "",
+      browserMs: Math.max(0, Number(data.browserMs) || 0)
+    };
+  } catch (e) {
+    return { ok: false, html: "", browserMs: 0 };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function inert(text) {
   return String(text == null ? "" : text).replace(/<<<|>>>/g, "‹‹‹");
 }

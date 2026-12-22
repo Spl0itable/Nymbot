@@ -548,7 +548,7 @@ class ChatFolder {
   }
 }
 
-enum AttachmentKind { image, text, video }
+enum AttachmentKind { image, text, video, archive }
 
 class Attachment {
   Attachment({
@@ -608,7 +608,7 @@ class Attachment {
   bool get viewable => kind == AttachmentKind.text && !searched && text != null;
 
   String get wireBlock {
-    if (searched) return '';
+    if (searched || kind == AttachmentKind.archive) return '';
     if (kind == AttachmentKind.text) {
       return '\n\n${textBlock(name, lang, text ?? '')}';
     }

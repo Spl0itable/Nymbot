@@ -149,22 +149,27 @@ List<HelpTopic> helpTopics() => [
             'behalf is not an undo.'),
       ),
       HelpTopic(
-        t('A branch for each task'),
-        t('With "Each task gets its own branch" on, a repository task commits '
-            'to a new branch named nymbot/ and a short id, made from the '
-            'working branch when it first commits, so several tasks on one '
-            'repository run side by side and nothing lands on the working '
-            'branch without you. When it finishes it opens a pull request, '
-            'offers a merge or leaves the branch, as you choose under When '
-            'done in Settings or for each repository. The reply shows the '
-            'branch with Open PR, Merge and Delete. A merge is a merge commit, '
-            'and nothing is ever force-pushed. If it conflicts, open the pull '
-            'request to resolve it or ask Nymbot to update the branch. Changes '
-            'to CI and workflow files still wait for your review. Clean up '
-            'Nymbot branches deletes the ones this account recorded whose pull '
-            'request is merged or closed, or that are a week old with nothing '
-            'left to merge, and never one that has moved since. Turn the option '
-            'off to commit straight to the working branch, one task at a time.'),
+        t('A branch for each job'),
+        t('With "Each job gets its own branch" on, which it is unless you '
+            'turn it off, a repository job commits to a new branch named '
+            'nymbot/ and a short id, made from the working branch when it '
+            'first commits. Every step of the job and its continuations go '
+            'on that one branch, and so do your follow-ups in the same chat '
+            'while the branch is still open, so '
+            'several jobs on one repository run side by side and nothing '
+            'lands on the working branch without you. When it finishes it '
+            'opens a pull request, offers a merge or leaves the branch, as '
+            'you choose under When done in Settings or for each repository. '
+            'The reply shows the branch with Open PR, Merge and Delete. A '
+            'merge is a merge commit, and nothing is ever force-pushed. If '
+            'it conflicts, open the pull request to resolve it or ask '
+            'Nymbot to update the branch. Changes to CI and workflow files '
+            'still wait for your review. Clean up Nymbot branches deletes '
+            'the ones this account recorded whose pull request is merged or '
+            'closed, or that are a week old with nothing left to merge, and '
+            'never one that has moved since. Turn the option off to commit '
+            'straight to the working branch, for example main, one job at a '
+            'time.'),
       ),
       HelpTopic(
         t('Long tasks, and carrying them on'),

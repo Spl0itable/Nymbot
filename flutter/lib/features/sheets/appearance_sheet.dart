@@ -349,7 +349,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              t('A repository task with its own branch does this when it '
+              t('A repository job with its own branch does this when it '
                   'finishes. Each repository can choose differently when you '
                   'edit it.'),
               style: TextStyle(

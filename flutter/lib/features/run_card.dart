@@ -253,6 +253,58 @@ class RunControls extends StatelessWidget {
   }
 }
 
+class RemoteRunControls extends StatelessWidget {
+  const RemoteRunControls({super.key, required this.run, this.conv});
+
+  final RemoteRun run;
+  final Conversation? conv;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final theme = Theme.of(context);
+    return Padding(
+      key: ValueKey('remote-run-${run.replyTo}'),
+      padding: const EdgeInsets.fromLTRB(44, 0, 8, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+              run.background
+                  ? t('In the background on Nymbot\'s server')
+                  : t('Running on another device'),
+              style: TextStyle(fontSize: 12, color: theme.hintColor)),
+          if (run.branches.isNotEmpty) RunBranches(branches: run.branches),
+          if (run.plan.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 2),
+              child: RunPlan(plan: run.plan),
+            ),
+          Wrap(
+            spacing: 4,
+            children: [
+              TextButton.icon(
+                key: const ValueKey('remote-run-steer'),
+                onPressed: () => unawaited(
+                    addInstructions(context, runId: run.replyTo, conv: conv)),
+                icon: const NymGlyph('pencil', size: 14),
+                label: Text(t('Add instructions')),
+              ),
+              TextButton.icon(
+                key: const ValueKey('remote-run-stop'),
+                onPressed: () => unawaited(app.stopRemote(run)),
+                style: TextButton.styleFrom(foregroundColor: NymbotColors.danger),
+                icon: const NymGlyph('stop', size: 14, filled: true),
+                label: Text(t('Stop')),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class RunCapActions extends StatelessWidget {
   const RunCapActions({super.key, required this.message});
 

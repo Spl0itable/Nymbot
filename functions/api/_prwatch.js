@@ -74,14 +74,15 @@ export function prwParseWatch(raw) {
   if (fix !== "off" && !model) return { error: "A fix run needs a Pro model. Pick one first, or turn fix offers off." };
   var planFirst = ["always", "changing", "never"].indexOf(raw.planFirst) !== -1 ? raw.planFirst : "changing";
   var base = typeof raw.base === "string" && gitRefValid(raw.base.trim()) ? raw.base.trim() : "";
-  return { watch: { number: n, branch: branch, sha: sha, thread: thread, fix: fix, cap: cap, model: model, planFirst: planFirst, base: base } };
+  var runs = ["ask", "allow"].indexOf(raw.runs) !== -1 ? raw.runs : "off";
+  return { watch: { number: n, branch: branch, sha: sha, thread: thread, fix: fix, cap: cap, model: model, planFirst: planFirst, base: base, runs: runs } };
 }
 
 export function prwNew(id, cfg, w, pull, push, now) {
   var at = now || Date.now();
   return {
     v: 1, id: id, git: cfg, provider: cfg.provider, repo: cfg.repo, number: w.number, branch: w.branch, base: w.base,
-    thread: w.thread, fix: w.fix, cap: w.cap, model: w.model, planFirst: w.planFirst, push: push || null,
+    thread: w.thread, fix: w.fix, cap: w.cap, model: w.model, planFirst: w.planFirst, runs: w.runs || "off", push: push || null,
     start: at, until: at + PRW_MAX_MS, since: new Date(at).toISOString(),
     pull: pull, sha: pull && pull.sha ? pull.sha : w.sha, fixSha: "",
     ci: { state: "", failed: [], done: {}, failedOnce: false, cache: {} },
@@ -357,7 +358,14 @@ export function prwFixPrompt(st, detail, kind, logs) {
     gitUntrusted(st.repo + " pull request #" + st.number, detail + (log ? "\n\nThe failed jobs' error annotations and the end of their logs:\n\n" + log : "")) +
     (kind === "review" ? "\n\nComments that name a file and line are about that place in the code; read it before you change it." : "") +
     (kind !== "review" ? "\n\nci_logs shows more of a failed job's log if you need it." : "") +
+    (prwRunsOn(st) ? "\n\n" + (kind !== "review"
+      ? "Before you change anything, reproduce the failure with run_command: run the failing job's test or build command. After your change, run it again and commit only once it passes. If it cannot be run on the server, say why in your reply."
+      : "After your change, run the project's tests or build with run_command and commit only once they pass. If they cannot be run on the server, say why in your reply.") : "") +
     "\n\nFix it with a commit on " + st.branch + ". Do not merge, close or delete the pull request or the branch.";
+}
+
+export function prwRunsOn(st) {
+  return !!st && (st.runs === "ask" || st.runs === "allow");
 }
 
 function seenAdd(st, id) {

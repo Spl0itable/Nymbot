@@ -9,6 +9,8 @@
     const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
     const MAX_DOC_BYTES = 50 * 1024 * 1024;
     const VIDEO_NAME = /\.(mp4|m4v|webm|mov)$/i;
+    const MAX_ARCHIVE_BYTES = 10 * 1024 * 1024;
+    const ARCHIVE_NAME = /\.zip$/i;
 
     const TEXTUAL = /\.(txt|md|markdown|json|jsonl|ya?ml|toml|ini|cfg|conf|env|csv|tsv|log|sql|sh|bash|zsh|fish|ps1|bat|js|mjs|cjs|jsx|ts|tsx|dart|py|rb|go|rs|java|kt|kts|swift|c|h|cc|cpp|hpp|cs|php|lua|r|scala|clj|ex|exs|erl|hs|ml|vue|svelte|html|htm|xml|svg|css|scss|less|gradle|properties|lock|diff|patch|gitignore|dockerfile|makefile)$/i;
 
@@ -125,9 +127,20 @@
                 file
             };
         }
+        if (ARCHIVE_NAME.test(file.name || '') || /^application\/(x-)?zip(-compressed)?$/i.test(file.type || '')) {
+            if (file.size > MAX_ARCHIVE_BYTES) throw new Error(t('That zip file is too large — 10 MB is the limit.'));
+            return {
+                id: window.NymbotStore.uid(),
+                kind: 'archive',
+                name: file.name || 'project.zip',
+                mime: 'application/zip',
+                size: file.size,
+                file
+            };
+        }
         const Docs = window.NymbotDocs;
         if (Docs && Docs.handles(file)) return Docs.fromFile(file);
-        if (!looksTextual(file)) throw new Error(t('Only text, code, document, image and video files can be attached.'));
+        if (!looksTextual(file)) throw new Error(t('Only text, code, document, zip, image and video files can be attached.'));
         if (file.size > MAX_DOC_BYTES) throw new Error(t('That document is too large — 50 MB is the limit.'));
         if (file.size > MAX_TEXT_BYTES && Docs) {
             return Docs.fromText(await readAsText(file), { name: file.name || 'file.txt', mime: file.type || 'text/plain', size: file.size });
@@ -168,6 +181,18 @@
         };
     }
 
+    async function uploadArchive(attachment, signer) {
+        const Api = window.NymbotApi;
+        if (!Api || !attachment || attachment.kind !== 'archive' || !attachment.file) throw new Error(t('That zip file could not be read.'));
+        const bytes = new Uint8Array(await attachment.file.arrayBuffer());
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        const res = await Api.call('archive-put', { name: attachment.name, data: btoa(binary) }, { signer, timeout: 240000 });
+        const data = res && res.data;
+        if (!res || res.status !== 200 || !data || !data.id) throw new Error((data && data.error) || t('The zip file could not be uploaded.'));
+        return { id: String(data.id), name: String(data.name || attachment.name), files: Number(data.files) || 0 };
+    }
+
     async function fromClipboard(items, onError) {
         const out = [];
         for (const item of items || []) {
@@ -186,7 +211,7 @@
 
     function wireBlock(attachment) {
         if (!attachment) return '';
-        if (attachment.kind === 'doc') return '';
+        if (attachment.kind === 'doc' || attachment.kind === 'archive') return '';
         if (attachment.kind === 'text') {
             return `\n\n--- attached file: ${attachment.name} ---\n\`\`\`${attachment.lang || ''}\n${attachment.text}\n\`\`\``;
         }
@@ -208,7 +233,7 @@
     }
 
     window.NymbotAttach = {
-        fromFile, fromClipboard, fromText, pasteIsLong,
+        fromFile, fromClipboard, fromText, pasteIsLong, uploadArchive,
         wireBlock, humanSize, looksTextual, langFor, dataUrlBytes
     };
 })();

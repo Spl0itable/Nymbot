@@ -692,6 +692,7 @@
         open(conv) {
             if (!conv) return;
             const same = !!this.conv && this.conv.id === conv.id;
+            const fromAnon = !!(this.conv && this.conv.anon);
             if (this.conv && !this.editing) Store.setDraft(this.conv.id, $('input') ? $('input').value : '');
             if (this.conv && !same && !this.editing && (this.attachments.length || this.quote)) {
                 this.holdFiles(this.conv.id, this.attachments, this.quote, false);
@@ -728,6 +729,7 @@
             this.closeArtifact();
             if (window.NymbotTasks) window.NymbotTasks.switched(this);
             this.renderMessages();
+            if (window.NymbotRuns && !conv.anon) window.NymbotRuns.chatOpened(this, fromAnon);
             if (!same && Chat.prewarm) Chat.prewarm(conv);
             this.refreshComposer();
             this.renderList();
@@ -922,6 +924,12 @@
                     if (end < from) from = end;
                 }
             }
+            const remoteEnds = new Map();
+            const remoteRuns = window.NymbotRuns ? window.NymbotRuns.forConv(this, this.conv) : [];
+            for (const r of remoteRuns) {
+                const end = this.anchorIndex(msgs, { replyTo: r.replyTo });
+                if (end !== -1 && end >= from) remoteEnds.set(end, (remoteEnds.get(end) || []).concat([r]));
+            }
             if (from > 0) box.appendChild(this.earlierRow(from));
             let lastDay = null;
             msgs.forEach((m, i) => {
@@ -935,8 +943,14 @@
                 }
                 this.appendMessage(m, true);
                 for (const turn of ends.get(i) || []) this.attachCard(turn, box);
+                for (const r of remoteEnds.get(i) || []) {
+                    box.appendChild(this.remoteNode(r, this.conv.id));
+                    this._lastGroup = null;
+                    this._lastKey = null;
+                }
             });
             for (const turn of tail) this.attachCard(turn, box);
+            this.mountRemoteCards();
             this.syncFollowUps();
             if (keep && !pinned) {
                 const before = box.style.scrollBehavior;
@@ -2531,6 +2545,26 @@
                 }
             }
 
+            const archiveAt = attachments.findIndex(a => a.kind === 'archive');
+            if (archiveAt >= 0) {
+                const zip = attachments[archiveAt];
+                const anonSigner = conv.anon && window.NymbotAnon ? window.NymbotAnon.signer(window.NymbotAnon.forConv(conv)) : null;
+                this.toast(t('Uploading {name}…', { name: zip.name }));
+                let up;
+                try {
+                    up = await Attach().uploadArchive(zip, anonSigner);
+                } catch (e) {
+                    this.toast((e && e.message) || t('The zip file could not be uploaded.'));
+                    restore();
+                    return;
+                }
+                this.updateConversation(conv.id, { archive: { id: up.id, name: up.name }, silent: true });
+                conv.archive = { id: up.id, name: up.name };
+                attachments.splice(archiveAt, 1);
+                this.toast(t('{name} is ready — Pro models can read and edit it in this chat.', { name: up.name }));
+                this.refreshToolbar();
+            }
+
             if (window.NymbotDocs && !window.NymbotDocs.loaded(conv.id)) await window.NymbotDocs.load(conv.id);
             const cost = Chat.wireCost(conv, text, { attachments, quote });
             if (cost.over > 0) {
@@ -2989,6 +3023,13 @@
             if (reply && reply.ask) return 'question';
             if (reply && reply.proposal) return 'approval';
             return res && res.resumeToken ? 'paused' : 'done';
+        },
+
+        backgroundDoneNote(turn) {
+            const spent = Number(turn && turn.continued) || 0;
+            return spent > 0
+                ? t('Finished in the background. Credits spent there: {n}.', { n: creditAmount(spent) })
+                : t('Finished in the background.');
         },
 
         chargeFrom(live, res, reply) {
@@ -3851,6 +3892,111 @@
                 }
                 this.renderCard(turn);
                 this.renderProgress(turn);
+            }
+            this.mountRemoteCards();
+        },
+
+        remoteCard(r) {
+            const node = el('div', 'bot-thinking is-remote');
+            node.dataset.remote = r.replyTo;
+            const head = el('div', 'bot-thinking-head');
+            const img = document.createElement('img');
+            img.className = 'avatar-bubble';
+            img.src = C.botAvatar;
+            img.alt = '';
+            head.appendChild(img);
+            head.appendChild(el('span', 'bot-thinking-label', ''));
+            head.appendChild(el('span', 'typing-dot'));
+            head.appendChild(el('span', 'typing-dot'));
+            head.appendChild(el('span', 'typing-dot'));
+            node.appendChild(head);
+            node.appendChild(el('div', 'bot-progress run-where', ''));
+            const plan = el('ol', 'run-plan');
+            plan.hidden = true;
+            plan.setAttribute('aria-label', t('Plan'));
+            node.appendChild(plan);
+            const actions = el('div', 'run-actions');
+            const steer = el('button', 'btn btn-small btn-ghost run-steer', t('Add instructions'));
+            steer.type = 'button';
+            steer.dataset.act = 'run-steer';
+            steer.dataset.run = 'remote:' + r.replyTo;
+            const stop = el('button', 'btn btn-small btn-ghost run-stop', t('Stop'));
+            stop.type = 'button';
+            stop.dataset.act = 'run-stop';
+            stop.dataset.run = 'remote:' + r.replyTo;
+            actions.appendChild(steer);
+            actions.appendChild(stop);
+            node.appendChild(actions);
+            return node;
+        },
+
+        fillRemoteCard(node, r) {
+            const label = node.querySelector('.bot-thinking-label');
+            if (label) label.textContent = r.progress || r.label || t('Nymbot is working');
+            const where = node.querySelector('.run-where');
+            if (where) where.textContent = r.background ? t('In the background on Nymbot\'s server') : t('Running on another device');
+            const plan = node.querySelector('.run-plan');
+            if (plan) this.fillPlan(plan, r.plan);
+            const branches = GitRun.branchSteps(r.branches || []);
+            let line = node.querySelector('.run-branch');
+            if (branches.length && !line) {
+                line = el('div', 'run-branch');
+                if (plan) plan.before(line); else node.appendChild(line);
+            }
+            if (line) {
+                line.hidden = !branches.length;
+                line.textContent = branches.map(b => t('Working on branch {branch}', { branch: b.branch })).join(' · ');
+            }
+        },
+
+        remoteNode(r, convId) {
+            if (!this._remoteCards) this._remoteCards = new Map();
+            let node = this._remoteCards.get(r.replyTo);
+            if (!node || node.dataset.conv !== convId) {
+                node = this.remoteCard(r);
+                node.dataset.conv = convId;
+                this._remoteCards.set(r.replyTo, node);
+            }
+            this.fillRemoteCard(node, r);
+            return node;
+        },
+
+        mountRemoteCards() {
+            const box = $('messages');
+            if (!box) return;
+            if (!this._remoteCards) this._remoteCards = new Map();
+            const conv = this.conv;
+            const runs = conv && window.NymbotRuns ? window.NymbotRuns.forConv(this, conv) : [];
+            const live = new Set(runs.map(r => r.replyTo));
+            for (const [id, node] of [...this._remoteCards]) {
+                if (live.has(id) && node.dataset.conv === (conv && conv.id)) continue;
+                node.remove();
+                this._remoteCards.delete(id);
+            }
+            if (!runs.length) return;
+            const msgs = Store.messages(conv.id);
+            for (const r of runs) {
+                const node = this.remoteNode(r, conv.id);
+                const end = this.anchorIndex(msgs, { replyTo: r.replyTo });
+                let after = null;
+                if (end !== -1) {
+                    const anchor = box.querySelector(`.chat-message[data-id="${msgs[end].id}"]`);
+                    if (!anchor) continue;
+                    after = anchor.closest('.message-group');
+                    const stack = anchor.parentNode;
+                    if (!after || (stack && stack.lastElementChild !== anchor)) {
+                        if (this._remoteRedraw) continue;
+                        this._remoteRedraw = true;
+                        try { this.renderMessages({ keep: true }); } finally { this._remoteRedraw = false; }
+                        return;
+                    }
+                } else {
+                    if (box.querySelector('.empty')) continue;
+                    after = box.lastElementChild;
+                }
+                if (after === node) continue;
+                if (!after) box.appendChild(node);
+                else if (after.nextElementSibling !== node) after.after(node);
             }
         },
 
@@ -5545,6 +5691,12 @@
                     ? (repos[0].label || repos[0].repo)
                     : t('{n} repos', { n: repos.length });
 
+            const archiveChip = $('chipArchive');
+            if (archiveChip) {
+                archiveChip.hidden = !(conv.archive && conv.archive.id);
+                archiveChip.querySelector('.chip-label').textContent = conv.archive && conv.archive.name ? conv.archive.name : t('Project');
+            }
+
             const persona = conv.personaId ? Store.persona(conv.personaId) : null;
             const personaChip = $('chipPersona');
             const hasSystem = !!(conv.systemPrompt || '').trim();
@@ -6744,8 +6896,8 @@
                 if (r.allowWrites) row.appendChild(el('span', 'repo-writes', t('writes')));
                 if (r.allowWrites) {
                     main.appendChild(el('span', 'repo-sub repo-jobs', GitRun.jobBranchesOn(r)
-                        ? t('Each task gets its own branch · when done: {choice}', { choice: this.whenDoneLabel(GitRun.whenDoneFor(r, this.settings)) })
-                        : t('Commits straight to the working branch, one task at a time')));
+                        ? t('Each job gets its own branch · when done: {choice}', { choice: this.whenDoneLabel(GitRun.whenDoneFor(r, this.settings)) })
+                        : t('Commits straight to the working branch, one job at a time')));
                 }
 
                 const actions = el('div', 'row-actions');
@@ -8939,8 +9091,8 @@
                     body: t('A reply that wrote to a repository says what it touched: the repository, the branch, and every file. Undo puts them back — each path is read at the commit the branch stood on before the run and committed as it was. That is a revert, not a rewrite: what Nymbot did stays in the history, it is simply no longer the state of the branch. It costs nothing, because it touches no model. Files only: a branch or pull request it opened is left where it is, because closing somebody\'s pull request on their behalf is not an undo.')
                 },
                 {
-                    title: t('A branch for each task'),
-                    body: t('With "Each task gets its own branch" on, a repository task commits to a new branch named nymbot/ and a short id, made from the working branch when it first commits, so several tasks on one repository run side by side and nothing lands on the working branch without you. When it finishes it opens a pull request, offers a merge or leaves the branch, as you choose under When done in Settings or for each repository. The reply shows the branch with Open PR, Merge and Delete. A merge is a merge commit, and nothing is ever force-pushed. If it conflicts, open the pull request to resolve it or ask Nymbot to update the branch. Changes to CI and workflow files still wait for your review. Clean up Nymbot branches deletes the ones this account recorded whose pull request is merged or closed, or that are a week old with nothing left to merge, and never one that has moved since. Turn the option off to commit straight to the working branch, one task at a time.')
+                    title: t('A branch for each job'),
+                    body: t('With "Each job gets its own branch" on, which it is unless you turn it off, a repository job commits to a new branch named nymbot/ and a short id, made from the working branch when it first commits. Every step of the job and its continuations go on that one branch, and so do your follow-ups in the same chat while the branch is still open, so several jobs on one repository run side by side and nothing lands on the working branch without you. When it finishes it opens a pull request, offers a merge or leaves the branch, as you choose under When done in Settings or for each repository. The reply shows the branch with Open PR, Merge and Delete. A merge is a merge commit, and nothing is ever force-pushed. If it conflicts, open the pull request to resolve it or ask Nymbot to update the branch. Changes to CI and workflow files still wait for your review. Clean up Nymbot branches deletes the ones this account recorded whose pull request is merged or closed, or that are a week old with nothing left to merge, and never one that has moved since. Turn the option off to commit straight to the working branch, for example main, one job at a time.')
                 },
                 {
                     title: t('Long tasks, and carrying them on'),
@@ -12508,6 +12660,19 @@
                 'model-add-pro': () => this.runOffer('add-pro'),
                 'toggle-research': () => Research.toggle(this),
                 'show-earlier': () => this.showEarlier(),
+                'clear-archive': async () => {
+                    const c = this.conv;
+                    if (!c || !c.archive) return;
+                    const go = await this.ask({
+                        title: t('Stop using {name}?', { name: c.archive.name }),
+                        body: t('Nymbot will no longer read or edit this project in this chat. Attach the zip again to bring it back.'),
+                        confirm: t('Stop using it')
+                    });
+                    if (!go) return;
+                    this.updateConversation(c.id, { archive: null, silent: true });
+                    c.archive = null;
+                    this.refreshToolbar();
+                },
                 'toggle-web': () => {
                     this.saveSettings({ webSearch: !this.settings.webSearch });
                     this.refreshToolbar();

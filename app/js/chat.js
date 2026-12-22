@@ -1422,6 +1422,7 @@
                     if (opts.runApprove) extra.runApprove = opts.runApprove;
                     if (opts.runDecline) extra.runDecline = opts.runDecline;
                 }
+                else if (conv.archive && conv.archive.id) extra.archive = { id: String(conv.archive.id), name: String(conv.archive.name || '') };
                 if (opts.research) extra.research = opts.research;
                 if (opts.team) extra.team = opts.team;
             }

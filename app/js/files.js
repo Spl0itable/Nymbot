@@ -8,6 +8,7 @@
         pdf: { label: 'PDF', kind: 'pdf', open: true },
         docx: { label: 'Word', kind: 'doc' },
         xlsx: { label: 'Excel', kind: 'sheet' },
+        pptx: { label: 'PowerPoint', kind: 'slides' },
         csv: { label: 'CSV', kind: 'sheet', open: true },
         md: { label: 'Markdown', kind: 'text', open: true },
         txt: { label: 'Text', kind: 'text', open: true },
@@ -28,6 +29,7 @@
         pdf: 'application/pdf',
         docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
         csv: 'text/csv',
         md: 'text/markdown',
         txt: 'text/plain',
@@ -212,24 +214,26 @@
         return out;
     }
 
+    const EXPORTS = { pdf: true, docx: true, pptx: true };
+
     async function convertArtifact(entry, format, conv, body) {
         const Api = window.NymbotApi;
         const Anon = window.NymbotAnon;
-        if (!Api || !entry || (format !== 'pdf' && format !== 'docx')) return false;
+        if (!Api || !entry || !EXPORTS[format]) return false;
         const text = typeof body === 'string' ? body : entry.body;
         if (!String(text || '').trim()) {
             toast(t('This artifact is empty.'));
             return false;
         }
         const signer = conv && conv.anon && Anon ? Anon.signer(Anon.forConv(conv)) : null;
-        toast(format === 'pdf' ? t('Making the PDF…') : t('Making the DOCX…'));
+        toast(format === 'pdf' ? t('Making the PDF…') : format === 'pptx' ? t('Making the PPTX…') : t('Making the DOCX…'));
         const res = await Api.call('file-render', { format, title: entry.title || '', lang: entry.lang || '', body: text }, { signer, timeout: 60000 });
         const data = res && res.data;
         if (!res || res.status !== 200 || !data || typeof data.data !== 'string') {
             toast((data && data.error) || t('That could not be converted.'));
             return false;
         }
-        const ext = format === 'pdf' ? 'pdf' : 'docx';
+        const ext = format;
         const name = cleanName(data.name || ((entry.title || 'artifact') + '.' + ext));
         saveBlob(name, new Blob([bytesOfBase64(data.data)], { type: SAFE_TYPES[ext] }));
         toast(t('Saved {name}.', { name }));

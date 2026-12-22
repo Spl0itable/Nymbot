@@ -298,6 +298,14 @@ class _ToolbarLayout extends MultiChildLayoutDelegate {
       active: repos.isNotEmpty,
       onTap: () => showReposSheet(context),
     ),
+    if (app.current?.archive != null)
+      _ChipSpec(
+        glyph: 'archive',
+        paidOnly: true,
+        label: app.current!.archive!['name'] ?? '',
+        active: true,
+        onTap: () => _clearArchive(context, app),
+      ),
     _ChipSpec(
       glyph: 'web',
       paidOnly: true,
@@ -765,6 +773,22 @@ const _paidCommands = {
 bool paidOnlyCommand(String cmd, String arg) =>
     _paidCommands.contains(cmd) &&
     !RegExp(r'^(off|disconnect|normal)$', caseSensitive: false).hasMatch(arg);
+
+Future<void> _clearArchive(BuildContext context, AppController app) async {
+  final name = app.current?.archive?['name'] ?? '';
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(t('Stop using {name}?', {'name': name})),
+      content: Text(t('Nymbot will no longer read or edit this project in this chat. Attach the zip again to bring it back.')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(t('Cancel'))),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(t('Stop using it'))),
+      ],
+    ),
+  );
+  if (go == true) await app.clearArchive();
+}
 
 Future<void> _toggleServerRuns(BuildContext context, AppController app) async {
   final messenger = ScaffoldMessenger.of(context);

@@ -86,7 +86,32 @@ class Attachments {
     return at == -1 ? '' : name.substring(at + 1).toLowerCase();
   }
 
+  static const maxArchiveBytes = 10 * 1024 * 1024;
+
+  static bool isArchive(String name) => _ext(name) == 'zip';
+
+  static ({Attachment? file, String? problem}) archive(
+      String name, Uint8List bytes) {
+    if (bytes.length > maxArchiveBytes) {
+      return (file: null, problem: t('That zip file is too large — 10 MB is the limit.'));
+    }
+    return (
+      file: Attachment(
+        id: bytesToHex(randomBytes(8)),
+        kind: AttachmentKind.archive,
+        name: name,
+        mime: 'application/zip',
+        size: bytes.length,
+        bytes: bytes,
+      ),
+      problem: null,
+    );
+  }
+
   static String? tooLarge(String name, int size) {
+    if (isArchive(name) && size > maxArchiveBytes) {
+      return t('That zip file is too large — 10 MB is the limit.');
+    }
     if (isVideo(name) && size > maxVideoBytes) {
       return t('That video is too large — 50 MB is the limit.');
     }
@@ -234,10 +259,11 @@ class Attachments {
     final ext = _ext(name);
     if (_images.contains(ext)) return image(name, bytes);
     if (_videos.containsKey(ext)) return video(name, bytes);
+    if (ext == 'zip') return archive(name, bytes);
     if (!_textual.contains(ext)) {
       return (
         file: null,
-        problem: t('only text, code, document, image and video files can be attached'),
+        problem: t('only text, code, document, zip, image and video files can be attached'),
       );
     }
     if (bytes.length > maxTextBytes) {

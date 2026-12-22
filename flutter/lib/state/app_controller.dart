@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding, AppLifecycleState;
 import 'package:http/http.dart' as http;
 
 import '../config.dart';
@@ -2164,6 +2165,35 @@ class AppController extends ChangeNotifier {
   bool serverRunsOf(Conversation? conv) =>
       conv != null && conv.serverRuns && runner.available && reposOf(conv).isNotEmpty;
 
+  Future<Map<String, String>?> uploadArchive(Conversation conv, Attachment zip) async {
+    final bytes = zip.bytes;
+    if (bytes == null || bytes.isEmpty) {
+      await note(t('That zip file could not be read.'), conv: conv);
+      return null;
+    }
+    final res = await api.call('archive-put', await _signerOf(conv),
+        extra: {'name': zip.name, 'data': base64Encode(bytes)},
+        timeout: const Duration(minutes: 4));
+    final data = res.data;
+    final id = data['id'];
+    if (res.status != 200 || id is! String) {
+      await note(data['error'] is String ? data['error'] as String : t('The zip file could not be uploaded.'), conv: conv);
+      return null;
+    }
+    conv.archive = Conversation.archiveOf({'id': id, 'name': data['name'] ?? zip.name});
+    await store.saveConversations(conversations);
+    notifyListeners();
+    return conv.archive;
+  }
+
+  Future<void> clearArchive() async {
+    final conv = current;
+    if (conv == null || conv.archive == null) return;
+    conv.archive = null;
+    await store.saveConversations(conversations);
+    notifyListeners();
+  }
+
   Future<void> toggleServerRuns() async {
     final conv = current;
     if (conv == null) return;
@@ -3253,6 +3283,7 @@ class AppController extends ChangeNotifier {
         cap: PrWatch.fixCap(settings.prFixCap),
         model: model,
         planFirst: policyOf(conv)['planFirst'],
+        runs: serverRunsOf(conv) ? (policyOf(conv)['serverRuns'] == 'allow' ? 'allow' : 'ask') : 'off',
         push: push);
     final chanOn = _chanFlag;
     if (chanOn != null) body['chan'] = chanOn;
@@ -4406,6 +4437,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _restockTimer?.cancel();
+    _chatRunsTimer?.cancel();
     _gone = true;
     for (final b in _buries) {
       b.cancel();
@@ -4508,7 +4540,46 @@ class AppController extends ChangeNotifier {
     if (mentionCatalog == null) {
       unawaited(ensureMentionCatalog().then((_) => announceModel()));
     }
+    _chatRuns();
+    if (was != null &&
+        !same &&
+        !was.anon &&
+        !conv.anon &&
+        DateTime.now().millisecondsSinceEpoch - _runsPolledAt >= chatRunsOpen.inMilliseconds) {
+      unawaited(refreshRuns());
+    }
     await store.setString(_viewChatKey, conv.id);
+  }
+
+  static Duration chatRunsIdle = const Duration(seconds: 30);
+  static Duration chatRunsOpen = const Duration(seconds: 15);
+  Timer? _chatRunsTimer;
+  Duration _chatRunsEvery = Duration.zero;
+  bool _chatRunsWatching = false;
+
+  void _chatRuns() {
+    final conv = current;
+    final want = conv != null && !conv.anon && remoteRunsIn(conv).isNotEmpty;
+    if (want != _chatRunsWatching) {
+      _chatRunsWatching = want;
+      watchRuns(want);
+    }
+    if (conv == null || conv.anon || _gone) {
+      _chatRunsTimer?.cancel();
+      _chatRunsTimer = null;
+      return;
+    }
+    if (_chatRunsTimer != null && _chatRunsEvery == chatRunsIdle) return;
+    _chatRunsTimer?.cancel();
+    _chatRunsEvery = chatRunsIdle;
+    _chatRunsTimer = Timer.periodic(chatRunsIdle, (_) {
+      final open = current;
+      if (_gone || open == null || open.anon || _runsWatchers > 0) return;
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state != null && state != AppLifecycleState.resumed) return;
+      if (DateTime.now().millisecondsSinceEpoch - _runsPolledAt < chatRunsIdle.inMilliseconds) return;
+      unawaited(refreshRuns());
+    });
   }
 
   List<Artifact> artifactsOf(String messageId) =>
@@ -4597,7 +4668,7 @@ class AppController extends ChangeNotifier {
   Future<({({String name, String type, Uint8List bytes})? file, String error})> renderArtifactFile(
       Artifact artifact, String format, String body) async {
     final conv = current;
-    if (conv == null || (format != 'pdf' && format != 'docx')) return (file: null, error: '');
+    if (conv == null || !const {'pdf', 'docx', 'pptx'}.contains(format)) return (file: null, error: '');
     if (body.trim().isEmpty) return (file: null, error: t('This artifact is empty.'));
     final res = await api.call('file-render', await _signerOf(conv),
         extra: {'format': format, 'title': artifact.title, 'lang': artifact.lang, 'body': body},
@@ -6158,7 +6229,7 @@ class AppController extends ChangeNotifier {
     _starting.add(guard);
     final composing =
         !bare && withAttachments == null && conv.id == current?.id;
-    final sent = withAttachments ?? (composing ? [...attachments] : <Attachment>[]);
+    final sent = [...?withAttachments ?? (composing ? attachments : null)];
     final quoted = withQuote ?? (composing ? quote : null);
     if (composing) {
       attachments = [];
@@ -6266,6 +6337,13 @@ class AppController extends ChangeNotifier {
           : asked != null
               ? mention!.text
               : (bare ? typed : withMediaModel(typed, conv: conv));
+
+      final zipAt = sent.indexWhere((a) => a.kind == AttachmentKind.archive);
+      if (zipAt >= 0) {
+        final up = await uploadArchive(conv, sent[zipAt]);
+        if (up == null) return await bail();
+        sent.removeAt(zipAt);
+      }
 
       // Pictures must be uploaded first, since the link is what travels.
       if (sent.any((a) => a.uploads && a.url == null)) {
@@ -7781,7 +7859,7 @@ class AppController extends ChangeNotifier {
     final plain = !blocked && (checkpoint || (reason != 'legs' && reason != 'time'));
     final said = halted && !over
         ? BackgroundJobs.endNote('stopped')
-        : BackgroundJobs.endNote(token != null ? 'parked' : state, body: run.last);
+        : BackgroundJobs.endNote(token != null ? 'parked' : state, body: run.last, spent: run.spent);
     final saved = r['resumeToken'];
     final again = live == 'failed' && !halted && r['resumable'] == true && saved is String && saved.isNotEmpty
         ? <String, dynamic>{'token': saved, 'at': DateTime.now().millisecondsSinceEpoch, 'research': r['kind'] == 'research'}
@@ -7886,6 +7964,7 @@ class AppController extends ChangeNotifier {
         return;
       }
       if (checkpoint) return;
+      run.spent += res.cost + res.serverRunCredits;
       if (end == null &&
           res.ask == null &&
           res.proposal == null &&
@@ -8423,6 +8502,7 @@ class AppController extends ChangeNotifier {
         readable: side == null ? null : (c) => c.anon == side && (!side || current?.id == c.id));
     notifyListeners();
     _reconcileRuns();
+    _chatRuns();
     if (_farSteers.isNotEmpty) unawaited(_checkFarSteers());
   }
 
@@ -8505,7 +8585,11 @@ class AppController extends ChangeNotifier {
     final anon = _anonRuns.any((r) => r.replyTo == run.replyTo);
     final mine = _mineRuns.any((r) => r.replyTo == run.replyTo);
     remoteRuns = remoteRuns.where((r) => r.replyTo != run.replyTo).toList();
+    _mineRuns = _mineRuns.where((r) => r.replyTo != run.replyTo).toList();
+    _anonRuns = _anonRuns.where((r) => r.replyTo != run.replyTo).toList();
+    _endedRuns[run.replyTo] = DateTime.now().millisecondsSinceEpoch;
     notifyListeners();
+    _chatRuns();
     final conv = chatOfThread(run.thread);
     _stopped(run.replyTo, conv == null || anon != conv.anon ? null : conv);
     if (!anon && !mine) return;

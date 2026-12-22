@@ -444,6 +444,10 @@
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>
                         <span class="chip-label">Git</span>
                     </button>
+                    <button class="chip is-active" type="button" data-act="clear-archive" id="chipArchive" hidden title="The uploaded project Nymbot reads and edits in this chat. Click to stop using it.">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"></path><path d="M1 3h22v5H1z"></path><path d="M10 12h4"></path></svg>
+                        <span class="chip-label">Project</span>
+                    </button>
                     <button class="chip" type="button" data-act="toggle-web" id="chipWeb" title="Let replies search the web, in every chat">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18Z"></path></svg>
                         <span class="chip-label">Web</span>
@@ -552,6 +556,7 @@
                         <button class="btn btn-small" type="button" data-act="artifact-download">Save</button>
                         <button class="btn btn-small" type="button" data-act="artifact-export" data-format="pdf" title="Download as PDF">PDF</button>
                         <button class="btn btn-small" type="button" data-act="artifact-export" data-format="docx" title="Download as DOCX">DOCX</button>
+                        <button class="btn btn-small" type="button" data-act="artifact-export" data-format="pptx" title="Download as PPTX">PPTX</button>
                         <button class="btn btn-small btn-primary" type="button" data-act="artifact-save" id="artifactSave" hidden>Save version</button>
                     </footer>
                 </aside>
@@ -618,7 +623,7 @@
                     </button>
                 </div>
                 <input type="file" id="filePicker" multiple hidden
-                    accept="image/*,video/*,text/*,.pdf,.docx,.htm,.md,.json,.yml,.yaml,.toml,.csv,.tsv,.log,.sql,.sh,.js,.mjs,.ts,.tsx,.jsx,.dart,.py,.rb,.go,.rs,.java,.kt,.swift,.c,.h,.cpp,.hpp,.cs,.php,.lua,.html,.css,.scss,.xml,.svg,.diff,.patch">
+                    accept="image/*,video/*,text/*,.pdf,.docx,.zip,.htm,.md,.json,.yml,.yaml,.toml,.csv,.tsv,.log,.sql,.sh,.js,.mjs,.ts,.tsx,.jsx,.dart,.py,.rb,.go,.rs,.java,.kt,.swift,.c,.h,.cpp,.hpp,.cs,.php,.lua,.html,.css,.scss,.xml,.svg,.diff,.patch">
             </div>
         </main>
     </div>
@@ -1161,8 +1166,8 @@
                 <input data-i18n-skip type="text" id="gitLabel" placeholder="Frontend" autocomplete="off" spellcheck="false">
                 <label class="check"><input type="checkbox" id="gitWrites" checked> Allow commits, branches and pull requests</label>
                 <label class="check"><input type="checkbox" id="gitApprove"> Ask before committing: show the changes for review first</label>
-                <label class="check"><input type="checkbox" id="gitJobBranches" checked> Each task gets its own branch</label>
-                <p class="hint">Off commits straight to the working branch, one task at a time.</p>
+                <label class="check"><input type="checkbox" id="gitJobBranches" checked> Each job gets its own branch</label>
+                <p class="hint">Off commits straight to the working branch, for example main, one job at a time.</p>
                 <div id="gitWhenDoneField">
                     <label for="gitWhenDone">When done</label>
                     <select id="gitWhenDone">
@@ -1750,7 +1755,7 @@
                 <option value="merge">Offer a merge</option>
                 <option value="leave">Leave the branch</option>
             </select>
-            <p class="hint">A repository task with its own branch does this when it finishes. Each repository can choose differently when you edit it.</p>
+            <p class="hint">A repository job with its own branch does this when it finishes. Each repository can choose differently when you edit it.</p>
             <label for="setPrWatch">Pull requests a task opens</label>
             <select id="setPrWatch">
                 <option value="on">Watch them</option>

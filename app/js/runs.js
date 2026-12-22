@@ -445,6 +445,38 @@
         if (window.NymbotTasks) window.NymbotTasks.refresh(ui);
         const sheet = $('modalRunning');
         if (sheet && !sheet.hidden) renderSheet(ui);
+        if (typeof ui.mountRemoteCards === 'function') ui.mountRemoteCards();
+        if (ui.conv && forConv(ui, ui.conv).length && !followers.has('chat')) follow(ui, 'chat', true, true);
+    }
+
+    let idleTimer = null;
+    let idleDelay = 0;
+
+    function idleWatch(ui) {
+        if (idleTimer && idleDelay <= api.CHAT_IDLE_MS) return;
+        clearTimeout(idleTimer);
+        const tick = () => {
+            idleTimer = null;
+            if (!ui.conv || ui.conv.anon) return;
+            if (document.visibilityState !== 'hidden' && !followers.size && Date.now() - lastPoll >= api.CHAT_IDLE_MS) {
+                poll(ui).catch(() => { });
+            }
+            idleDelay = api.CHAT_IDLE_MS;
+            idleTimer = setTimeout(tick, idleDelay);
+        };
+        idleDelay = api.CHAT_IDLE_MS;
+        idleTimer = setTimeout(tick, idleDelay);
+    }
+
+    function chatOpened(ui, fromAnon) {
+        if (typeof ui.mountRemoteCards === 'function') ui.mountRemoteCards();
+        idleWatch(ui);
+        if (document.visibilityState === 'hidden') return;
+        if (fromAnon || Date.now() - lastPoll < api.CHAT_OPEN_MS) {
+            if (ui.conv && forConv(ui, ui.conv).length) follow(ui, 'chat', true, true);
+            return;
+        }
+        poll(ui).catch(() => { });
     }
 
     function renderCount(ui) {
@@ -458,12 +490,13 @@
         if (name === 'steers') return watched().some(([, s]) => inView(ui, s));
         if (name === 'tasks') return !!(window.NymbotTasks && window.NymbotTasks.isOpen);
         if (name === 'sheet') { const s = $('modalRunning'); return !!(s && !s.hidden); }
+        if (name === 'chat') return !!(ui.conv && forConv(ui, ui.conv).length);
         return false;
     }
 
-    function follow(ui, name, on) {
+    function follow(ui, name, on, quiet) {
         if (on) followers.add(name); else followers.delete(name);
-        if (on) poll(ui).catch(() => { });
+        if (on && !quiet) poll(ui).catch(() => { });
         if (timer || !followers.size) return;
         const tick = () => {
             for (const f of [...followers]) if (!visible(f, ui)) followers.delete(f);
@@ -560,6 +593,7 @@
         const conv = r ? convForThread(r.thread) : null;
         const same = !!(r && conv && !!r.anon === !!conv.anon);
         remote = remote.filter(x => x.replyTo !== runId);
+        ended.set(runId, Date.now());
         render(ui);
         if (typeof ui.stoppedRun === 'function') ui.stoppedRun(runId, same ? conv : null);
         if (r && (!r.anon || same)) await cancel(ui, same ? conv : null, runId, null).catch(() => null);
@@ -656,6 +690,8 @@
 
     const api = {
         RECONCILE_MS: 30000,
+        CHAT_IDLE_MS: 30000,
+        CHAT_OPEN_MS: 15000,
         ANON_GAP_MS: 120000,
         ANON_SPREAD_MS: 180000,
         gate,
@@ -666,6 +702,7 @@
         settled,
         follow,
         forConv,
+        chatOpened,
         entries,
         renderCount,
         render,

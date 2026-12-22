@@ -396,6 +396,9 @@
             } else if (this.quietLeg(next)) {
                 if (Array.isArray(next.plan)) turn.plan = next.plan;
                 if (next.checkpoint) Chat().rememberBranches(conv, next.checkpoint);
+                const quietSpent = ui.chargeFrom(conv, next) || 0;
+                if (turn.ownLeg) turn.ownLeg = false;
+                else turn.continued = (turn.continued || 0) + quietSpent;
             } else {
                 ui.placeLeg(turn, conv, next);
             }
@@ -482,7 +485,7 @@
             switch (got.end) {
                 case 'done':
                     turn.outcome = 'done';
-                    ui.runNote(turn, t('Finished in the background.'));
+                    ui.runNote(turn, ui.backgroundDoneNote ? ui.backgroundDoneNote(turn) : t('Finished in the background.'));
                     return;
                 case 'approval':
                     turn.outcome = 'approval';

@@ -112,6 +112,7 @@ class PrWatch {
     num? cap,
     String? model,
     String? planFirst,
+    String? runs,
     Map<String, dynamic>? push,
   }) {
     final mode = fixModes.contains(fix) ? fix! : fixDefault;
@@ -129,6 +130,7 @@ class PrWatch {
         'cap': cap == capUnlimited ? capUnlimited : (cap != null && cap > 0 ? cap : capDefault),
         'model': mode != 'off' ? m : '',
         'planFirst': const ['always', 'changing', 'never'].contains(planFirst) ? planFirst : 'changing',
+        'runs': const ['ask', 'allow'].contains(runs) ? runs : 'off',
         'push': ?push,
       },
     };

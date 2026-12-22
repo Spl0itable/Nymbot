@@ -2634,7 +2634,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _messages(BuildContext context, AppController app) {
     final runs = [...app.runsIn(app.current), ...app.backgroundCardsIn(app.current)];
-    if (app.messages.isEmpty && runs.isEmpty) return _empty(context, app);
+    if (app.messages.isEmpty &&
+        runs.isEmpty &&
+        (app.current == null || app.remoteRunsIn(app.current!).isEmpty)) {
+      return _empty(context, app);
+    }
     // Anonymous chats show the throwaway key's nym, never the published profile.
     final anonymous = app.current?.anon ?? false;
     final selfPubkey =
@@ -2679,9 +2683,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
       (before[at] ??= []).add(run);
     }
+    final remoteBefore = <int, List<RemoteRun>>{};
+    final openConv = app.current;
+    for (final r in openConv == null ? const <RemoteRun>[] : app.remoteRunsIn(openConv)) {
+      if (runs.any((x) => x.runId == r.replyTo)) continue;
+      final ask = messages.indexWhere((m) => m.role == ChatRole.self && m.wire == r.replyTo);
+      var at = messages.length;
+      if (ask != -1) {
+        at = ask + 1;
+        while (at < messages.length &&
+            messages[at].role != ChatRole.self &&
+            messages[at].replyTo == r.replyTo) {
+          at++;
+        }
+      }
+      (remoteBefore[at] ??= []).add(r);
+    }
     final entries = <Object>[];
     for (var i = 0; i <= messages.length; i++) {
       entries.addAll(before[i] ?? const <ChatTurn>[]);
+      entries.addAll(remoteBefore[i] ?? const <RemoteRun>[]);
       if (i < messages.length) {
         if (i == 0 || !DayMark.sameDay(messages[i].at, messages[i - 1].at)) {
           entries.add(messages[i].at);
@@ -2720,6 +2741,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               return SelectionContainer.disabled(
                   child: _runEntry(context, app, entry, messages, selfPubkey,
                       identical(entry, latest)));
+            }
+            if (entry is RemoteRun) {
+              return SelectionContainer.disabled(
+                child: Column(
+                  key: ValueKey('remote-card-${entry.replyTo}'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TypingIndicator(
+                      label: entry.progress.isNotEmpty
+                          ? entry.progress
+                          : (entry.label.isNotEmpty ? entry.label : t('Nymbot is working')),
+                      showAvatar: app.settings.avatars,
+                    ),
+                    RemoteRunControls(run: entry, conv: conv),
+                  ],
+                ),
+              );
             }
             final i = entry as int;
             final m = messages[i];
@@ -3053,6 +3092,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       AttachmentKind.image => 'picture',
                                       AttachmentKind.video => 'film',
                                       AttachmentKind.text => 'artifacts',
+                                      AttachmentKind.archive => 'archive',
                                     },
                                     size: 15),
                         tooltip: a.uploadError,

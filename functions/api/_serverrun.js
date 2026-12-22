@@ -840,29 +840,40 @@ export function serverRunTool(o) {
         margin: o.margin, surcharge: o.surcharge, milliForUsd: o.milliForUsd, context: o.context, git: true, balanceOf: o.balanceOf
       });
     };
-    var packed;
-    try {
-      packed = await serverRunRepoArchive(cfg, o.recordOf(cfg), o.fetchArchive, { maxBytes: o.archiveMaxBytes });
-    } catch (e) {
-      packed = { ok: false, error: "the working tree could not be packaged" };
+    var source = null;
+    if (typeof o.workspaceSource === "function") {
+      try { source = await o.workspaceSource(cfg, o.recordOf(cfg)); } catch (e) { source = null; }
     }
+    var base = {
+      image: run.image, command: run.command, timeoutSec: run.timeoutSec, collectChanged: true,
+      maxOutputBytes: RUNNER_OUTPUT_BYTES
+    };
+    var fromArchive = async function () {
+      var got;
+      try {
+        got = await serverRunRepoArchive(cfg, o.recordOf(cfg), o.fetchArchive, { maxBytes: o.archiveMaxBytes });
+      } catch (e) {
+        got = { ok: false, error: "the working tree could not be packaged" };
+      }
+      if (!got.ok) return got;
+      var req = Object.assign({}, base, { archive: runnerBase64(got.bytes), files: [], runId: newId() });
+      got.bytes = null;
+      return { ok: true, branch: got.branch, request: req };
+    };
+    var packed = source
+      ? { ok: true, branch: source.branch, request: Object.assign({}, base, { workspace: source.workspace, files: source.files, deletes: source.deletes, runId: newId() }) }
+      : await fromArchive();
     if (!packed.ok) {
       await settle(null);
       return "Error: the server run did not start: " + packed.error + ". Nothing was charged.";
     }
-    var request = {
-      image: run.image, command: run.command, timeoutSec: run.timeoutSec,
-      archive: runnerBase64(packed.bytes), files: [], collectChanged: true,
-      runId: newId(), maxOutputBytes: RUNNER_OUTPUT_BYTES
-    };
-    packed.bytes = null;
     var keepAsked = keepOn && item.args && (item.args.keep_changes === true || item.args.keep_changes === "true");
     if (typeof o.progress === "function") o.progress({ kind: "server-run", image: run.image, stage: "start", command: String(run.command || "").slice(0, 160) });
     var output = "";
     var truncatedNote = false;
     var lineCount = 0;
     var openLine = false;
-    var last = await serverRunDrive(o.env, request, function (ev) {
+    var onEvent = function (ev) {
       if (ev.type === "out" && typeof ev.data === "string") {
         if (ev.data) {
           lineCount += ev.data.split("\n").length - 1;
@@ -873,8 +884,20 @@ export function serverRunTool(o) {
       } else if (ev.type === "note") {
         truncatedNote = true;
       }
-    });
-    request = null;
+    };
+    var last = await serverRunDrive(o.env, packed.request, onEvent);
+    if (source && last && last.type === "error" && last.stage === "upload") {
+      var again = await fromArchive();
+      if (again.ok) {
+        packed = again;
+        output = "";
+        lineCount = 0;
+        openLine = false;
+        truncatedNote = false;
+        last = await serverRunDrive(o.env, packed.request, onEvent);
+      }
+    }
+    packed.request = null;
     var artifacts = last && last.type === "exit" && Array.isArray(last.artifacts) && last.artifacts.length
       ? await serverRunHostArtifacts(last.artifacts, o.hostArtifact, false)
       : [];

@@ -963,6 +963,11 @@ export async function runMcpToolLoop(ctx) {
     convo.push({ role: "assistant", content: msg.content || null, tool_calls: fixed });
     var stop = await drain();
     if (stop) return paused(stop, d.proMessageText(msg));
+    if (planOn && typeof ctx.plan.nudge === "function") {
+      var nudged = ctx.plan.nudge(toolCalls.some(function (t) { return t.function && t.function.name === "plan_update"; }));
+      var tail = convo[convo.length - 1];
+      if (nudged && tail && tail.role === "tool") tail.content = String(tail.content) + nudged;
+    }
     if (calls >= budget) {
       return done({ reply: String(sofar || "").trim() || MCP_CHECKPOINT_NOTE, truncated: true, checkpointed: true, convo: convo });
     }

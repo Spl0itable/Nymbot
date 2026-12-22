@@ -65,7 +65,7 @@ var CONTENT_FREE = [
   "nextReserve", "resumeExpiresIn", "retryAfterMs", "stalled", "research", "connectors", "serverRunCredits", "compacted",
   "cache", "required", "resumeExpired", "pendingInvalid", "unavailable", "busy", "rateLimited", "insufficient", "resumable", "handedOff"
 ];
-var META_FIELDS = ["followUps", "sources", "checkpoint", "staged", "actions", "plan", "steerOffer", "steerMissed", "team", "serverRuns"];
+var META_FIELDS = ["followUps", "sources", "checkpoint", "staged", "actions", "plan", "steerOffer", "steerMissed", "team", "serverRuns", "pro", "proModel", "modelLabel", "taskType", "cost", "costCredits", "balance", "balanceCredits", "dustMilli", "serverRunCredits", "modelCalls"];
 var openRate = new Map();
 var LIVE = new Map();
 var tablesReady = new WeakSet();

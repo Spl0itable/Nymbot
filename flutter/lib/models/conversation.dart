@@ -47,6 +47,7 @@ class Conversation {
     this.askAboveSats,
     this.satsSpent,
     this.serverRuns = false,
+    this.archive,
     this.team,
     this.support = false,
     this.unread = 0,
@@ -96,6 +97,7 @@ class Conversation {
   int? askAboveSats;
   double? satsSpent;
   bool serverRuns;
+  Map<String, String>? archive;
   Map<String, dynamic>? team;
   final bool support;
   int unread;
@@ -136,6 +138,7 @@ class Conversation {
         'askAboveSats': askAboveSats,
         if (satsSpent != null) 'satsSpent': satsSpent,
         if (serverRuns) 'serverRuns': true,
+        if (archive != null) 'archive': archive,
         'team': team,
         if (support) 'support': true,
         if (unread > 0) 'unread': unread,
@@ -176,6 +179,7 @@ class Conversation {
         askAboveSats: _sats(j['askAboveSats']),
         satsSpent: (j['satsSpent'] as num?)?.toDouble(),
         serverRuns: j['serverRuns'] == true,
+        archive: archiveOf(j['archive']),
         team: j['team'] is Map ? (j['team'] as Map).cast<String, dynamic>() : null,
         support: j['support'] == true,
         unread: j['unread'] is num && (j['unread'] as num) > 0
@@ -198,6 +202,14 @@ class Conversation {
       );
 
   static String contextSizeOf(Object? v) => v == 'short' || v == 'long' ? v as String : 'standard';
+
+  static Map<String, String>? archiveOf(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['id'];
+    if (id is! String || !RegExp(r'^[0-9a-f]{24}$').hasMatch(id)) return null;
+    final name = raw['name'];
+    return {'id': id, 'name': name is String && name.isNotEmpty ? name : 'archive.zip'};
+  }
 
   static int? _sats(Object? v) =>
       v is num && v > 0 ? v.floor() : null;

@@ -12,6 +12,7 @@ class BackgroundRun {
     Set<String>? claimed,
     int? startedAt,
     Map<String, dynamic>? last,
+    this.spent = 0,
   })  : last = last ?? <String, dynamic>{},
         claimed = claimed ?? <String>{},
         startedAt = startedAt ?? DateTime.now().millisecondsSinceEpoch;
@@ -25,6 +26,7 @@ class BackgroundRun {
   bool chan;
   bool taken;
   Map<String, dynamic> last;
+  double spent;
 
   int get endsBy => until > 0
       ? until
@@ -40,6 +42,7 @@ class BackgroundRun {
         if (chan) 'chan': true,
         if (taken) 'taken': true,
         if (last.isNotEmpty) 'last': last,
+        if (spent > 0) 'spent': spent,
       };
 
   static BackgroundRun? fromJson(Object? raw) {
@@ -62,6 +65,7 @@ class BackgroundRun {
       last: raw['last'] is Map
           ? (raw['last'] as Map).cast<String, dynamic>()
           : null,
+      spent: (raw['spent'] as num?)?.toDouble() ?? 0,
     );
   }
 }
@@ -160,10 +164,13 @@ class BackgroundJobs {
 
   static String listMeta() => t('In the background');
 
-  static String? endNote(String state, {Map<String, dynamic>? body}) {
+  static String? endNote(String state, {Map<String, dynamic>? body, double spent = 0}) {
     switch (state) {
       case 'done':
-        return t('Finished in the background.');
+        return spent > 0
+            ? t('Finished in the background. Credits spent there: {n}.',
+                {'n': creditAmount(spent, true)})
+            : t('Finished in the background.');
       case 'failed':
         return t('That task failed in the background. Nothing more was charged.');
       case 'stopped':
