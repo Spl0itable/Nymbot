@@ -982,7 +982,7 @@ html[data-avatars="off"] .message-group { gap: 0; }
 .chat-message.is-hit .message-content { box-shadow: 0 0 0 2px var(--lightning); }
 .chat-message.is-editing .message-content { border: 1px dashed var(--primary); }
 
-.chat-message.from-draft { animation: none; opacity: 1; }
+.chat-message.from-draft, .chat-message.is-replaced { animation: none; opacity: 1; }
 
 @keyframes messageSlideIn {
     from { opacity: 0; transform: translateY(8px); }

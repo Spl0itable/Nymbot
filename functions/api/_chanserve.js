@@ -384,7 +384,9 @@ async function chanAgentLeg(o) {
     if (data && data.event && data.phase) {
       await side("cf", { info: legDone(data) }, CHAN_TIMING.keepS);
     } else {
-      await side("cf", legFailure(data, status), CHAN_TIMING.keepS);
+      var failed = legFailure(data, status);
+      console.warn("agent leg ended without a reply: status " + status + ", " + failed.code + (data && data.pendingInvalid ? ", the answer did not fit the waiting question" : "") + (data && data.expired ? ", its continuation was gone" : ""));
+      await side("cf", failed, CHAN_TIMING.keepS);
       await chanRunPut(env, u, run, "failed", null);
     }
   } finally {
@@ -1105,11 +1107,16 @@ function chanSocket(o) {
       return false;
     };
     var loop = async function () {
+      var ended = false;
       try {
         while (!closed && chans.has(ch.n) && ch.state && !ch.state.dead && nowSec() < ch.state.exp) {
-          if (await tick()) break;
+          if (await tick()) { ended = true; break; }
           await new Promise(function (r) { setTimeout(r, CHAN_JOIN_POLL_MS); });
         }
+        if (!ended) console.log("channel stopped following a run before it ended: " + (closed || !chans.has(ch.n) ? "the socket closed" : ch.state && ch.state.dead ? "the channel died" : "the channel expired"));
+      } catch (e) {
+        console.warn("channel stopped following a run: " + String((e && e.name) || "Error").slice(0, 60));
+        throw e;
       } finally {
         c.fill(0);
         if (ch.joinedC && ch.joinedC[run] === c) delete ch.joinedC[run];

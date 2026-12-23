@@ -1650,6 +1650,7 @@
             if (!old) return null;
             const grouped = old.classList.contains('bubble-grouped');
             const node = this.messageNode(m, grouped);
+            node.classList.add('is-replaced');
             old.replaceWith(node);
             this.syncFollowUps();
             if (this.offersNext(m) && this.conv && Chat.prewarm) Chat.prewarm(this.conv, m);
