@@ -1914,7 +1914,8 @@ export async function gitCiLogs(cfg, call, ref, check, tail) {
   if (cfg.provider === "github") {
     r = await call("/repos/" + repo + "/commits/" + gitSeg(ref) + "/check-runs?per_page=50");
     j = r.ok ? gitJsonOf(r) : null;
-    if (!r.ok) return "Error: HTTP " + r.status + " reading the checks for '" + ref + "'.";
+    var logsHidden = r.status === 403;
+    if (!r.ok && !logsHidden) return "Error: HTTP " + r.status + " reading the checks for '" + ref + "'.";
     var runs = ((j && j.check_runs) || []).filter(function (c) { return gitCheckMatch(c.name, want); });
     runs.forEach(function (c) {
       if (c.status !== "completed") running.push(c.name);
@@ -1925,7 +1926,7 @@ export async function gitCiLogs(cfg, call, ref, check, tail) {
     ((st && st.statuses) || []).forEach(function (s) {
       if (gitCheckMatch(s.context, want) && (s.state === "failure" || s.state === "error")) others.push(s);
     });
-    if (!picked.length && !others.length) return gitCiLogsNone(ref, want, running);
+    if (!picked.length && !others.length) return logsHidden ? GIT_CHECKS_HIDDEN + " No failing commit status on '" + ref + "' either." : gitCiLogsNone(ref, want, running);
     var share = Math.floor(GIT_LOG_TAIL_CHARS / Math.max(1, Math.min(picked.length, GIT_LOG_JOBS)));
     var out = [];
     for (var i = 0; i < picked.length; i++) {
@@ -1994,6 +1995,8 @@ export async function gitCiLogs(cfg, call, ref, check, tail) {
   return "This provider does not serve CI logs.";
 }
 
+var GIT_CHECKS_HIDDEN = "This token cannot read check runs (HTTP 403), so GitHub Actions results are not visible: the token needs the Checks: Read permission. Tell the user this rather than saying CI is not set up.";
+
 function gitCiLogsNone(ref, want, running) {
   if (running.length) {
     return "Nothing has failed on '" + ref + "'" + (want ? " matching '" + want + "'" : "") + " yet; still running: " + running.slice(0, 10).join(", ") + ". Check again with ci_status later.";
@@ -2027,6 +2030,7 @@ export async function gitCiStatus(cfg, call, ref) {
   if (cfg.provider === "github") {
     r = await call("/repos/" + repo + "/commits/" + gitSeg(ref) + "/check-runs?per_page=30");
     j = r.ok ? gitJsonOf(r) : null;
+    var runsHidden = r.status === 403;
     var runs = (j && j.check_runs) || [];
     runs.forEach(function (c) {
       lines.push(gitCiLine(c.name, c.status === "completed" ? (c.conclusion || "completed") : c.status, c.html_url));
@@ -2037,13 +2041,14 @@ export async function gitCiStatus(cfg, call, ref) {
       lines.push(gitCiLine(s.context, s.state + (s.description ? " — " + s.description : ""), s.target_url));
     });
     if (!lines.length) {
+      if (runsHidden) return GIT_CHECKS_HIDDEN + (r.ok ? " No commit statuses are reported for '" + ref + "'." : "");
       if (!r.ok && !runs.length) return "Error: HTTP " + r.status + " reading CI status for '" + ref + "'.";
       return "No CI checks or statuses are reported for '" + ref + "' yet. CI may not be set up, or it has not started — try again shortly.";
     }
     var pending = runs.some(function (c) { return c.status !== "completed"; }) || (st && st.state === "pending" && (st.statuses || []).length);
     var failing = runs.some(function (c) { return c.conclusion && !/^(success|neutral|skipped)$/.test(c.conclusion); }) ||
       ((st && st.statuses) || []).some(function (s) { return s.state === "failure" || s.state === "error"; });
-    return "CI for '" + ref + "': " + (failing ? "FAILING" : pending ? "still running" : "passing") + "\n" + lines.slice(0, 40).join("\n");
+    return "CI for '" + ref + "': " + (failing ? "FAILING" : pending ? "still running" : "passing") + "\n" + lines.slice(0, 40).join("\n") + (runsHidden ? "\n" + GIT_CHECKS_HIDDEN : "");
   }
   if (cfg.provider === "gitlab") {
     var bySha = /^[0-9a-f]{7,64}$/i.test(ref);

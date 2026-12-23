@@ -310,20 +310,21 @@
             const cost = typeof ui.approvalCost === 'function' ? ui.approvalCost(ui.conv, m, 0) : null;
             if (cost) card.appendChild(cost);
             const row = el('div', 'plan-actions');
-            const approve = button(t('Approve'), 'btn-primary', 'plan-approve', () => this.submit(ui, m, { decision: 'approve' }));
+            const as = busy ? p.sendingAs : '';
+            const approve = button(as === 'approve' ? t('Approving…') : t('Approve'), 'btn-primary', 'plan-approve', () => this.submit(ui, m, { decision: 'approve' }));
             const edit = button(t('Edit'), 'btn-ghost', 'plan-edit', () => {
                 drafts.set(m.id, { mode: 'edit', items: (Array.isArray(p.items) ? p.items : []).slice(), note: '' });
                 this.draw(ui, m, card);
                 const first = card.querySelector('.plan-edit-input');
                 if (first) first.focus();
             });
-            const reject = button(t('Reject'), 'btn-ghost', 'plan-reject', () => {
+            const reject = button(as === 'reject' ? t('Rejecting…') : t('Reject'), 'btn-ghost', 'plan-reject', () => {
                 drafts.set(m.id, { mode: 'reject', note: '' });
                 this.draw(ui, m, card);
                 const field = card.querySelector('.plan-reason');
                 if (field) field.focus();
             });
-            const revise = button(t('Revise plan'), 'btn-ghost', 'plan-revise', () => {
+            const revise = button(as === 'revise' ? t('Sending back…') : t('Revise plan'), 'btn-ghost', 'plan-revise', () => {
                 drafts.set(m.id, { mode: 'revise', note: '' });
                 this.draw(ui, m, card);
                 const field = card.querySelector('.plan-revise-text');
@@ -463,7 +464,7 @@
             const body = { id: p.id, decision: got.decision };
             if (got.decision === 'approve' && got.edited) body.edits = { items: got.items, note: got.note };
             else if (got.note) body.edits = { note: got.note };
-            const sending = this.patch(ui, conv.id, fresh, { state: 'sending', sendingAt: Date.now(), error: '' });
+            const sending = this.patch(ui, conv.id, fresh, { state: 'sending', sendingAt: Date.now(), sendingAs: got.decision, error: '' });
             if (p.runId) return this.answerServer(ui, conv, sending, body, this.keptFor(got));
             return this.answerHere(ui, conv, sending, body, this.keptFor(got), this.textFor(got));
         },

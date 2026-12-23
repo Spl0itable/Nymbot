@@ -2596,7 +2596,7 @@ class AppController extends ChangeNotifier {
       'id': a['id'],
       if (skipped) 'skipped': true else 'answers': got['answers'],
     };
-    held = await _putAsk(conv, held, {'state': 'sending', 'error': ''});
+    held = await _putAsk(conv, held, {'state': 'sending', 'sendingAs': skipped ? 'skip' : 'answer', 'error': ''});
     final runId = a['runId'];
     if (runId is String && runId.isNotEmpty) {
       final res = await api.answer(await _signerOf(conv), runId, '${a['id']}',
@@ -2639,6 +2639,9 @@ class AppController extends ChangeNotifier {
     turn.kind = 'chat';
     turns[turn.key] = turn;
     turn.status = t('Carrying on with your answer');
+    turn.onResumed = () async {
+      if (!turn.stopped) held = await _putAsk(conv, held, kept);
+    };
     turn.control.onStatus = (s) {
       turn.status = s;
       notifyListeners();
@@ -2792,7 +2795,7 @@ class AppController extends ChangeNotifier {
     final kept = Plan.keptFor(got);
     final body = Plan.bodyFor(p, got);
     final stage = Plan.stageOf({...p, ...kept});
-    held = await _putPlan(conv, held, {'state': 'sending', 'error': ''});
+    held = await _putPlan(conv, held, {'state': 'sending', 'sendingAs': '${got['decision']}', 'error': ''});
     final runId = p['runId'];
     if (runId is String && runId.isNotEmpty) {
       final signer = await _signerOf(conv);

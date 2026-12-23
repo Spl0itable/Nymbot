@@ -263,6 +263,7 @@ class _PlanCardState extends State<PlanCard> {
     final state = Plan.stateOf(p) ?? 'waiting';
     final live = state == 'waiting' || state == 'sending';
     final open = state == 'waiting';
+    final sendingAs = state == 'sending' ? '${p['sendingAs'] ?? ''}' : '';
     final mode = live ? _mode : '';
     final hint = TextStyle(fontSize: 12, color: theme.hintColor);
     final hours = Plan.hoursLeft(p).clamp(0, 24);
@@ -363,7 +364,7 @@ class _PlanCardState extends State<PlanCard> {
                       FilledButton(
                         key: const ValueKey('plan-approve'),
                         onPressed: !open || widget.onDecide == null ? null : () => _send({'decision': 'approve'}),
-                        child: Text(t('Approve')),
+                        child: Text(sendingAs == 'approve' ? t('Approving…') : t('Approve')),
                       ),
                       OutlinedButton(
                         key: const ValueKey('plan-edit'),
@@ -373,12 +374,12 @@ class _PlanCardState extends State<PlanCard> {
                       TextButton(
                         key: const ValueKey('plan-reject'),
                         onPressed: !open || widget.onDecide == null ? null : () => _open('reject'),
-                        child: Text(t('Reject')),
+                        child: Text(sendingAs == 'reject' ? t('Rejecting…') : t('Reject')),
                       ),
                       TextButton(
                         key: const ValueKey('plan-revise'),
                         onPressed: !open || widget.onRevise == null ? null : () => _open('revise'),
-                        child: Text(t('Revise plan')),
+                        child: Text(sendingAs == 'revise' ? t('Sending back…') : t('Revise plan')),
                       ),
                     ],
                   ),

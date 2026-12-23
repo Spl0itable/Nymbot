@@ -8284,6 +8284,13 @@ async function gitJobPrior(cfg, known) {
   return "";
 }
 
+var BOT_REPLY_FIT_CHARS = [30000, 12000];
+var BOT_REPLY_CUT_TEXT = "\n\n[The rest of this reply was too long to send.]";
+
+function botSealTooBig(e) {
+  return !!(e && typeof e.message === "string" && /invalid plaintext length/.test(e.message));
+}
+
 function botJobIds(repos, own) {
   var out = null;
   (repos || []).forEach(function (c) {
@@ -10827,8 +10834,19 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       if (replyPrw) opts.prw = replyPrw;
     }
     if (chanCtx && chanCtx.finish) return { event: { chanText: String(text || ""), chanTags: chanReplyTags(opts) }, selfEvent: null };
-    return buildPqGiftWrappedDMPair(
-      text, botPrivkey, botPubkey, userPubkey, await userPqKem(), botSelfKem(), opts);
+    var userKem = await userPqKem();
+    var selfKem = botSelfKem();
+    var body = String(text || "");
+    for (var fit = 0; ; fit++) {
+      try {
+        var built = buildPqGiftWrappedDMPair(body, botPrivkey, botPubkey, userPubkey, userKem, selfKem, opts);
+        if (fit) console.warn("reply was too large to seal, so it was cut to " + body.length + " characters");
+        return built;
+      } catch (e) {
+        if (!botSealTooBig(e) || fit >= BOT_REPLY_FIT_CHARS.length) throw e;
+        body = String(text || "").slice(0, BOT_REPLY_FIT_CHARS[fit]) + BOT_REPLY_CUT_TEXT;
+      }
+    }
   }
 
   if (body.action === "archive-put") {

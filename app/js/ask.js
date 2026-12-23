@@ -266,11 +266,12 @@
             form.appendChild(status);
             if (!done) {
                 const row = el('div', 'ask-actions');
-                const send = el('button', 'btn btn-small btn-primary', t('Submit'));
+                const as = state === 'sending' ? a.sendingAs : '';
+                const send = el('button', 'btn btn-small btn-primary', as === 'answer' ? t('Sending…') : t('Submit'));
                 send.type = 'submit';
                 send.dataset.role = 'ask-submit';
                 send.disabled = state === 'sending';
-                const skip = el('button', 'btn btn-small btn-ghost', t('Skip'));
+                const skip = el('button', 'btn btn-small btn-ghost', as === 'skip' ? t('Skipping…') : t('Skip'));
                 skip.type = 'button';
                 skip.dataset.role = 'ask-skip';
                 skip.disabled = state === 'sending';
@@ -314,7 +315,7 @@
             }
             const body = got.skipped ? { id: a.id, skipped: true } : { id: a.id, answers: got.answers };
             const kept = { state: got.skipped ? 'skipped' : 'answered', answers: got.skipped ? null : got.answers, error: '' };
-            const sending = this.patch(ui, conv.id, fresh, { state: 'sending', sendingAt: Date.now(), error: '' });
+            const sending = this.patch(ui, conv.id, fresh, { state: 'sending', sendingAt: Date.now(), sendingAs: got.skipped ? 'skip' : 'answer', error: '' });
             if (a.runId) return this.answerServer(ui, conv, sending, body, kept);
             return this.answerHere(ui, conv, sending, body, kept, answerText(a.questions, got));
         },
@@ -363,6 +364,9 @@
             const a = m.ask;
             const turn = ui.beginTurn(conv, t('Carrying on with your answer'), { asked: m.askedBy || null, runId: m.replyTo || null, resumed: true });
             turn.answering = m.id;
+            turn.onResumed = () => {
+                if (!turn.stopped) this.patch(ui, conv.id, m, kept);
+            };
             if (window.NymbotTranscripts) window.NymbotTranscripts.asked(ui, turn, kept.state === 'skipped' ? 'skipped' : 'answered', m);
             try {
                 const opts = {

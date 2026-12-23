@@ -161,6 +161,7 @@ class _AskCardState extends State<AskCard> {
     final a = widget.ask;
     final state = Ask.stateOf(a) ?? 'waiting';
     final open = state == 'waiting';
+    final sendingAs = state == 'sending' ? '${a['sendingAs'] ?? ''}' : '';
     final qs = _questions;
     final hint = TextStyle(fontSize: 12, color: theme.hintColor);
     final exp = a['expiresAt'];
@@ -269,7 +270,7 @@ class _AskCardState extends State<AskCard> {
                   padding: const EdgeInsets.only(top: 6),
                   child: Semantics(liveRegion: true, child: Text(status, key: const ValueKey('ask-status'), style: hint)),
                 ),
-              if (open)
+              if (open || state == 'sending')
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Wrap(
@@ -278,13 +279,13 @@ class _AskCardState extends State<AskCard> {
                     children: [
                       FilledButton(
                         key: const ValueKey('ask-submit'),
-                        onPressed: widget.onAnswer == null ? null : () => widget.onAnswer!(_read()),
-                        child: Text(t('Submit')),
+                        onPressed: !open || widget.onAnswer == null ? null : () => widget.onAnswer!(_read()),
+                        child: Text(sendingAs == 'answer' ? t('Sending…') : t('Submit')),
                       ),
                       TextButton(
                         key: const ValueKey('ask-skip'),
-                        onPressed: widget.onAnswer == null ? null : () => widget.onAnswer!({'skipped': true}),
-                        child: Text(t('Skip')),
+                        onPressed: !open || widget.onAnswer == null ? null : () => widget.onAnswer!({'skipped': true}),
+                        child: Text(sendingAs == 'skip' ? t('Skipping…') : t('Skip')),
                       ),
                     ],
                   ),
