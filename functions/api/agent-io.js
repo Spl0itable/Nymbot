@@ -17,7 +17,12 @@ export async function onRequest(context) {
   var request = context.request;
   var env = context.env;
   if (request.method !== "POST") return new Response("not found", { status: 404 });
-  if (!env.AGENT_CONTAINER || !(await secretOk(request.headers.get("X-Runner-Secret"), env.RUNNER_SECRET))) {
+  if (!env.AGENT_CONTAINER) {
+    console.warn("agent-io refused: AGENT_CONTAINER is not set on this Pages deployment");
+    return new Response("not found", { status: 404 });
+  }
+  if (!(await secretOk(request.headers.get("X-Runner-Secret"), env.RUNNER_SECRET))) {
+    console.warn("agent-io refused: X-Runner-Secret " + (request.headers.get("X-Runner-Secret") ? "does not match RUNNER_SECRET" : "is missing"));
     return new Response("not found", { status: 404 });
   }
   return agentIo(env, request);

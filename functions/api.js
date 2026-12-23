@@ -74,9 +74,11 @@ async function forwardResponse(id, resp, send) {
 
 const SOCKET_BUSY_MAX_MS = 900000;
 
+const AGENT_START_WAIT_MS = 170000;
+
 export function agentStarter(env, reqUrl, headers) {
   if (!agentReady(env)) return null;
-  return (job) => agentSend(env, job, reqUrl, headers);
+  return (job) => agentSend(env, job, reqUrl, headers, AGENT_START_WAIT_MS);
 }
 
 const SOCKET_BUSY_CHECK_MS = 5000;

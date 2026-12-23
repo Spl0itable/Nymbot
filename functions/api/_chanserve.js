@@ -716,11 +716,14 @@ function chanSocket(o) {
       turn: agentTurn(extra && extra.turn),
       peers: peers
     };
-    if (o.ledger) {
+    var beat = async function () {
+      if (!o.ledger) return;
       try { await o.ledger({ op: "side-put", keys: ["cl:" + ref.u + ":" + ref.run], side: { at: Date.now() }, ttl: CHAN_TIMING.aliveS }); } catch (e) { }
-    }
+    };
+    await beat();
+    var starting = setInterval(beat, CHAN_TIMING.beatMs);
     var took = null;
-    try { took = await o.agent(job); } catch (e) { took = null; }
+    try { took = await o.agent(job); } catch (e) { took = null; } finally { clearInterval(starting); }
     if (!took || !took.ok) {
       if (took && took.running) return await agentRelay(ch, ref);
       return null;

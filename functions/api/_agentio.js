@@ -98,6 +98,7 @@ async function agentIo(env, request) {
   var meta = metaIn(request.headers.get("x-io-op"));
   if (!meta || typeof meta.op !== "string") return reply("throw", JSON.stringify({ name: "Error", message: "bad io request" }), 400);
   try {
+    if (meta.op === "ping") return reply("json", JSON.stringify({ v: { pong: true } }), 200);
     if (meta.op === "d1" || meta.op === "batch" || meta.op === "exec") {
       var db = d1Of(env, meta);
       if (!db) return reply("throw", JSON.stringify({ name: "Error", message: "no such database" }), 404);
@@ -220,6 +221,7 @@ async function agentSend(env, job, reqUrl, headers, waitMs) {
   try { data = await res.json(); } catch (e) { data = null; }
   if (res.status === 200 && data && data.ok) return { ok: true };
   if (res.status === 409 && data && data.running) return { ok: false, running: true };
+  console.warn("agent start refused, running here instead: " + res.status + " " + String((data && (data.detail || data.error)) || "").slice(0, 300));
   return { ok: false };
 }
 
