@@ -297,6 +297,197 @@ function chanLegHooks(env, botSk, u, run, pq, ctl) {
   };
 }
 
+function snapshotTo(ledger, ref) {
+  if (!ref.c || !ledger) return;
+  var body = JSON.stringify({ draft: ref.draft, seq: ref.seq, plan: ref.plan, steps: ref.steps.slice(-CHAN_STEPS_MAX) });
+  var blob = chanCipher(ref.c, ref.run, ref.u, "s2c").seal(body);
+  if (!blob) return;
+  try {
+    var p = ledger({ op: "side-put", keys: ["cs:" + ref.u + ":" + ref.run], side: { b: blob }, ttl: CHAN_SNAPSHOT_TTL_S });
+    if (p && p.then) p.then(function () { }, function () { });
+  } catch (e) { }
+}
+
+function legFailure(data, status) {
+  var info = pick(data, CONTENT_FREE);
+  if (data && typeof data.error === "string") info.message = data.error;
+  if (data && data.team === true) info.team = true;
+  if (data && data.capExceeded === true) {
+    info.capExceeded = true;
+    if (Number.isFinite(Number(data.maxCost))) info.maxCost = Number(data.maxCost);
+  }
+  return { code: status === 402 || (data && data.noCredits) ? "credits" : (status === 429 ? "rate" : "failed"), info: info };
+}
+
+function legDone(data) {
+  var done = pick(data, CONTENT_FREE);
+  if (data && data.background) done.background = data.background;
+  return done;
+}
+
+function agentWants(body) {
+  if (!body || typeof body !== "object") return false;
+  if (body.git && typeof body.git === "object") return true;
+  if (Array.isArray(body.repos) && body.repos.length > 0) return true;
+  if (body.research === true || (body.research && typeof body.research === "object")) return true;
+  return !!(body.team && typeof body.team === "object" && !Array.isArray(body.team) && Number(body.team.workers) > 0);
+}
+
+function agentTurn(turn) {
+  if (!turn) return null;
+  return {
+    rumor: turn.rumor,
+    history: turn.history || [],
+    summary: typeof turn.summary === "string" ? turn.summary : "",
+    fold: turn.fold || [],
+    attachments: turn.attachments || [],
+    pq: typeof turn.pq === "string" ? turn.pq : null,
+    resumed: !!turn.resumed
+  };
+}
+
+async function chanAgentLeg(o) {
+  var env = o.env;
+  var job = o.job || {};
+  var u = String(job.u || "");
+  var run = String(job.run || "");
+  if (!HEX64.test(u) || !RUN_ID.test(run) || typeof job.c !== "string" || !HEX64.test(job.c)) throw new Error("malformed job");
+  var side = function (key, value, ttl) {
+    if (!o.ledger) return Promise.resolve();
+    return Promise.resolve().then(function () { return o.ledger({ op: "side-put", keys: [key + ":" + u + ":" + run], side: value, ttl: ttl }); }).catch(function () { });
+  };
+  var ref = {
+    run: run, u: u, c: hexToBytes(job.c), k: null,
+    resumeK: typeof job.resumeK === "string" && HEX64.test(job.resumeK) ? hexToBytes(job.resumeK) : null,
+    resumeTaken: job.resumeTaken || null,
+    pq: typeof job.pq === "string" ? job.pq : null,
+    draft: "", seq: 0, plan: null, steps: [], phase: "live"
+  };
+  var peers = job.peers && typeof job.peers === "object" ? job.peers : {};
+  var turn = agentTurn(job.turn);
+  if (turn) turn.setSummary = function (text, upto) { ref.summaryOut = text; ref.summaryUpto = upto; };
+  var sealer = await legSealer(o.botSk, u, ref.pq);
+  var hooks = legHooksOf({
+    env: env, ledger: o.ledger, ref: ref, sealer: sealer, extra: turn ? { turn: turn } : {},
+    peer: function (r) { return typeof peers[r] === "string" && HEX64.test(peers[r]) ? hexToBytes(peers[r]) : null; }
+  });
+  var beatMs = o.beatMs || CHAN_TIMING.beatMs;
+  await side("cl", { at: Date.now() }, CHAN_TIMING.aliveS);
+  var timer = setInterval(function () { side("cl", { at: Date.now() }, CHAN_TIMING.aliveS); }, beatMs);
+  var data = null;
+  var status = 500;
+  try {
+    var res = null;
+    try { res = await o.call(hooks, Object.assign({}, job.body || {})); } catch (e) { res = null; }
+    try { data = res ? await res.json() : null; } catch (e) { data = null; }
+    status = res ? res.status : 500;
+    if (data && data.event && data.phase) {
+      await side("cf", { info: legDone(data) }, CHAN_TIMING.keepS);
+    } else {
+      await side("cf", legFailure(data, status), CHAN_TIMING.keepS);
+      await chanRunPut(env, u, run, "failed", null);
+    }
+  } finally {
+    clearInterval(timer);
+    if (ref.c) { ref.c.fill(0); ref.c = null; }
+    if (ref.resumeK) { ref.resumeK.fill(0); ref.resumeK = null; }
+    await side("cl", { at: 0, over: true }, 1);
+  }
+  return { status: status, data: data };
+}
+
+function legHooksOf(x) {
+  var env = x.env;
+  var ref = x.ref;
+  var sealer = x.sealer;
+  var fanout = function (r, type, obj) { if (x.emit) x.emit(type, obj); };
+  var snapshot = function (r) { snapshotTo(x.ledger, r); };
+  var pump = draftPump(function (text, seq) {
+    ref.draft = text;
+    ref.seq = seq;
+    fanout(ref, TYPES.DRAFT, { run: ref.run, seq: seq, text: text });
+    snapshot(ref);
+  });
+  return Object.assign({
+    run: ref.run,
+    user: ref.u,
+    pq: ref.pq,
+    resumeTaken: ref.resumeTaken || null,
+    cipher: chanCipher(ref.c, ref.run, ref.u, "s2c"),
+    ctl: function () { return ref.c ? bytesToHex(ref.c) : null; },
+    peer: function (run) {
+      var c = x.peer ? x.peer(run) : null;
+      return c ? chanCipher(c, run, ref.u, "c2s") : null;
+    },
+    draft: function () { return pump; },
+    step: function (step) {
+      if (!step || typeof step !== "object") return;
+      if (step.kind === "plan" && Array.isArray(step.items)) {
+        ref.plan = step.items;
+        fanout(ref, TYPES.PLAN, { run: ref.run, plan: step.items });
+      } else {
+        ref.steps.push(step);
+        if (ref.steps.length > CHAN_STEPS_MAX) ref.steps.shift();
+        fanout(ref, TYPES.STEP, { run: ref.run, step: step });
+      }
+      snapshot(ref);
+    },
+    resumeKey: function () {
+      if (!ref.k) ref.k = newResumeKey();
+      return { id: resumeId(ref.k) };
+    },
+    resumeSeal: async function (run, state) {
+      if (!ref.k && !ref.resumeK) ref.k = newResumeKey();
+      var packed = await chanResumePack(state);
+      return resumeSeal({ k: ref.k || ref.resumeK, run: run, userPk: ref.u, state: packed });
+    },
+    resumeDrop: function () {
+      if (ref.k) { ref.k.fill(0); ref.k = null; }
+    },
+    resumeOpen: async function (blob) {
+      if (!ref.resumeK) return null;
+      try { return { state: await chanResumeUnpack(resumeOpen({ k: ref.resumeK, run: ref.run, userPk: ref.u, blob: blob })) }; } catch (e) { return null; }
+    },
+    finish: async function (obj, status) {
+      var text = obj && obj.event && typeof obj.event.chanText === "string" ? obj.event.chanText : "";
+      var pending = obj ? obj.pendingTool : null;
+      var parks = !!(pending && ref.k);
+      var meta = pick(obj, META_FIELDS);
+      var tags = finishTags(obj, meta, typeof ref.summaryOut === "string" && ref.summaryOut ? [["nymbot-summary", ref.summaryOut, String(ref.summaryUpto || 0)]] : null);
+      var phase = parks ? "park" : "done";
+      var wrap = null;
+      var carried = false;
+      if (obj && obj.event) {
+        wrap = await sealer.wrap(ref.run, phase, {
+          resume: ref.k ? bytesToHex(ref.k) : undefined,
+          ask: parks ? askOf(pending) : undefined,
+          content: parks ? JSON.stringify({ text: text, pending: pending }) : text,
+          extra: tags,
+          pq: ref.pq
+        });
+        sealer.drop();
+        if (ref.k) { carried = true; ref.k.fill(0); ref.k = null; }
+        await chanWrapPut(env, ref.u, ref.run, phase, wrap);
+      }
+      ref.phase = phase;
+      var toBg = !!(obj && obj.background && obj.background.runId && ref.c && !parks);
+      if (toBg && x.handoff) x.handoff(ref);
+      await chanRunPut(env, ref.u, ref.run, toBg ? "bg" : phase, toBg ? controlId(ref.c) : null);
+      if (ref.c) { ref.c.fill(0); ref.c = null; }
+      if (x.release) x.release(ref);
+      var body = pick(obj, CONTENT_FREE);
+      body.run = ref.run;
+      body.phase = phase;
+      if (wrap) body.event = wrap;
+      if (obj && obj.error) body.failed = true;
+      if (carried) body.resumable = true;
+      if (obj && obj.background) body.background = bgInfo(obj.background);
+      return body;
+    }
+  }, x.extra || {});
+}
+
+
 function askOf(pending) {
   if (!pending || typeof pending !== "object") return null;
   var kind = ASK_KIND[String(pending.kind || "")] || "tool";
@@ -422,108 +613,29 @@ function chanSocket(o) {
   }
 
   function snapshot(ref) {
-    var body = JSON.stringify({ draft: ref.draft, seq: ref.seq, plan: ref.plan, steps: ref.steps.slice(-CHAN_STEPS_MAX) });
-    var blob = chanCipher(ref.c, ref.run, ref.u, "s2c").seal(body);
-    if (!blob || !o.ledger) return;
-    try {
-      var p = o.ledger({ op: "side-put", keys: ["cs:" + ref.u + ":" + ref.run], side: { b: blob }, ttl: CHAN_SNAPSHOT_TTL_S });
-      if (p && p.then) p.then(function () { }, function () { });
-    } catch (e) { }
+    snapshotTo(o.ledger, ref);
   }
 
   function hooksFor(ch, ref, sealer, extra) {
-    var pump = draftPump(function (text, seq) {
-      ref.draft = text;
-      ref.seq = seq;
-      fanout(ref, TYPES.DRAFT, { run: ref.run, seq: seq, text: text });
-      snapshot(ref);
-    });
-    return Object.assign({
-      run: ref.run,
-      user: ref.u,
-      pq: ref.pq,
-      resumeTaken: ref.resumeTaken || null,
-      cipher: chanCipher(ref.c, ref.run, ref.u, "s2c"),
-      ctl: function () { return ref.c ? bytesToHex(ref.c) : null; },
+    return legHooksOf({
+      env: env, ledger: o.ledger, ref: ref, sealer: sealer, extra: extra,
+      emit: function (type, obj) { fanout(ref, type, obj); },
       peer: function (run) {
         var other = LIVE.get(liveKey(ref.u, run));
         var c = other && other.c ? other.c : null;
         if (!c) chans.forEach(function (x) { if (!c && x.u === ref.u && x.joinedC && x.joinedC[run]) c = x.joinedC[run]; });
-        return c ? chanCipher(c, run, ref.u, "c2s") : null;
+        return c;
       },
-      draft: function () { return pump; },
-      step: function (step) {
-        if (!step || typeof step !== "object") return;
-        if (step.kind === "plan" && Array.isArray(step.items)) {
-          ref.plan = step.items;
-          fanout(ref, TYPES.PLAN, { run: ref.run, plan: step.items });
-        } else {
-          ref.steps.push(step);
-          if (ref.steps.length > CHAN_STEPS_MAX) ref.steps.shift();
-          fanout(ref, TYPES.STEP, { run: ref.run, step: step });
-        }
-        snapshot(ref);
+      handoff: function (r) {
+        r.watchers.forEach(function (w) {
+          if (w.closed) return;
+          w.joinedC = w.joinedC || {};
+          if (w.joinedC[r.run]) w.joinedC[r.run].fill(0);
+          w.joinedC[r.run] = r.c.slice();
+        });
       },
-      resumeKey: function () {
-        if (!ref.k) ref.k = newResumeKey();
-        return { id: resumeId(ref.k) };
-      },
-      resumeSeal: async function (run, state) {
-        if (!ref.k && !ref.resumeK) ref.k = newResumeKey();
-        var packed = await chanResumePack(state);
-        return resumeSeal({ k: ref.k || ref.resumeK, run: run, userPk: ref.u, state: packed });
-      },
-      resumeDrop: function () {
-        if (ref.k) { ref.k.fill(0); ref.k = null; }
-      },
-      resumeOpen: async function (blob) {
-        if (!ref.resumeK) return null;
-        try { return { state: await chanResumeUnpack(resumeOpen({ k: ref.resumeK, run: ref.run, userPk: ref.u, blob: blob })) }; } catch (e) { return null; }
-      },
-      finish: async function (obj, status) {
-        var text = obj && obj.event && typeof obj.event.chanText === "string" ? obj.event.chanText : "";
-        var pending = obj ? obj.pendingTool : null;
-        var parks = !!(pending && ref.k);
-        var meta = pick(obj, META_FIELDS);
-        var tags = finishTags(obj, meta, typeof ref.summaryOut === "string" && ref.summaryOut ? [["nymbot-summary", ref.summaryOut, String(ref.summaryUpto || 0)]] : null);
-        var phase = parks ? "park" : "done";
-        var wrap = null;
-        var carried = false;
-        if (obj && obj.event) {
-          wrap = await sealer.wrap(ref.run, phase, {
-            resume: ref.k ? bytesToHex(ref.k) : undefined,
-            ask: parks ? askOf(pending) : undefined,
-            content: parks ? JSON.stringify({ text: text, pending: pending }) : text,
-            extra: tags,
-            pq: ref.pq
-          });
-          sealer.drop();
-          if (ref.k) { carried = true; ref.k.fill(0); ref.k = null; }
-          await chanWrapPut(env, ref.u, ref.run, phase, wrap);
-        }
-        ref.phase = phase;
-        var toBg = !!(obj && obj.background && obj.background.runId && ref.c && !parks);
-        if (toBg) {
-          ref.watchers.forEach(function (w) {
-            if (w.closed) return;
-            w.joinedC = w.joinedC || {};
-            if (w.joinedC[ref.run]) w.joinedC[ref.run].fill(0);
-            w.joinedC[ref.run] = ref.c.slice();
-          });
-        }
-        await chanRunPut(env, ref.u, ref.run, toBg ? "bg" : phase, toBg ? controlId(ref.c) : null);
-        if (ref.c) { ref.c.fill(0); ref.c = null; }
-        LIVE.delete(liveKey(ref.u, ref.run));
-        var body = pick(obj, CONTENT_FREE);
-        body.run = ref.run;
-        body.phase = phase;
-        if (wrap) body.event = wrap;
-        if (obj && obj.error) body.failed = true;
-        if (carried) body.resumable = true;
-        if (obj && obj.background) body.background = bgInfo(obj.background);
-        return body;
-      }
-    }, extra || {});
+      release: function (r) { LIVE.delete(liveKey(r.u, r.run)); }
+    });
   }
 
   async function startRun(ch, run, mode, turn) {
@@ -573,6 +685,10 @@ function chanSocket(o) {
   }
 
   async function runLeg(ch, ref, body, extra) {
+    if (o.agent && agentWants(body)) {
+      var sent = await agentLeg(ch, ref, body, extra);
+      if (sent) return sent;
+    }
     legs++;
     var rest = legBeat(ref);
     try {
@@ -581,6 +697,58 @@ function chanSocket(o) {
       legs--;
       rest();
     }
+  }
+
+  async function agentLeg(ch, ref, body, extra) {
+    var peers = {};
+    LIVE.forEach(function (other) {
+      if (other !== ref && other.u === ref.u && other.c) peers[other.run] = bytesToHex(other.c);
+    });
+    if (ch.joinedC) Object.keys(ch.joinedC).forEach(function (r) { if (!peers[r] && r !== ref.run && ch.joinedC[r]) peers[r] = bytesToHex(ch.joinedC[r]); });
+    var job = {
+      run: ref.run,
+      u: ref.u,
+      c: bytesToHex(ref.c),
+      resumeK: ref.resumeK ? bytesToHex(ref.resumeK) : null,
+      resumeTaken: ref.resumeTaken || null,
+      pq: ref.pq,
+      body: body,
+      turn: agentTurn(extra && extra.turn),
+      peers: peers
+    };
+    if (o.ledger) {
+      try { await o.ledger({ op: "side-put", keys: ["cl:" + ref.u + ":" + ref.run], side: { at: Date.now() }, ttl: CHAN_TIMING.aliveS }); } catch (e) { }
+    }
+    var took = null;
+    try { took = await o.agent(job); } catch (e) { took = null; }
+    if (!took || !took.ok) {
+      if (took && took.running) return await agentRelay(ch, ref);
+      return null;
+    }
+    return await agentRelay(ch, ref);
+  }
+
+  async function agentRelay(ch, ref) {
+    var c = ref.c.slice();
+    var keep = ref.c.slice();
+    ch.joinedC = ch.joinedC || {};
+    if (ch.joinedC[ref.run]) ch.joinedC[ref.run].fill(0);
+    ch.joinedC[ref.run] = c;
+    ch.runs.add(ref.run);
+    try {
+      await pollJoined(ch, ref.run, c, { all: true });
+      var row = await chanRunGet(env, ref.u, ref.run);
+      if (row && row.phase === "bg" && !closed && chans.has(ch.n)) {
+        if (ch.joinedC[ref.run]) ch.joinedC[ref.run].fill(0);
+        ch.joinedC[ref.run] = keep;
+        keep = null;
+      }
+    } finally {
+      if (keep) keep.fill(0);
+      if (ref.c) { ref.c.fill(0); ref.c = null; }
+      if (LIVE.get(liveKey(ref.u, ref.run)) === ref) LIVE.delete(liveKey(ref.u, ref.run));
+    }
+    return { agent: true };
   }
 
   async function runLegHeld(ch, ref, body, extra) {
@@ -596,18 +764,10 @@ function chanSocket(o) {
     try { data = res ? await res.json() : null; } catch (e) { data = null; }
     var status = res ? res.status : 500;
     if (data && data.event && data.phase) {
-      var done = pick(data, CONTENT_FREE);
-      if (data.background) done.background = data.background;
-      fanout(ref, data.phase === "park" ? TYPES.PARK : TYPES.REPLY, { run: ref.run, wrap: data.event, info: done });
+      fanout(ref, data.phase === "park" ? TYPES.PARK : TYPES.REPLY, { run: ref.run, wrap: data.event, info: legDone(data) });
     } else {
-      var info = pick(data, CONTENT_FREE);
-      if (data && typeof data.error === "string") info.message = data.error;
-      if (data && data.team === true) info.team = true;
-      if (data && data.capExceeded === true) {
-        info.capExceeded = true;
-        if (Number.isFinite(Number(data.maxCost))) info.maxCost = Number(data.maxCost);
-      }
-      fanout(ref, TYPES.ERROR, { run: ref.run, code: status === 402 || (data && data.noCredits) ? "credits" : (status === 429 ? "rate" : "failed"), info: info });
+      var failed = legFailure(data, status);
+      fanout(ref, TYPES.ERROR, { run: ref.run, code: failed.code, info: failed.info });
       if (ref.c) { ref.c.fill(0); ref.c = null; }
       LIVE.delete(liveKey(ref.u, ref.run));
       await chanRunPut(env, ref.u, ref.run, "failed", null);
@@ -857,18 +1017,24 @@ function chanSocket(o) {
     if (row.phase === "live") pollJoined(ch, b.run, c);
   }
 
-  function pollJoined(ch, run, c) {
+  function pollJoined(ch, run, c, opt) {
     var seenSeq = -1;
     var seenPlan = "";
-    var seenSteps = -1;
+    var seenSteps = opt && opt.all ? 0 : -1;
     var quietFrom = 0;
+    var pinged = Date.now();
     var lost = async function () {
       if (!o.ledger) return false;
       var mark = null;
       try { mark = await o.ledger({ op: "side-get", key: "cl:" + ch.u + ":" + run }); } catch (e) { return false; }
       if (!mark || mark._noLedger || mark.error || !Object.prototype.hasOwnProperty.call(mark, "side")) return false;
-      if (mark.side && !mark.side.over) {
+      var fresh = !!(mark.side && !mark.side.over && !(Number(mark.side.at) > 0 && Date.now() - Number(mark.side.at) > CHAN_TIMING.aliveS * 1000));
+      if (fresh) {
         quietFrom = 0;
+        if (Date.now() - pinged >= CHAN_TIMING.beatMs) {
+          pinged = Date.now();
+          out(ch, TYPES.STEP, { run: run });
+        }
         return false;
       }
       if (!quietFrom) quietFrom = Date.now();
@@ -915,8 +1081,21 @@ function chanSocket(o) {
       if (row && row.phase !== "live") {
         var wraps = await chanWrapsGet(env, ch.u, run);
         var last = wraps.length ? wraps[wraps.length - 1] : null;
-        if (last && (last.phase === "done" || last.phase === "park")) out(ch, last.phase === "park" ? TYPES.PARK : TYPES.REPLY, { run: run, wrap: last.wrap });
-        else out(ch, TYPES.ERROR, { run: run, code: "failed" });
+        var fin = null;
+        if (o.ledger) {
+          try { fin = await o.ledger({ op: "side-get", key: "cf:" + ch.u + ":" + run }); } catch (e) { fin = null; }
+        }
+        fin = fin && fin.side && typeof fin.side === "object" ? fin.side : null;
+        var info = fin && fin.info && typeof fin.info === "object" ? fin.info : null;
+        if (last && (last.phase === "done" || last.phase === "park")) {
+          var ok = { run: run, wrap: last.wrap };
+          if (info) ok.info = info;
+          out(ch, last.phase === "park" ? TYPES.PARK : TYPES.REPLY, ok);
+        } else {
+          var bad = { run: run, code: fin && (fin.code === "credits" || fin.code === "rate") ? fin.code : "failed" };
+          if (info) bad.info = info;
+          out(ch, TYPES.ERROR, bad);
+        }
         return true;
       }
       if (row && await lost()) return true;
@@ -933,7 +1112,9 @@ function chanSocket(o) {
         if (ch.joinedC && ch.joinedC[run] === c) delete ch.joinedC[run];
       }
     };
-    o.waitUntil(loop());
+    var going = loop();
+    o.waitUntil(going);
+    return going;
   }
 
   async function dispatch(ch, type, body) {
@@ -1070,6 +1251,7 @@ export {
   chanRunEnd,
   chanReplyTags,
   chanLegHooks,
+  chanAgentLeg,
   legSealer,
   makeSealer,
   resumeId,

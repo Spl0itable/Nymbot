@@ -6,6 +6,7 @@ import { verifyClientAuth, getPublicKey, AUTH_REPLAY_TTL_S } from './api/_shared
 import { isNymchatClient } from './api/_client.js';
 import { ledgerCall } from './api/_ledger.js';
 import { chanSocket } from './api/_chanserve.js';
+import { agentReady, agentSend } from './api/_agentio.js';
 
 function chanLegLog(action, e) {
   const kind = e && typeof e === 'object' ? String(e.name || 'Error').slice(0, 60) : typeof e;
@@ -72,6 +73,12 @@ async function forwardResponse(id, resp, send) {
 }
 
 const SOCKET_BUSY_MAX_MS = 900000;
+
+export function agentStarter(env, reqUrl, headers) {
+  if (!agentReady(env)) return null;
+  return (job) => agentSend(env, job, reqUrl, headers);
+}
+
 const SOCKET_BUSY_CHECK_MS = 5000;
 
 export async function onRequest(context) {
@@ -112,6 +119,7 @@ export async function onRequest(context) {
     botSk: botPub ? botPrivkey : null,
     authFresh: (auth) => wsAuthFresh(env, auth),
     ledger: (a) => ledgerCall(env, a),
+    agent: agentStarter(env, reqUrl, request.headers),
     call: async (hooks, body) => {
       const ctx = {
         env,

@@ -112,7 +112,7 @@
         const out = [];
         for (const s of Array.isArray(list) ? list : []) {
             if (!s || !isJobBranch(s.branch) || typeof s.repo !== 'string') continue;
-            const at = out.findIndex(x => x.branch === s.branch);
+            const at = out.findIndex(x => x.branch === s.branch && x.repo === s.repo);
             const one = { repo: s.repo, branch: s.branch, base: String(s.base || ''), sha: String(s.sha || '') };
             if (at === -1) out.push(one); else out[at] = one;
         }

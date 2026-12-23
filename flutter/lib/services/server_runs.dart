@@ -200,7 +200,7 @@ class ServerRuns {
 
   static const _shellWord = r'(?:^|[\s;&|(`!])';
   static final _shellPolyglot =
-      RegExp('$_shellWord' r'(?:go|cargo|rustc|rustup|javac|java|mvn|gradle)(?=[\s;&|)`]|$)', multiLine: true);
+      RegExp('$_shellWord' r'(?:go|cargo|rustc|rustup|javac|java|mvn|gradle|gradlew|ruby|gem|bundle|bundler|rake|rails|php|composer|shellcheck|hadolint)(?=[\s;&|)`]|$)', multiLine: true);
   static final _shellPython =
       RegExp('$_shellWord' r'(?:pip3?|python3?|pytest|poetry|uv|pipx)(?=[\s;&|)`]|$)', multiLine: true);
   static final _shellNode =

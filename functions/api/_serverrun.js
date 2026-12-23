@@ -590,16 +590,16 @@ export function serverRunToolDef(settings, many, keep) {
 
 export function serverRunPrompt(settings, keep) {
   var lines = ["", "=== SERVER RUNS ==="];
-  lines.push("You can run a shell command against the repository with the run_command tool. It starts a fresh, isolated server, copies in the working tree with your staged edits applied, runs the command with bash -lc in the repository root, and returns the exit code, the last 12 KiB of output and the list of changed files. The server has no git credentials and can reach only package registries and github.com.");
+  lines.push("You can run a shell command against the repository with the run_command tool. It starts a fresh, isolated server, copies in the working tree with your staged edits applied, runs the command with bash -lc in the repository root, and returns the exit code, the last 12 KiB of output and the list of changed files. The server has no git credentials and can reach only package registries and github.com, and only to download (GET): npm, PyPI, crates.io and rustup, the Go proxy, Maven Central and Gradle, RubyGems, Packagist and pub.dev. A tool that is missing can be installed from those as the runner user (pip install --user, npm install, cargo install, gem install --user-install, a release binary from github.com); apt-get does not work. Docker is not available.");
   lines.push("Images:");
   var names = Object.keys(RUNNER_IMAGES);
   for (var i = 0; i < names.length; i++) {
     var n = names[i];
     if (!runnerImageOpen(settings, n)) continue;
     var what = {
-      python: "Python 3.12 with pip, venv, build-essential and git; numpy, pandas and pytest preinstalled",
-      node: "Node.js 22 with npm, pnpm and yarn (corepack), python3, make and g++",
-      polyglot: "bash, build-essential, python3, nodejs, Go, Rust with cargo and OpenJDK 17",
+      python: "Python 3.12 with pip, uv, venv, build-essential and git; numpy, pandas and pytest preinstalled; jq, ripgrep and sqlite3",
+      node: "Node.js 22 with npm, pnpm and yarn (corepack), python3, make and g++; jq, ripgrep and sqlite3",
+      polyglot: "bash, build-essential, python3 with uv, Node.js 18 with pnpm and yarn, Go, Rust with cargo, OpenJDK 17, Ruby with Bundler, PHP 8.2 with Composer; jq, ripgrep, sqlite3, shellcheck, hadolint and the gh CLI (no login)",
       flutter: "Flutter 3.32 stable and Dart at /opt/flutter",
       browser: "Node.js 22 with Playwright 1.56 (Chromium only, preinstalled) and Puppeteer 24 using the same Chromium, plus fonts for screenshots. Its time carries a browser surcharge"
     }[n] || RUNNER_IMAGES[n].label;

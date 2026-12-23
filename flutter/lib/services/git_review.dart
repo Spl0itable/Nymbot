@@ -102,7 +102,7 @@ List<Map<String, dynamic>> branchStepsOf(Iterable<Object?> raw) {
       'base': '${s['base'] ?? ''}',
       'sha': sha,
     };
-    final at = out.indexWhere((x) => x['branch'] == one['branch']);
+    final at = out.indexWhere((x) => x['branch'] == one['branch'] && x['repo'] == one['repo']);
     if (at == -1) {
       out.add(one);
     } else {

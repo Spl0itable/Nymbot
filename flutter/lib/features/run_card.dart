@@ -182,8 +182,8 @@ class RunBranches extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final b in branchStepsOf(branches))
-          Text(t('Working on branch {branch}', {'branch': '${b['branch']}'}),
+        for (final name in {for (final b in branchStepsOf(branches)) '${b['branch']}'})
+          Text(t('Working on branch {branch}', {'branch': name}),
               style: TextStyle(
                   fontSize: 11.5,
                   fontFamily: kMonoFamily,

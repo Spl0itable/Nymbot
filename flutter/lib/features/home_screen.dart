@@ -3024,10 +3024,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final estimate = app.estimate(_input.markdown);
     final beside = desktopLayout(context) && !_sidebarHidden;
     final rtl = Directionality.of(context) == TextDirection.rtl;
+    final tablet = MediaQuery.sizeOf(context).shortestSide >= 600;
     return SafeArea(
       top: false,
-      left: !beside || rtl,
-      right: !beside || !rtl,
+      left: !tablet && (!beside || rtl),
+      right: !tablet && (!beside || !rtl),
       child: Container(
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
@@ -4105,6 +4106,10 @@ class _ChatDrawerState extends State<_ChatDrawer> {
       child: SafeArea(
         left: !rtl,
         right: rtl,
+        child: MediaQuery.removePadding(
+        context: context,
+        removeLeft: rtl,
+        removeRight: !rtl,
         child: LayoutBuilder(
           builder: (context, box) {
             final needed = 380.0 * scale;
@@ -4156,6 +4161,7 @@ class _ChatDrawerState extends State<_ChatDrawer> {
               ),
             );
           },
+        ),
         ),
       ),
     );

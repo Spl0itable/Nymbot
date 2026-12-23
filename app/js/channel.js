@@ -419,6 +419,7 @@
     const CLAIM_TRIES = 40;
     const ACCEPT_MS = 25000;
     const ACCEPT_TRIES = 4;
+    const QUIET_MS = 70000;
     const SOCK_MS = 240000;
     const LIVE_MS = 6 * 3600 * 1000;
     const nowSec = () => Math.floor(Date.now() / 1000);
@@ -670,6 +671,7 @@
         const openMs = Number(deps.openMs) > 0 ? Number(deps.openMs) : OPEN_MS;
         const probeMs = Number(deps.probeMs) > 0 ? Number(deps.probeMs) : PROBE_MS;
         const acceptMs = Number(deps.acceptMs) > 0 ? Number(deps.acceptMs) : ACCEPT_MS;
+        const quietMs = Number(deps.quietMs) > 0 ? Number(deps.quietMs) : QUIET_MS;
         const sockMs = Number(deps.sockMs) > 0 ? Number(deps.sockMs) : SOCK_MS;
 
         const offered = () => store.get('offered') === true;
@@ -891,7 +893,10 @@
             try { body = JSON.parse(new TextDecoder().decode(concat(parts))); } catch (_) { return; }
             if (body && typeof body.run === 'string' && steerAck(ch, fr.type, body)) return;
             const r = body && typeof body.run === 'string' ? runs.get(body.run) || kept.get(body.run) : null;
-            if (r && r.ch === ch) r.push(fr.type, body);
+            if (r && r.ch === ch) {
+                r.at = Date.now();
+                r.push(fr.type, body);
+            }
         }
 
         function drop(ch) {
@@ -915,7 +920,7 @@
                 if (hooks) had.hooks = hooks;
                 return had;
             }
-            const r = { run, key, hooks: hooks || {}, ch: null, c: null, draft: null, plan: null, steps: [], n: 0, q: Promise.resolve(), ended: false };
+            const r = { run, key, hooks: hooks || {}, ch: null, c: null, draft: null, plan: null, steps: [], n: 0, q: Promise.resolve(), ended: false, at: Date.now() };
             r.done = new Promise((resolve) => { r.resolve = resolve; });
             r.push = (type, body) => { r.q = r.q.then(() => handle(r, type, body)).catch(() => { }); };
             runs.set(run, r);
@@ -973,6 +978,7 @@
             r.seen = true;
             if (type === T.ACCEPT) {
                 r.joining = false;
+                watchQuiet(r);
                 if (body.wrap) {
                     const o = await openRun(body.wrap, r.key).catch(() => null);
                     if (o && o.run.run === r.run && o.run.ctl) {
@@ -1054,6 +1060,29 @@
                 later(acceptMs).then(tick);
             };
             later(acceptMs).then(tick);
+        }
+
+        function watchQuiet(r) {
+            if (r.quiet) return;
+            r.quiet = true;
+            const step = Math.max(50, Math.min(20000, Math.floor(quietMs / 3)));
+            const tick = async () => {
+                if (r.ended || !runs.has(r.run)) return;
+                if (r.rejoining || Date.now() - r.at < quietMs) {
+                    later(step).then(tick);
+                    return;
+                }
+                r.at = Date.now();
+                if (await claimOnce(r)) return;
+                if (r.ended) return;
+                const ch = r.ch;
+                const p = ch && ch.p;
+                if (p && !p.dead) await probe(r.key.pubkey, p);
+                if (r.ended) return;
+                rejoin(r);
+                later(step).then(tick);
+            };
+            later(step).then(tick);
         }
 
         async function claimOnce(r) {

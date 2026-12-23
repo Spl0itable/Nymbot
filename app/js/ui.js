@@ -3840,7 +3840,7 @@
             }
             if (line) {
                 line.hidden = !branches.length;
-                line.textContent = branches.map(b => t('Working on branch {branch}', { branch: b.branch })).join(' · ');
+                line.textContent = [...new Set(branches.map(b => b.branch))].map(branch => t('Working on branch {branch}', { branch })).join(' · ');
             }
         },
 
@@ -3945,7 +3945,7 @@
             }
             if (line) {
                 line.hidden = !branches.length;
-                line.textContent = branches.map(b => t('Working on branch {branch}', { branch: b.branch })).join(' · ');
+                line.textContent = [...new Set(branches.map(b => b.branch))].map(branch => t('Working on branch {branch}', { branch })).join(' · ');
             }
         },
 

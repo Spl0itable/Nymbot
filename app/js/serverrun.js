@@ -59,7 +59,7 @@
     }
 
     const SHELL_WORD = '(?:^|[\\s;&|(`!])';
-    const SHELL_POLYGLOT = new RegExp(SHELL_WORD + '(?:go|cargo|rustc|rustup|javac|java|mvn|gradle)(?=[\\s;&|)`]|$)', 'm');
+    const SHELL_POLYGLOT = new RegExp(SHELL_WORD + '(?:go|cargo|rustc|rustup|javac|java|mvn|gradle|gradlew|ruby|gem|bundle|bundler|rake|rails|php|composer|shellcheck|hadolint)(?=[\\s;&|)`]|$)', 'm');
     const SHELL_PYTHON = new RegExp(SHELL_WORD + '(?:pip3?|python3?|pytest|poetry|uv|pipx)(?=[\\s;&|)`]|$)', 'm');
     const SHELL_NODE = new RegExp(SHELL_WORD + '(?:npm|npx|node|yarn|pnpm|tsx|corepack)(?=[\\s;&|)`]|$)', 'm');
 

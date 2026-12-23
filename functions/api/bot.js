@@ -1,6 +1,7 @@
 // Nymchat bot: public `?` commands (see ?help) plus the private, paid Nymbot conversation.
 
 import { chanRequired, chanWrapsGet, chanRunGet, chanRunEnd, chanReplyTags, chanLegHooks } from "./_chanserve.js";
+import { agentReady, agentHttp } from "./_agentio.js";
 import { ledgerCall } from "./_ledger.js";
 import { btcPriceGet, btcPriceSane, BtcPriceUnavailable } from "./_btcprice.js";
 import { mediaUsd, mediaRate, mediaSeconds, mediaTier as mediaResTier, mediaTiers, transcribeUsd } from "./_mediaprice.js";
@@ -31,7 +32,8 @@ import { atRestSplit, atRestJoin } from "./_atrest.js";
 export { suppliedWraps, wrapsFor, wrapsToCache, scopeLabelInThread,
   botCachedWraps, fetchGiftWrapsByIds };
 export { botClock, botDraftSink, botDraftText, botQuickTask, suppliedHistoryWraps,
-  botCollectChatStream, botCollectAnthropicStream, botRunLog, botRunLogPush, botRunPayload, BOT_RUN_LOG_MAX };
+  botCollectChatStream, botCollectAnthropicStream, botRunLog, botRunLogPush, botRunPayload, BOT_RUN_LOG_MAX,
+  botAgentClock, botAgentTake };
 import {
   creditsGet,
   creditsPut,
@@ -2380,7 +2382,7 @@ async function botSideChargeMilli(env, side) {
   var total = 0;
   for (var i = 0; i < side.length; i++) {
     var part = side[i];
-    if (part && part.kind === "workspace") {
+    if (part && (part.kind === "workspace" || part.kind === "agent")) {
       total += await botWorkspaceMilli(env, part.billedMs);
       continue;
     }
@@ -5372,6 +5374,29 @@ async function gitWorkspaceMeter(cfg, closing) {
   return r.ok ? Math.max(0, Number(r.data.billedMs) || 0) : 0;
 }
 
+var BOT_AGENT_STEP_MS = 10000;
+var BOT_AGENT = { upAt: 0, billedTo: 0 };
+
+function botAgentClock(upAt) {
+  var at = Number(upAt) > 0 && Number(upAt) <= Date.now() ? Number(upAt) : Date.now();
+  BOT_AGENT.upAt = at;
+  BOT_AGENT.billedTo = at;
+}
+
+function botAgentTake(now) {
+  if (!BOT_AGENT.upAt) return 0;
+  var at = now || Date.now();
+  if (at <= BOT_AGENT.billedTo) return 0;
+  var ms = Math.ceil((at - BOT_AGENT.billedTo) / BOT_AGENT_STEP_MS) * BOT_AGENT_STEP_MS;
+  BOT_AGENT.billedTo += ms;
+  return ms;
+}
+
+function botAgentSide() {
+  var ms = botAgentTake();
+  return ms > 0 ? [{ kind: "agent", billedMs: ms }] : null;
+}
+
 async function gitWorkspaceBill(records, closing) {
   var cfgs = [];
   for (var k in records) {
@@ -8272,7 +8297,7 @@ function botRunControl(env, context, pk, cipher) {
     if (step && step.kind === "branch") {
       var got = botRunBranches([step])[0];
       if (!got) return;
-      ctl.branches = ctl.branches.filter(function (b) { return b.branch !== got.branch; }).concat([got]);
+      ctl.branches = ctl.branches.filter(function (b) { return b.branch !== got.branch || b.repo !== got.repo; }).concat([got]);
       ctl.dirty = true;
       if (ctl.registered) ctl.flush();
       return;
@@ -8639,6 +8664,46 @@ async function botRunOthers(db, pk, thread, exclude, cipherOf) {
       age: botRunAge(now - (Number(r.started_at) || now))
     };
   });
+}
+
+var BOT_RUN_RECENT_MS = 30 * 60 * 1000;
+
+async function botRunRecent(db, pk, thread, exclude, cipherOf) {
+  var now = Date.now();
+  var rows = await runThreadPast(db, pk, thread, exclude, now, 4);
+  return rows.filter(function (r) { return r.kind && r.kind !== "chat" && r.kind !== "compare" && now - (Number(r.beat_at) || 0) < BOT_RUN_RECENT_MS; }).map(function (r) {
+    var cipher = cipherOf(r) || BOT_RUN_NO_CIPHER;
+    var got = botRunUnpack(cipher, r.progress);
+    var state = Number(r.cancel) ? "stopped" : (runLost(r, now) ? "lost" : String(r.state || ""));
+    return {
+      kind: r.kind || "chat",
+      state: state,
+      label: runLabel(cipher.open(r.label)),
+      progress: got.p,
+      plan: got.plan,
+      branches: got.branches,
+      ended: botRunAge(now - (Number(r.beat_at) || now))
+    };
+  });
+}
+
+function botRunRecentBlock(recent) {
+  var said = {
+    done: "finished", stopped: "was stopped by the user", failed: "failed before it finished", lost: "stopped answering before it finished",
+    expired: "ran out of time", parked: "paused, carries on next", waiting: "is waiting for the user's approval", awaiting: "is waiting for the user's answer"
+  };
+  var lines = recent.map(function (o) {
+    var plan = Array.isArray(o.plan) && o.plan.length
+      ? "; plan: " + o.plan.filter(function (p) { return p && p.state === "done"; }).length + " of " + o.plan.length + " steps done" +
+        " (" + o.plan.map(function (p) { return String((p && p.text) || "").slice(0, 80) + " — " + String((p && p.state) || "planned"); }).join("; ") + ")"
+      : "";
+    var commits = (o.branches || []).map(function (b) { return b.repo + " on " + b.branch + (b.sha ? " at " + b.sha.slice(0, 7) : ""); });
+    return "- (" + o.kind + ") \"" + String(o.label || "").replace(/"/g, "'") + "\" " + (said[o.state] || o.state) + " " + o.ended + plan +
+      (commits.length ? "; committed to " + commits.join(", ") : "") + (o.progress && o.state !== "done" ? "; last step: " + o.progress : "");
+  });
+  return "REQUESTS IN THIS CHAT THAT ENDED RECENTLY: the user sent these earlier; their own replies may not have reached the user's device yet.\n" +
+    lines.join("\n") +
+    "\nIf the user asks whether one of these froze, finished or what it did, answer from this list: say how it ended, what it committed and which steps were left, and never invent results it does not show. Do not start that work again, re-read the repository for it or propose a new plan for it unless the user asks you to redo or continue it; if it did not finish, offer to carry on from where it stopped.";
 }
 
 function botRunOthersBlock(others) {
@@ -10046,6 +10111,9 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
   }
   if (Array.isArray(runOpts.others) && runOpts.others.length) {
     messages.push({ role: "system", content: botRunOthersBlock(runOpts.others) });
+  }
+  if (Array.isArray(runOpts.recent) && runOpts.recent.length) {
+    messages.push({ role: "system", content: botRunRecentBlock(runOpts.recent) });
   }
   if (typeof runOpts.summary === "string" && runOpts.summary && !freshOnly) {
     messages.splice(1, 0, { role: "system", content: BOT_SUMMARY_HEAD + runOpts.summary });
@@ -12730,6 +12798,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     var runCapNo = await runRegister(runKind, freeTurn ? 0 : (proModel ? proRequired : stdRequired), !!proModel);
     if (runCapNo) return await turnFailResumable(runCapNo, 429);
     var runOthers = fresh ? [] : await botRunOthers(env.DB_BOT, runPk, threadKey, runRoot, runCipherOf);
+    var runRecent = fresh || continuing ? [] : await botRunRecent(env.DB_BOT, runPk, threadKey, runRoot, runCipherOf);
 
     if (!freeTurn) {
       var holdAmount = proModel ? proRequired : stdRequired;
@@ -12875,6 +12944,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         clock: clock,
         run: runCtl,
         others: runOthers,
+        recent: runRecent,
         policy: runPolicy,
         summary: compactSummary,
         ask: askOn,
@@ -12952,6 +13022,8 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     if (!reply) return await turnFailSpent(chatResult, { error: "Nymbot returned an empty response." }, 500);
     var costMilli = 0;
     var heldCapMilli = null;
+    var agentSide = freeTurn ? null : botAgentSide();
+    if (agentSide) chatResult.sideUsage = botSidesWith(chatResult.sideUsage, agentSide);
     if (!proModel && !freeTurn && stdRates && botUsageBilled(chatResult.usage)) {
       var stdBilled = chatResult.billedModel
         && chatResult.billedModel !== (BOT_PM_MODELS[taskType] || BOT_PM_MODELS.general)
@@ -12961,7 +13033,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         ? await botStandardPartsMilli(env, chatResult.usageParts, stdBilled)
         : botMeteredCharge(stdBilled, chatResult.usage, await botBtcPrice(), BOT_SATS_PER_CREDIT);
       if (stdMetered != null) {
-        costMilli = stdMetered + botPartSurcharge(askedIds.length) * BOT_MILLI_PER_CREDIT;
+        costMilli = stdMetered + await botSideChargeMilli(env, agentSide) + botPartSurcharge(askedIds.length) * BOT_MILLI_PER_CREDIT;
         heldCapMilli = stdRequired * BOT_MILLI_PER_CREDIT;
         cost = 0;
       }
@@ -12976,7 +13048,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       var sideMilli = landed > 0 ? await botSideChargeMilli(env, chatResult.sideUsage) : 0;
       if (teamRun && chatResult.team) {
         costMilli = Math.min(
-          Math.max(0, Number(chatResult.teamMilli) || 0) + botPartSurcharge(askedIds.length) * BOT_MILLI_PER_CREDIT,
+          Math.max(0, Number(chatResult.teamMilli) || 0) + await botSideChargeMilli(env, agentSide) + botPartSurcharge(askedIds.length) * BOT_MILLI_PER_CREDIT,
           proCapMilli);
         cost = 0;
       } else if (metered != null) {
@@ -13213,6 +13285,16 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     return { status: res.status, obj: obj && typeof obj === "object" ? obj : null };
   };
 
+  var botAgentHand = async function (run, sendBody) {
+    if (!agentReady(env)) return null;
+    return await agentHttp(env, {
+      u: String(userPubkey).toLowerCase(), run: run, body: sendBody || body,
+      reqUrl: context.request && context.request.url, headers: context.request && context.request.headers,
+      ledger: function (a) { return ledgerCall(env, a); },
+      pollMs: Number(env.AGENT_POLL_MS) > 0 ? Number(env.AGENT_POLL_MS) : undefined
+    });
+  };
+
   var botBackgroundLeg = async function () {
     var bgPk = String(userPubkey).toLowerCase();
     var bgRun = String(body.runId || "").toLowerCase();
@@ -13271,6 +13353,10 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     var bgPoll = null;
     try { bgPoll = await ledgerCall(env, { op: "turn-poll", key: botTurnKey(bgPk, bgIds.eventId) }); } catch (e) { bgPoll = null; }
     if (bgPoll && bgPoll.state === "running") return json({ pending: true }, 202);
+    if (body.action === "pm-bgleg") {
+      var bgHanded = await botAgentHand(bgRun + ":" + bgN);
+      if (bgHanded) return bgHanded;
+    }
     var bgKeepAt = Number(bgEnv.until) + BG_KEEP_AFTER_MS - RUN_RESULT_KEEP_MS;
     var bgLegList = botRunLegIds(bgEnv.ids).concat([bgIds.eventId]);
     var bgEnd = async function (control, state) {
@@ -13615,6 +13701,8 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       }
       return json({ ok: true, skipped: "credits", note: BOT_SCHED_DAILY_NOTE });
     }
+    var sHanded = sealed.tier === "pro" && sealed.model ? await botAgentHand(sRun + ":" + sLeg) : null;
+    if (sHanded) return sHanded;
     var sIds = await bgSchedIds(sId, firedAt);
     if (sealed.chan && !chanCtx) chanCtx = chanLegHooks(env, botPrivkey, sPk, sIds.msgId, sealed.chan.pq);
     if (chanCtx && chanCtx.cipher) runCipher = chanCtx.cipher;
@@ -13835,6 +13923,10 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       want = st.offers[poke];
       delete st.offers[poke];
     }
+    if (st.fixDue) {
+      want = want || st.fixDue;
+      delete st.fixDue;
+    }
     var polled = await prwPoll(st, botPrwReader(cfg), now);
     var fixable = null;
     for (var ei = 0; ei < polled.events.length; ei++) {
@@ -13852,6 +13944,13 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     var pick = want || fixable;
     if (pick) {
       if ((Number(st.fixes) || 0) >= PRW_FIX_MAX) return await wEnd({ kind: "limit" });
+      if (agentReady(env)) {
+        st.fixDue = pick;
+        var dueBlob = await bgSeal(env, wPk, wRun, st, { job: true });
+        var wHanded = dueBlob ? await botAgentHand(wRun + ":" + wLeg, Object.assign({}, body, { blob: dueBlob })) : null;
+        if (wHanded) return wHanded;
+        delete st.fixDue;
+      }
       await botPrwFix(st, pick, wPk);
     }
     var blob = await bgSeal(env, wPk, wRun, st, { job: true });

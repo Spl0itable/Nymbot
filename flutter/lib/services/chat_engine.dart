@@ -368,6 +368,7 @@ class ChatEngine {
 
   static Duration acceptWait = const Duration(seconds: 25);
   static int acceptTries = 4;
+  static Duration quietWait = const Duration(seconds: 70);
 
   Future<ChanEvent> _chanDrive(ChanLink link, ChanRunView view, PreparedTurn p, List<(int, Map<String, dynamic>)> msgs, TurnControl turn) async {
     final end = Completer<ChanEvent>();
@@ -426,11 +427,11 @@ class ChatEngine {
         });
         return;
       }
-      if (quiet >= NymbotConfig.pmTimeout) {
+      if (quiet >= quietWait) {
         end.complete(ChanEvent(ChannelType.abort, const {'code': 'timeout'}));
         return;
       }
-      idle = Timer(NymbotConfig.pmTimeout - quiet, watch);
+      idle = Timer(quietWait - quiet, watch);
     }
     try {
       for (final (type, body) in msgs) {
