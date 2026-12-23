@@ -206,7 +206,7 @@ async function agentSend(env, job, reqUrl, headers, waitMs) {
   try {
     ask = env.RUNNER.fetch("https://runner/agent", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Runner-Secret": env.RUNNER_SECRET },
+      headers: { "Content-Type": "application/json", "X-Runner-Secret": String(env.RUNNER_SECRET).trim() },
       body: JSON.stringify({ op: "start", job: job, origin: origin, request: { url: String(reqUrl || origin), headers: agentHeaders(headers) }, env: agentStrings(env), bindings: agentBindings(env) })
     });
   } catch (e) {
