@@ -41,15 +41,15 @@ class _StagedCardState extends State<StagedCard> {
     final staged = widget.staged;
     final applied = staged['applied'] == true;
     final discarded = staged['discarded'] == true;
-    final hint = TextStyle(fontSize: 11, color: theme.hintColor);
+    final hint = TextStyle(fontSize: NymType.xs, color: theme.hintColor);
     return Container(
       margin: const EdgeInsets.only(top: 8),
       decoration: BoxDecoration(
         border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(NymRadius.md),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(NymRadius.md),
         child: Container(
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
           decoration: BoxDecoration(
@@ -57,7 +57,7 @@ class _StagedCardState extends State<StagedCard> {
               left: BorderSide(
                 color: applied || discarded
                     ? theme.dividerColor
-                    : NymbotColors.lightning,
+                    : Theme.of(context).lightning,
                 width: 2,
               ),
             ),
@@ -77,7 +77,7 @@ class _StagedCardState extends State<StagedCard> {
                           '${one['repo']}${one['branch'] == null ? '' : ' · ${one['branch']}'}',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: NymType.sm,
                               fontFamily: kMonoFamily,
                               fontFamilyFallback: kMonoFallback,
                               color: theme.hintColor),
@@ -87,12 +87,12 @@ class _StagedCardState extends State<StagedCard> {
                   ),
                   const SizedBox(height: 3),
                   Text(stagedStats(one),
-                      style: const TextStyle(fontSize: 12.5)),
+                      style: const TextStyle(fontSize: NymType.md)),
                   if ((one['message'] as String? ?? '').isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(one['message'] as String,
                         key: const ValueKey('staged-message'),
-                        style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                        style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
                   ],
                   if ((one['diff'] as String? ?? '').isNotEmpty) ...[
                     const SizedBox(height: 6),

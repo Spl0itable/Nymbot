@@ -287,12 +287,12 @@ class ModelSlot extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(NymRadius.lg),
           child: Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               border: Border.all(color: theme.dividerColor),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(NymRadius.lg),
             ),
             child: Row(
               children: [
@@ -316,7 +316,7 @@ class ModelSlot extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            fontSize: 11,
+                            fontSize: NymType.xs,
                             letterSpacing: 1,
                             color: theme.hintColor),
                       ),
@@ -326,7 +326,7 @@ class ModelSlot extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w600),
+                            fontSize: NymType.base, fontWeight: FontWeight.w600),
                       ),
                       if (m != null && priced)
                         Text(
@@ -334,7 +334,7 @@ class ModelSlot extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                              fontSize: 12, color: Theme.of(context).lightning),
+                              fontSize: NymType.sm, color: Theme.of(context).lightning),
                         )
                       else if (m == null && emptyNote != null)
                         Text(
@@ -342,7 +342,7 @@ class ModelSlot extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style:
-                              TextStyle(fontSize: 12, color: theme.hintColor),
+                              TextStyle(fontSize: NymType.sm, color: theme.hintColor),
                         ),
                     ],
                   ),
@@ -350,7 +350,7 @@ class ModelSlot extends StatelessWidget {
                 const SizedBox(width: 6),
                 Text(t('Change'),
                     style: TextStyle(
-                        fontSize: 13, color: theme.colorScheme.primary)),
+                        fontSize: NymType.md, color: theme.colorScheme.primary)),
                 NymGlyph('chevron',
                     size: 18,
                     color: theme.colorScheme.primary,
@@ -601,13 +601,13 @@ class _ModelListState extends State<ModelList> {
           if (blocked != null)
             Text(blocked,
                 style: const TextStyle(
-                    fontSize: 11, fontWeight: FontWeight.w600)),
+                    fontSize: NymType.xs, fontWeight: FontWeight.w600)),
           if (desc != null && desc.isNotEmpty)
             Text(desc, maxLines: 2, overflow: TextOverflow.ellipsis),
           if (cost.isNotEmpty)
             Text(cost,
                 style: TextStyle(
-                    fontSize: 12, color: Theme.of(context).lightning)),
+                    fontSize: NymType.sm, color: Theme.of(context).lightning)),
           if (res != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
@@ -627,7 +627,7 @@ class _ModelListState extends State<ModelList> {
                             'credits': ModelPicker.creditsLabel(
                                 ModelPicker.credits(r), ModelPicker.credits(r)),
                           }),
-                          style: const TextStyle(fontSize: 11)),
+                          style: const TextStyle(fontSize: NymType.xs)),
                       selected: r['res'] == res,
                       onSelected: blocked != null
                           ? null
@@ -638,13 +638,13 @@ class _ModelListState extends State<ModelList> {
               ),
             ),
           if (rates != null)
-            Text(rates, style: const TextStyle(fontSize: 11)),
+            Text(rates, style: const TextStyle(fontSize: NymType.xs)),
           if (m['edit'] == true)
             Text(
                 m['needsImage'] == true
                     ? t('Edits a picture you send')
                     : t('Can also edit a picture you send'),
-                style: const TextStyle(fontSize: 11)),
+                style: const TextStyle(fontSize: NymType.xs)),
         ],
       ),
       trailing: own != null
@@ -679,7 +679,7 @@ class _ModelListState extends State<ModelList> {
           padding: const EdgeInsets.fromLTRB(4, 14, 4, 4),
           child: Text(
             (group['author'] as String? ?? '').toUpperCase(),
-            style: const TextStyle(fontSize: 11, letterSpacing: 1),
+            style: const TextStyle(fontSize: NymType.xs, letterSpacing: 1),
           ),
         ));
       }
@@ -808,7 +808,7 @@ class _ModelListState extends State<ModelList> {
                       const SizedBox(width: 4),
                       Text(t('Sort'),
                           style: TextStyle(
-                              fontSize: 13,
+                              fontSize: NymType.md,
                               color: flat ? theme.colorScheme.primary : null)),
                     ],
                   ),
@@ -963,7 +963,7 @@ class _ModelsSheetState extends State<_ModelsSheet> {
                     Expanded(
                       child: Text(
                         t('Pro balance: {n} credits', {'n': creditFigure(app.proBalance)}),
-                        style: const TextStyle(fontSize: 13),
+                        style: const TextStyle(fontSize: NymType.md),
                       ),
                     ),
                     if (!creditPurchasesDisabled)
@@ -1008,7 +1008,7 @@ class _ModelsSheetState extends State<_ModelsSheet> {
                               'takes several passes costs more again. You pay for the '
                               'tokens actually used, never a flat price per message.'),
                       style: TextStyle(
-                          fontSize: 11, color: Theme.of(context).hintColor),
+                          fontSize: NymType.xs, color: Theme.of(context).hintColor),
                     ),
                   ],
                   footer: [

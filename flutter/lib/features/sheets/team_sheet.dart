@@ -150,7 +150,7 @@ class _TeamSheetState extends State<_TeamSheet> {
     final conv = app.current;
     final lead = app.teamLeadOf(conv);
     final price = _price;
-    final hint = TextStyle(fontSize: 12, color: theme.hintColor);
+    final hint = TextStyle(fontSize: NymType.sm, color: theme.hintColor);
     return Padding(
       padding: EdgeInsets.only(
         left: 16,
@@ -166,7 +166,7 @@ class _TeamSheetState extends State<_TeamSheet> {
             Text(t('Team mode'), style: theme.textTheme.titleMedium),
             const SizedBox(height: 6),
             Text(t('A lead model splits the task among workers that run at the same time, then checks and combines what they bring back.'),
-                style: const TextStyle(fontSize: 13)),
+                style: const TextStyle(fontSize: NymType.md)),
             const SizedBox(height: 6),
             Text(
               lead != null
@@ -178,7 +178,7 @@ class _TeamSheetState extends State<_TeamSheet> {
               style: hint,
             ),
             const SizedBox(height: 14),
-            Text(t('Number of workers'), style: const TextStyle(fontSize: 13)),
+            Text(t('Number of workers'), style: const TextStyle(fontSize: NymType.md)),
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
@@ -197,7 +197,7 @@ class _TeamSheetState extends State<_TeamSheet> {
               ],
             ),
             const SizedBox(height: 14),
-            Text(t('Worker model'), style: const TextStyle(fontSize: 13)),
+            Text(t('Worker model'), style: const TextStyle(fontSize: NymType.md)),
             const SizedBox(height: 4),
             Row(
               children: [
@@ -225,9 +225,9 @@ class _TeamSheetState extends State<_TeamSheet> {
                         : price.error ?? Team.priceLine(price),
                 key: const ValueKey('team-price'),
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: NymType.base,
                   color: !_pricing && price?.error != null
-                      ? NymbotColors.danger
+                      ? Theme.of(context).danger
                       : null,
                 ),
               ),
@@ -242,7 +242,7 @@ class _TeamSheetState extends State<_TeamSheet> {
             if (_status != null) ...[
               const SizedBox(height: 8),
               UiText(_status!,
-                  style: const TextStyle(fontSize: 12, color: NymbotColors.danger)),
+                  style: TextStyle(fontSize: NymType.sm, color: Theme.of(context).danger)),
             ],
             const SizedBox(height: 16),
             FilledButton(

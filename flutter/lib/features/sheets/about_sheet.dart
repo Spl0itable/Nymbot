@@ -136,7 +136,7 @@ AboutSources aboutSources = const AboutSources();
 Color buildIntegrityColor(ThemeData theme, BuildIntegrityState state) =>
     switch (state) {
       BuildIntegrityState.verified => theme.colorScheme.primary,
-      BuildIntegrityState.mismatch => NymbotColors.danger,
+      BuildIntegrityState.mismatch => theme.danger,
       BuildIntegrityState.provenanceUnreachable ||
       BuildIntegrityState.notPublished ||
       BuildIntegrityState.storeRepackaged =>
@@ -311,7 +311,7 @@ class _AboutSheetState extends State<_AboutSheet> {
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Text(label,
               style: TextStyle(
-                  fontSize: 12, color: Theme.of(context).colorScheme.secondary)),
+                  fontSize: NymType.sm, color: Theme.of(context).colorScheme.secondary)),
         ),
       );
 
@@ -345,7 +345,7 @@ class _AboutSheetState extends State<_AboutSheet> {
             children: [
               Expanded(
                 child: Text(label,
-                    style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                    style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
               ),
               const SizedBox(width: 8),
               Flexible(
@@ -353,7 +353,7 @@ class _AboutSheetState extends State<_AboutSheet> {
                   status,
                   textAlign: TextAlign.end,
                   style: TextStyle(
-                      fontSize: 12,
+                      fontSize: NymType.sm,
                       fontWeight: FontWeight.w600,
                       color: statusColor),
                 ),
@@ -370,7 +370,7 @@ class _AboutSheetState extends State<_AboutSheet> {
         padding: const EdgeInsets.only(top: 4),
         child: Text(text,
             style: TextStyle(
-                fontSize: 11,
+                fontSize: NymType.xs,
                 height: 1.45,
                 color: Theme.of(context).hintColor)),
       );
@@ -382,10 +382,10 @@ class _AboutSheetState extends State<_AboutSheet> {
           children: [
             Text(label,
                 style: TextStyle(
-                    fontSize: 11, color: Theme.of(context).hintColor)),
+                    fontSize: NymType.xs, color: Theme.of(context).hintColor)),
             SelectableText(hex,
                 style: const TextStyle(
-                    fontSize: 10,
+                    fontSize: NymType.xxs,
                     height: 1.4,
                     fontFamily: kMonoFamily,
                     fontFamilyFallback: kMonoFallback)),
@@ -431,7 +431,7 @@ class _AboutSheetState extends State<_AboutSheet> {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Text(text,
             style: TextStyle(
-                fontSize: 11,
+                fontSize: NymType.xs,
                 fontFamily: kMonoFamily,
                 fontFamilyFallback: kMonoFallback,
                 color: color)),
@@ -466,18 +466,18 @@ class _AboutSheetState extends State<_AboutSheet> {
                 'cannot be ruled out.');
           } else {
             status = t('Not all clear');
-            color = NymbotColors.danger;
+            color = Theme.of(context).danger;
             note = t('The developer no longer states that no secret government '
                 'request has been received.');
           }
         case CanaryState.gone:
           status = t('Canary removed');
-          color = NymbotColors.danger;
+          color = Theme.of(context).danger;
           note = t('The signed canary is no longer published. Treat this as a '
               'serious warning.');
         case CanaryState.forged:
           status = t('Signature invalid');
-          color = NymbotColors.danger;
+          color = Theme.of(context).danger;
           note = t('The canary signature does not match the Nymbot developer '
               'key. Do not trust this canary.');
         case CanaryState.unsigned:
@@ -492,7 +492,7 @@ class _AboutSheetState extends State<_AboutSheet> {
       if (r.signed) {
         meta.add(_meta(t('signature valid'), theme.colorScheme.primary));
       } else if (r.state == CanaryState.forged) {
-        meta.add(_meta(t('signature invalid'), NymbotColors.danger));
+        meta.add(_meta(t('signature invalid'), Theme.of(context).danger));
       } else {
         meta.add(_meta(t('unsigned'), theme.hintColor));
       }
@@ -550,7 +550,7 @@ class _AboutSheetState extends State<_AboutSheet> {
                 child: Text(_version,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontSize: 12,
+                        fontSize: NymType.sm,
                         fontFamily: kMonoFamily,
                         fontFamilyFallback: kMonoFallback,
                         color: theme.hintColor)),
@@ -563,7 +563,7 @@ class _AboutSheetState extends State<_AboutSheet> {
                 ? t('Private AI chat with no account, end-to-end encrypted, and paid per reply in credits.')
                 : t('Private AI chat with no account, end-to-end encrypted, and paid '
                     'per reply in Bitcoin over Lightning.'),
-            style: TextStyle(fontSize: 12, height: 1.45, color: theme.hintColor),
+            style: TextStyle(fontSize: NymType.sm, height: 1.45, color: theme.hintColor),
           ),
           const SizedBox(height: 14),
           _buildPanel(),
@@ -588,7 +588,7 @@ class _AboutSheetState extends State<_AboutSheet> {
               children: [
                 _creditLink(kAboutCopyright, kCopyrightUrl),
                 Text(' · ',
-                    style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                    style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
                 _creditLink(t('Licensed under AGPL-3.0'), kLicenseUrl),
               ],
             ),
@@ -601,11 +601,11 @@ class _AboutSheetState extends State<_AboutSheet> {
             t('Send feedback, a question or a bug report. It goes to the '
                 'Nymbot developer as an end-to-end encrypted private message '
                 'from your own key, never from a throwaway one.'),
-            style: TextStyle(fontSize: 12, color: theme.hintColor),
+            style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
           ),
           const SizedBox(height: 10),
           Text(t('Topic'),
-              style: TextStyle(fontSize: 12, color: theme.hintColor)),
+              style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
           const SizedBox(height: 4),
           Wrap(
             spacing: 6,
@@ -636,10 +636,10 @@ class _AboutSheetState extends State<_AboutSheet> {
               child: Text(
                 _status!,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: NymType.sm,
                   color: switch (_statusKind) {
                     'ok' => theme.colorScheme.primary,
-                    'warn' => NymbotColors.danger,
+                    'warn' => Theme.of(context).danger,
                     _ => theme.hintColor,
                   },
                 ),

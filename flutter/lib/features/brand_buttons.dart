@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart' show AppleLogoPainter;
 
 import 'i18n/i18n.dart';
+import '../core/theme/theme.dart';
 
 const double brandGroupGap = 28;
 
@@ -87,7 +88,7 @@ class BrandButton extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: foreground,
-                          fontSize: 15,
+                          fontSize: NymType.base,
                           fontWeight: FontWeight.w500,
                           height: 1.2,
                         ),

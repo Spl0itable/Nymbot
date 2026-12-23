@@ -8100,14 +8100,32 @@ function botStoppedResult(e) {
   };
 }
 
+var BOT_CONTEXT_STEP_MIN = 2000;
+
+function botContextStep(model, usage) {
+  if (!usage) return null;
+  var tokens = (Number(usage.fresh) || 0) + (Number(usage.read) || 0) + (Number(usage.wrote) || 0);
+  if (!(tokens > 0)) return null;
+  var limit = model && typeof model === "object" ? Number(model.context) || 0 : 0;
+  return limit > 0 ? { kind: "context", tokens: Math.round(tokens), limit: Math.round(limit) } : { kind: "context", tokens: Math.round(tokens) };
+}
+
 function botRunChat(runOpts) {
   var ctl = runOpts && runOpts.run;
-  if (!ctl) return proGatewayChat;
+  var progress = runOpts && typeof runOpts.progress === "function" ? runOpts.progress : null;
+  if (!ctl && !progress) return proGatewayChat;
+  var told = 0;
   return async function (env, model, messages, maxTokens, tools, watch) {
-    if (ctl.stopped()) throw botStopError();
-    var sent = await ctl.inject(messages);
-    if (ctl.stopped()) throw botStopError();
-    return proGatewayChat(env, model, sent, maxTokens, tools, watch);
+    if (ctl && ctl.stopped()) throw botStopError();
+    var sent = ctl ? await ctl.inject(messages) : messages;
+    if (ctl && ctl.stopped()) throw botStopError();
+    var got = await proGatewayChat(env, model, sent, maxTokens, tools, watch);
+    var step = progress ? botContextStep(model, got && got.usage) : null;
+    if (step && (!told || Math.abs(step.tokens - told) >= Math.max(BOT_CONTEXT_STEP_MIN, (step.limit || 0) * 0.01))) {
+      told = step.tokens;
+      try { progress(step); } catch (e) { }
+    }
+    return got;
   };
 }
 

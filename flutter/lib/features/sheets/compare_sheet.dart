@@ -200,7 +200,7 @@ class _CompareSheetState extends State<_CompareSheet> {
               t('The same prompt goes to two models on separate threads, so neither '
                   'sees the other\'s answer. Keep the one you prefer and the chat '
                   'carries on from it. Two replies means two charges.'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 12),
             if (_loading)
@@ -212,7 +212,7 @@ class _CompareSheetState extends State<_CompareSheet> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Text(t('The model catalog is unavailable right now.'),
-                    style: const TextStyle(fontSize: 12)),
+                    style: const TextStyle(fontSize: NymType.sm)),
               )
             else ...[
               ModelSlot(
@@ -235,7 +235,7 @@ class _CompareSheetState extends State<_CompareSheet> {
                 Text(
                   ModelPicker.pairLabel(_byKey(_a)!, _byKey(_b)!, _catalog),
                   style: TextStyle(
-                      fontSize: 12, color: Theme.of(context).lightning),
+                      fontSize: NymType.sm, color: Theme.of(context).lightning),
                 ),
               ],
               const SizedBox(height: 12),
@@ -258,7 +258,7 @@ class _CompareSheetState extends State<_CompareSheet> {
             if (_status.isNotEmpty) ...[
               const SizedBox(height: 8),
               UiText(_status,
-                  style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
               if (_short && !creditPurchasesDisabled)
                 Align(
                   alignment: AlignmentDirectional.centerStart,
@@ -297,7 +297,7 @@ class CompareResult extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(NymRadius.lg),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -318,7 +318,7 @@ class CompareResult extends StatelessWidget {
                         child: Text(run.label,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w600)),
+                                fontSize: NymType.md, fontWeight: FontWeight.w600)),
                       ),
                       if (maker != null) ...[
                         const SizedBox(width: 4),
@@ -338,7 +338,7 @@ class CompareResult extends StatelessWidget {
                 if (run.ok)
                   Text(t('{n} Pro credits', {'n': creditFigure(run.cost)}),
                       style:
-                          TextStyle(fontSize: 11, color: theme.hintColor)),
+                          TextStyle(fontSize: NymType.xs, color: theme.hintColor)),
               ],
             ),
           ),
@@ -350,7 +350,7 @@ class CompareResult extends StatelessWidget {
                   ? MarkdownBody(iosBotBuyRewrite(run.reply))
                   : Text(withoutBuyHints(run.error ?? ''),
                       style: TextStyle(
-                          fontSize: 12, color: theme.colorScheme.error)),
+                          fontSize: NymType.sm, color: theme.colorScheme.error)),
             ),
           ),
           if (run.ok)

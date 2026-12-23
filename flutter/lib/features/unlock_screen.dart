@@ -165,7 +165,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
               onPressed: () => Navigator.pop(context, false),
               child: Text(t('Cancel'))),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: NymbotColors.danger),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).danger),
             onPressed: () => Navigator.pop(context, true),
             child: Text(t('Delete and start over')),
           ),
@@ -198,7 +198,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
                         style: TextStyle(
                           fontFamily: kMonoFamily,
                           fontFamilyFallback: kMonoFallback,
-                          fontSize: 10,
+                          fontSize: NymType.xxs,
                           height: 1.08,
                           letterSpacing: 0,
                           color: Theme.of(context).colorScheme.primary,
@@ -231,7 +231,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
                       child: UiText(_error!,
-                          style: const TextStyle(color: NymbotColors.danger)),
+                          style: TextStyle(color: Theme.of(context).danger)),
                     ),
                   const SizedBox(height: 16),
                   FilledButton(

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme/theme.dart';
+
 import 'nym_icons.dart';
 import '../services/media_cache.dart';
 
@@ -134,10 +136,10 @@ class NymIdentity {
     'beacon', 'torrent', 'crypt', 'grid', 'orbit',
   ];
 
-  static const colours = [
-    Color(0xFFFF6B35), Color(0xFFF7931A), Color(0xFFFFD200), Color(0xFFCCCCCC),
-    Color(0xFF1E90FF), Color(0xFF8A2BE2), Color(0xFFC40233), Color(0xFFFF1493),
-  ];
+  static final colours = _nymColours(NymPalettes.dark);
+
+  static List<Color> _nymColours(NymPalette p) =>
+      List.unmodifiable([p.nym1, p.nym2, p.nym3, p.nym4, p.nym5, p.nym6, p.nym7, p.nym8]);
 
   static int fnv(String key) {
     var h = 2166136261;
@@ -166,10 +168,7 @@ class NymIdentity {
     return '${adj}_$noun';
   }
 
-  static const coloursLight = [
-    Color(0xFFB43000), Color(0xFF8F5105), Color(0xFF735E00), Color(0xFF606060),
-    Color(0xFF005FBC), Color(0xFF8624E1), Color(0xFFC10232), Color(0xFFBC0066),
-  ];
+  static final coloursLight = _nymColours(NymPalettes.light);
 
   static Color colour(String pubkey) => colours[fnv(pubkey) % colours.length];
 

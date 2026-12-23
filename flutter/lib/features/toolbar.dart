@@ -567,12 +567,12 @@ class _TierGlyph extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: active ? accent : Colors.transparent,
-            borderRadius: BorderRadius.circular(5),
+            borderRadius: BorderRadius.circular(NymRadius.sm),
           ),
           child: Text(
             String.fromCharCode(label.runes.first),
             style: TextStyle(
-              fontSize: 10,
+              fontSize: NymType.xxs,
               height: 1,
               fontWeight: active ? FontWeight.bold : FontWeight.normal,
               color: active
@@ -585,7 +585,7 @@ class _TierGlyph extends StatelessWidget {
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(NymRadius.md),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -625,7 +625,7 @@ class _ChipMenuButton extends StatelessWidget {
                   const SizedBox(width: 4),
                   Text('${on.length}',
                       style: TextStyle(
-                          fontSize: 11, color: theme.colorScheme.primary)),
+                          fontSize: NymType.xs, color: theme.colorScheme.primary)),
                 ],
               ],
             ),
@@ -649,7 +649,7 @@ Future<void> _showChipMenu(
               : NymGlyph(spec.glyph,
                   size: 18,
                   color: spec.active ? theme.colorScheme.primary : null),
-          title: Text(spec.label, style: const TextStyle(fontSize: 13)),
+          title: Text(spec.label, style: const TextStyle(fontSize: NymType.md)),
           trailing: spec.active
               ? NymGlyph('check', size: 16, color: theme.colorScheme.primary)
               : null,
@@ -663,7 +663,7 @@ Future<void> _showChipMenu(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
           child: Text(text,
               style: TextStyle(
-                  fontSize: 11,
+                  fontSize: NymType.xs,
                   letterSpacing: 0.4,
                   color: theme.hintColor)),
         );
@@ -867,6 +867,74 @@ Future<void> _confirmGhost(BuildContext context, AppController app) async {
   if (go == true) await app.setEphemeral(true);
 }
 
+bool repoBarCompact(BuildContext context) => MediaQuery.sizeOf(context).width < 600;
+
+Future<void> removeRepoHere(BuildContext context, AppController app, GitRepo repo) async {
+  final messenger = ScaffoldMessenger.of(context);
+  await app.toggleRepoHere(repo.id);
+  messenger
+    ..clearSnackBars()
+    ..showSnackBar(SnackBar(
+      duration: const Duration(seconds: 8),
+      content: Text(t('{repo} is no longer in scope for this chat.',
+          {'repo': repo.repo})),
+      action: SnackBarAction(
+        label: t('Undo'),
+        onPressed: () {
+          if (!(app.current?.repoIds ?? const []).contains(repo.id)) {
+            app.toggleRepoHere(repo.id);
+          }
+        },
+      ),
+    ));
+}
+
+Future<void> repoMenu(BuildContext context, AppController app, GitRepo repo) async {
+  final choice = await showNymSheet<String>(
+    context,
+    (sheet) => SafeArea(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(repo.repo, overflow: TextOverflow.ellipsis),
+              subtitle: repo.branch.isEmpty ? null : Text(repo.branch),
+            ),
+            ListTile(
+              leading: const NymGlyph('pencil', size: 20),
+              title: Text(repo.allowWrites
+                  ? t('Stop letting Nymbot write here')
+                  : t('Let Nymbot write here')),
+              onTap: () => Navigator.pop(sheet, 'writes'),
+            ),
+            ListTile(
+              leading: const NymGlyph('settings', size: 20),
+              title: Text(t('Repository settings')),
+              onTap: () => Navigator.pop(sheet, 'settings'),
+            ),
+            ListTile(
+              leading: const NymGlyph('close', size: 20),
+              title: Text(t('Remove from this chat')),
+              onTap: () => Navigator.pop(sheet, 'remove'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (!context.mounted) return;
+  switch (choice) {
+    case 'writes':
+      repo.allowWrites = !repo.allowWrites;
+      await app.saveRepo(repo, useHere: false);
+    case 'settings':
+      await showReposSheet(context);
+    case 'remove':
+      await removeRepoHere(context, app, repo);
+  }
+}
+
 class ContextBar extends StatelessWidget {
   const ContextBar({super.key});
 
@@ -874,7 +942,7 @@ class ContextBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.watch(context, toolbarPick);
     final theme = Theme.of(context);
-    final repos = app.activeRepos;
+    final repos = repoBarCompact(context) ? const <GitRepo>[] : app.activeRepos;
     final persona = app.activePersona;
     final hasSystem = (app.current?.systemPrompt ?? '').trim().isNotEmpty;
 
@@ -886,7 +954,7 @@ class ContextBar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
           decoration: BoxDecoration(
             border: Border.all(color: colour.withValues(alpha: 0.45)),
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(NymRadius.pill),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -894,7 +962,7 @@ class ContextBar extends StatelessWidget {
               Flexible(
                 child: Text(label,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: colour)),
+                    style: TextStyle(fontSize: NymType.xs, color: colour)),
               ),
               if (badge != null) ...[
                 const SizedBox(width: 3),
@@ -904,71 +972,9 @@ class ContextBar extends StatelessWidget {
           ),
         );
 
-    Future<void> remove(GitRepo repo) async {
-      final messenger = ScaffoldMessenger.of(context);
-      await app.toggleRepoHere(repo.id);
-      messenger
-        ..clearSnackBars()
-        ..showSnackBar(SnackBar(
-          duration: const Duration(seconds: 8),
-          content: Text(t('{repo} is no longer in scope for this chat.',
-              {'repo': repo.repo})),
-          action: SnackBarAction(
-            label: t('Undo'),
-            onPressed: () {
-              if (!(app.current?.repoIds ?? const []).contains(repo.id)) {
-                app.toggleRepoHere(repo.id);
-              }
-            },
-          ),
-        ));
-    }
+    Future<void> remove(GitRepo repo) => removeRepoHere(context, app, repo);
 
-    Future<void> menu(GitRepo repo) async {
-      final choice = await showNymSheet<String>(
-        context,
-        (sheet) => SafeArea(
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  title: Text(repo.repo, overflow: TextOverflow.ellipsis),
-                  subtitle: repo.branch.isEmpty ? null : Text(repo.branch),
-                ),
-                ListTile(
-                  leading: const NymGlyph('pencil', size: 20),
-                  title: Text(repo.allowWrites
-                      ? t('Stop letting Nymbot write here')
-                      : t('Let Nymbot write here')),
-                  onTap: () => Navigator.pop(sheet, 'writes'),
-                ),
-                ListTile(
-                  leading: const NymGlyph('settings', size: 20),
-                  title: Text(t('Repository settings')),
-                  onTap: () => Navigator.pop(sheet, 'settings'),
-                ),
-                ListTile(
-                  leading: const NymGlyph('close', size: 20),
-                  title: Text(t('Remove from this chat')),
-                  onTap: () => Navigator.pop(sheet, 'remove'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-      if (!context.mounted) return;
-      switch (choice) {
-        case 'writes':
-          repo.allowWrites = !repo.allowWrites;
-          await app.saveRepo(repo, useHere: false);
-        case 'settings':
-          await showReposSheet(context);
-        case 'remove':
-          await remove(repo);
-      }
-    }
+    Future<void> menu(GitRepo repo) => repoMenu(context, app, repo);
 
     Widget repoChip(GitRepo r) => Row(
           mainAxisSize: MainAxisSize.min,
@@ -980,7 +986,7 @@ class ContextBar extends StatelessWidget {
                 excludeSemantics: true,
                 child: InkWell(
                   key: ValueKey('repo-chip-${r.id}'),
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(NymRadius.pill),
                   onTap: () => menu(r),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: 48),
@@ -1024,7 +1030,7 @@ class ContextBar extends StatelessWidget {
             Semantics(
               button: true,
               child: InkWell(
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(NymRadius.pill),
                 onTap: () => showSystemPromptSheet(context),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 48),
@@ -1060,7 +1066,7 @@ class _TierSwitch extends StatelessWidget {
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: NymType.sm,
               fontWeight: active ? FontWeight.bold : FontWeight.normal,
               color: active
                   ? Theme.of(context).scaffoldBackgroundColor
@@ -1158,9 +1164,11 @@ class _Chip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
             border: Border.all(
-              color: (color ??
-                      (active ? theme.colorScheme.secondary : theme.dividerColor))
-                  .withValues(alpha: active || color != null ? 0.6 : 1),
+              color: color != null
+                  ? color!.withValues(alpha: 0.5)
+                  : active
+                      ? theme.colorScheme.secondary
+                      : theme.dividerColor,
             ),
             borderRadius: BorderRadius.circular(NymbotColors.buttonRadius),
           ),
@@ -1177,7 +1185,7 @@ class _Chip extends StatelessWidget {
                 child: Text(
                   label,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: tint),
+                  style: TextStyle(fontSize: NymType.sm, color: tint),
                 ),
               ),
             ],
@@ -1237,4 +1245,109 @@ List<Object?> toolbarPick(AppController app) {
     for (final c in app.activeConnectors) c,
     for (final s in app.schedules) s,
   ];
+}
+
+class RepoPill extends StatelessWidget {
+  const RepoPill({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.watch(context, toolbarPick);
+    final repos = app.activeRepos;
+    if (repos.isEmpty || !repoBarCompact(context)) return const SizedBox.shrink();
+    final colour = Theme.of(context).lightning;
+    final one = repos.length == 1 ? repos.single : null;
+    final label = one == null
+        ? t('{n} repos', {'n': repos.length})
+        : '${one.display}${one.branch.isEmpty ? '' : '@${one.branch}'}';
+    final writes = repos.any((r) => r.allowWrites);
+    final pill = Semantics(
+      button: true,
+      label: one == null
+          ? t('{n} repositories in this chat', {'n': repos.length})
+          : t('Options for {repo}', {'repo': one.repo}),
+      excludeSemantics: true,
+      child: InkWell(
+        key: const ValueKey('repo-pill'),
+        borderRadius: BorderRadius.circular(NymRadius.pill),
+        onTap: () => one == null ? showRepoPillSheet(context, app) : repoMenu(context, app, one),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Center(
+            widthFactor: 1,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(7, 2, 8, 2),
+              decoration: BoxDecoration(
+                border: Border.all(color: colour.withValues(alpha: 0.45)),
+                borderRadius: BorderRadius.circular(NymRadius.pill),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  NymGlyph('branch', size: 11, color: colour),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(label,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: NymType.xs, color: colour)),
+                  ),
+                  if (writes) ...[
+                    const SizedBox(width: 3),
+                    NymGlyph('pencil', size: 11, color: colour.withValues(alpha: 0.75)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: pill);
+  }
+}
+
+Future<void> showRepoPillSheet(BuildContext context, AppController app) async {
+  final picked = await showNymSheet<Object>(
+    context,
+    (sheet) => SafeArea(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(title: Text(t('Repositories in this chat'))),
+            for (final r in app.activeRepos)
+              ListTile(
+                key: ValueKey('repo-pill-row-${r.id}'),
+                leading: NymGlyph(r.allowWrites ? 'pencil' : 'branch', size: 18),
+                title: Text('${r.display}${r.branch.isEmpty ? '' : '@${r.branch}'}',
+                    overflow: TextOverflow.ellipsis),
+                subtitle: Text(r.allowWrites ? t('Nymbot can write here') : t('Read only')),
+                onTap: () => Navigator.pop(sheet, r),
+                trailing: IconButton(
+                  key: ValueKey('repo-pill-remove-${r.id}'),
+                  icon: const NymGlyph('close', size: 16),
+                  tooltip: t('Remove {repo} from this chat', {'repo': r.repo}),
+                  onPressed: () => Navigator.pop(sheet, 'remove:${r.id}'),
+                ),
+              ),
+            ListTile(
+              leading: const NymGlyph('settings', size: 20),
+              title: Text(t('Repository settings')),
+              onTap: () => Navigator.pop(sheet, 'settings'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (!context.mounted || picked == null) return;
+  if (picked is GitRepo) {
+    await repoMenu(context, app, picked);
+  } else if (picked == 'settings') {
+    await showReposSheet(context);
+  } else if (picked is String && picked.startsWith('remove:')) {
+    final id = picked.substring(7);
+    final r = app.activeRepos.where((x) => x.id == id).firstOrNull;
+    if (r != null) await removeRepoHere(context, app, r);
+  }
 }

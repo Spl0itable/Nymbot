@@ -133,17 +133,14 @@ class _FilePanelState extends State<_FilePanel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final file = widget.file;
-    final dark = theme.brightness == Brightness.dark;
-    final addBg = (dark ? const Color(0xFF1B4721) : const Color(0xFFE6FFEC))
-        .withValues(alpha: dark ? 0.55 : 1);
-    final delBg = (dark ? const Color(0xFF5A1E22) : const Color(0xFFFFEBE9))
-        .withValues(alpha: dark ? 0.55 : 1);
+    final addBg = theme.nym.diffAddBg;
+    final delBg = theme.nym.diffDelBg;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(NymRadius.md),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -166,21 +163,21 @@ class _FilePanelState extends State<_FilePanel> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                           fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback,
-                          fontSize: 11.5,
+                          fontSize: NymType.sm,
                           fontWeight: FontWeight.w600),
                     ),
                   ),
                   Text('+${file.added}',
-                      style: const TextStyle(
-                          fontSize: 11,
+                      style: TextStyle(
+                          fontSize: NymType.xs,
                           fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback,
-                          color: Color(0xFF2DA44E))),
+                          color: theme.nym.diffAdd)),
                   const SizedBox(width: 6),
                   Text('−${file.removed}',
-                      style: const TextStyle(
-                          fontSize: 11,
+                      style: TextStyle(
+                          fontSize: NymType.xs,
                           fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback,
-                          color: Color(0xFFCF222E))),
+                          color: theme.nym.diffDel)),
                   IconButton(
                     icon: const NymGlyph('copy', size: 15),
                     tooltip: t('Copy'),
@@ -218,7 +215,7 @@ class _FilePanelState extends State<_FilePanel> {
     final theme = Theme.of(context);
     final mono = TextStyle(
       fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback,
-      fontSize: 11.5,
+      fontSize: NymType.sm,
       height: 1.45,
       color: switch (line.kind) {
         DiffLineKind.hunk => theme.hintColor,
@@ -244,14 +241,14 @@ class _FilePanelState extends State<_FilePanel> {
             width: 34,
             child: Text(gutter(line.oldNo),
                 textAlign: TextAlign.right,
-                style: mono.copyWith(color: theme.hintColor, fontSize: 10)),
+                style: mono.copyWith(color: theme.hintColor, fontSize: NymType.xxs)),
           ),
           const SizedBox(width: 6),
           SizedBox(
             width: 34,
             child: Text(gutter(line.newNo),
                 textAlign: TextAlign.right,
-                style: mono.copyWith(color: theme.hintColor, fontSize: 10)),
+                style: mono.copyWith(color: theme.hintColor, fontSize: NymType.xxs)),
           ),
           const SizedBox(width: 10),
           Text(line.text, style: mono),

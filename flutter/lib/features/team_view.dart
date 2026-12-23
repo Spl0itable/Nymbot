@@ -32,7 +32,7 @@ class TeamProgress extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
         decoration: BoxDecoration(
           color: theme.dividerColor,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(NymRadius.xl),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -48,7 +48,7 @@ class TeamProgress extends StatelessWidget {
                 Flexible(
                   child: Text(label,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12.5, color: theme.hintColor)),
+                      style: TextStyle(fontSize: NymType.md, color: theme.hintColor)),
                 ),
               ],
             ),
@@ -64,7 +64,7 @@ class TeamProgress extends StatelessWidget {
                       color: lane.lane == 0
                           ? theme.colorScheme.primary
                           : lane.state == 'failed' || lane.state == 'rework-failed'
-                              ? NymbotColors.danger
+                              ? Theme.of(context).danger
                               : theme.hintColor.withValues(alpha: 0.3),
                     ),
                   ),
@@ -75,7 +75,7 @@ class TeamProgress extends StatelessWidget {
                   children: [
                     Text(lane.title,
                         style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: NymType.sm,
                             fontWeight: FontWeight.w600,
                             color: theme.hintColor)),
                     ResearchSteps(lines: lane.lines),
@@ -106,7 +106,7 @@ class TeamSummary extends StatelessWidget {
     final theme = Theme.of(context);
     final rows = Team.summary(team, leadModel, catalog);
     if (rows.isEmpty) return const SizedBox.shrink();
-    final faint = TextStyle(fontSize: 11, color: theme.hintColor);
+    final faint = TextStyle(fontSize: NymType.xs, color: theme.hintColor);
     return Padding(
       key: const ValueKey('team-summary'),
       padding: const EdgeInsets.only(top: 6),
@@ -133,7 +133,7 @@ class TeamSummary extends StatelessWidget {
                     Text(Team.statusLabel(row.status),
                         style: faint.copyWith(
                             color: row.status == 'failed'
-                                ? NymbotColors.danger
+                                ? Theme.of(context).danger
                                 : null)),
                 ],
               ),

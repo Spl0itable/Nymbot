@@ -108,7 +108,7 @@ class _ShareChatSheetState extends State<_ShareChatSheet> {
               onPressed: () => Navigator.pop(context, false),
               child: Text(t('Cancel'))),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: NymbotColors.danger),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).danger),
             onPressed: () => Navigator.pop(context, true),
             child: Text(t('Stop sharing')),
           ),
@@ -160,7 +160,7 @@ class _ShareChatSheetState extends State<_ShareChatSheet> {
                 onChanged: (v) => setLocal(() => understood = v ?? false),
                 title: Text(
                     t('I understand this note is public and signed by my key'),
-                    style: const TextStyle(fontSize: 13)),
+                    style: const TextStyle(fontSize: NymType.md)),
               ),
             ],
           ),
@@ -215,7 +215,7 @@ class _ShareChatSheetState extends State<_ShareChatSheet> {
         color: self
             ? theme.colorScheme.primary.withValues(alpha: 0.10)
             : theme.colorScheme.onSurface.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(NymRadius.lg),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -226,7 +226,7 @@ class _ShareChatSheetState extends State<_ShareChatSheet> {
               if (m['model'] is String) m['model'] as String,
             ].join(' · '),
             style: TextStyle(
-                fontSize: 11,
+                fontSize: NymType.xs,
                 fontWeight: FontWeight.w600,
                 color: self ? null : theme.colorScheme.primary),
           ),
@@ -248,7 +248,7 @@ class _ShareChatSheetState extends State<_ShareChatSheet> {
                   '${f['name']}${f['text'] is String ? '\n${f['text']}' : ''}',
                   maxLines: 6,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11),
+                  style: const TextStyle(fontSize: NymType.xs),
                 ),
               ),
           if (reasoning != null)
@@ -257,7 +257,7 @@ class _ShareChatSheetState extends State<_ShareChatSheet> {
               child: Text('${t('Reasoning')}: $reasoning',
                   maxLines: 4,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: theme.hintColor)),
+                  style: TextStyle(fontSize: NymType.xs, color: theme.hintColor)),
             ),
           MarkdownBody(self ? m['content'] as String : iosBotBuyRewrite(m['content'] as String)),
           if (sources.isNotEmpty)
@@ -265,7 +265,7 @@ class _ShareChatSheetState extends State<_ShareChatSheet> {
               padding: const EdgeInsets.only(top: 6),
               child: Text(
                 sources.map((s) => '${s['title'] ?? s['url']}').join(' · '),
-                style: TextStyle(fontSize: 11, color: theme.hintColor),
+                style: TextStyle(fontSize: NymType.xs, color: theme.hintColor),
               ),
             ),
         ],
@@ -298,7 +298,7 @@ class _ShareChatSheetState extends State<_ShareChatSheet> {
             const SizedBox(height: 8),
             Text(
               t('The chat is encrypted on this device before it leaves. The key travels only in the link, so Nymbot stores something it cannot read. Anyone you give the link to can read what you include. The link works for 24 hours.'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 12),
             InputDecorator(
@@ -365,14 +365,14 @@ class _ShareChatSheetState extends State<_ShareChatSheet> {
                   () => _options = _options.copyWith(images: v ?? false)),
             ),
             Text(ChatShare.summary(transcript),
-                style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
             const SizedBox(height: 8),
             Container(
               constraints: const BoxConstraints(maxHeight: 280),
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
                 border: Border.all(color: theme.dividerColor),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(NymRadius.lg),
               ),
               child: SingleChildScrollView(
                 child: Column(
@@ -384,7 +384,7 @@ class _ShareChatSheetState extends State<_ShareChatSheet> {
             const SizedBox(height: 12),
             if (current != null) ...[
               SelectableText(current.link,
-                  style: const TextStyle(fontSize: 12)),
+                  style: const TextStyle(fontSize: NymType.sm)),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -417,7 +417,7 @@ class _ShareChatSheetState extends State<_ShareChatSheet> {
             if (_status.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: UiText(_status, style: const TextStyle(fontSize: 12)),
+                child: UiText(_status, style: const TextStyle(fontSize: NymType.sm)),
               ),
             FilledButton(
               onPressed: _busy || shown.isEmpty ? null : _create,
@@ -443,8 +443,8 @@ class _ShareChatSheetState extends State<_ShareChatSheet> {
                           onPressed: () => _copy(r.link),
                         ),
                         IconButton(
-                          icon: const NymGlyph('close',
-                              size: 17, color: NymbotColors.danger),
+                          icon: NymGlyph('close',
+                              size: 17, color: Theme.of(context).danger),
                           tooltip: t('Stop sharing'),
                           onPressed: () => _stop(r),
                         ),

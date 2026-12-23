@@ -1951,8 +1951,13 @@ class AppController extends ChangeNotifier {
             onPlan: (plan) {
               if (plan.isNotEmpty) turn.plan = plan;
             });
-        final steps = ChatEngine.steps(raw);
+        final steps = ChatEngine.steps([for (final s in raw) if (s['kind'] != 'context') s]);
         if (!turn.watching || turn.watchGen != gen) return;
+        final ctx = _contextStep(raw);
+        if (ctx != null) {
+          turn.context = ctx;
+          notifyListeners();
+        }
         final taken = turn.onResumed;
         if (taken != null && raw.any((s) => s['kind'] == 'routing' && s['resumed'] == true)) {
           turn.onResumed = null;
@@ -10136,6 +10141,32 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  static ({int tokens, int limit})? _contextStep(List<Map<String, dynamic>> raw) {
+    ({int tokens, int limit})? got;
+    for (final s in raw) {
+      if (s['kind'] != 'context') continue;
+      final tokens = (s['tokens'] as num?)?.toInt() ?? 0;
+      if (tokens <= 0) continue;
+      got = (tokens: tokens, limit: (s['limit'] as num?)?.toInt() ?? 0);
+    }
+    return got;
+  }
+
+  ({int tokens, int limit, int percent})? liveContext(ContextUse use) {
+    final id = current?.id;
+    if (id == null) return null;
+    ({int tokens, int limit})? live;
+    for (final turn in turns.values) {
+      final c = turn.context;
+      if (turn.conv.id != id || c == null) continue;
+      if (live == null || c.tokens > live.tokens) live = c;
+    }
+    if (live == null) return null;
+    final limit = live.limit > 0 ? live.limit : use.limit;
+    if (limit <= 0) return null;
+    return (tokens: live.tokens, limit: limit, percent: (live.tokens * 100 / limit).round().clamp(0, 100));
+  }
+
   ContextUse contextUse(String text) {
     final wire = _wireTextNow(text);
     return ChatEngine.contextUse(
@@ -10535,6 +10566,7 @@ class ChatTurn {
   bool watching = false;
   int watchGen = 0;
   bool stopped = false;
+  ({int tokens, int limit})? context;
   Future<void> Function()? onResumed;
   String? outcome;
   String? lastReplyId;

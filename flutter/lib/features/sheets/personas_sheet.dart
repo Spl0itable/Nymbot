@@ -7,6 +7,7 @@ import '../i18n/i18n.dart';
 import '../nym_glyph.dart';
 import '../nym_glyphs.dart';
 import 'sheet.dart';
+import '../../core/theme/theme.dart';
 
 String personaIconName(String name) => switch (name) {
       'tools' => t('Tools'),
@@ -85,7 +86,7 @@ class _PersonasSheetState extends State<_PersonasSheet> {
               t('A persona is a standing instruction sent with every message of '
                   'a chat. It never leaves your device except inside those '
                   'messages.'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 12),
             for (final p in app.personas)
@@ -102,7 +103,7 @@ class _PersonasSheetState extends State<_PersonasSheet> {
                     p.instructions,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11),
+                    style: const TextStyle(fontSize: NymType.xs),
                   ),
                   onTap: () => app.setPersona(p.id == active ? null : p.id),
                   trailing: Row(
@@ -159,7 +160,7 @@ class _PersonasSheetState extends State<_PersonasSheet> {
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: Text(t('Icon'),
-                  style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor)),
+                  style: TextStyle(fontSize: NymType.sm, color: Theme.of(context).hintColor)),
             ),
             const SizedBox(height: 6),
             Wrap(
@@ -179,7 +180,7 @@ class _PersonasSheetState extends State<_PersonasSheet> {
                       excludeSemantics: true,
                       onTap: () => setState(() => _icon = name),
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(NymRadius.md),
                         onTap: () => setState(() => _icon = name),
                         child: Container(
                           width: 38,
@@ -190,7 +191,7 @@ class _PersonasSheetState extends State<_PersonasSheet> {
                                   ? Theme.of(context).colorScheme.primary
                                   : Theme.of(context).dividerColor,
                             ),
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(NymRadius.md),
                           ),
                           child: NymGlyph(
                             name,
@@ -290,7 +291,7 @@ class _SystemSheetState extends State<_SystemSheet> {
             const SizedBox(height: 8),
             Text(
               t('Sent with every message of this chat, on top of any persona.'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 12),
             TextField(

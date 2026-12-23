@@ -315,7 +315,7 @@ class _MessageBubbleState extends State<MessageBubble> {
               name,
               key: const ValueKey('author-name'),
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: NymType.sm,
                 fontWeight: FontWeight.w600,
                 color: bot
                     ? theme.colorScheme.primary
@@ -334,14 +334,14 @@ class _MessageBubbleState extends State<MessageBubble> {
             Padding(
               padding: EdgeInsets.only(left: named ? 5 : 0),
               child: Text(t('edited'),
-                  style: TextStyle(fontSize: 10.5, color: theme.hintColor)),
+                  style: TextStyle(fontSize: NymType.xs, color: theme.hintColor)),
             ),
           if (scheduled)
             Padding(
               padding: EdgeInsets.only(left: named || m.edited ? 5 : 0),
               child: Text(t('Scheduled'),
                   key: const ValueKey('scheduled-tag'),
-                  style: TextStyle(fontSize: 10.5, color: theme.hintColor)),
+                  style: TextStyle(fontSize: NymType.xs, color: theme.hintColor)),
             ),
         ],
       ),
@@ -351,7 +351,7 @@ class _MessageBubbleState extends State<MessageBubble> {
   Widget _modelTitle(ChatMessage m, ThemeData theme) {
     final label = Text(m.model!,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 10.5, color: theme.hintColor));
+        style: TextStyle(fontSize: NymType.xs, color: theme.hintColor));
     final maker = ModelMaker.ofMessage(m, widget.modelCatalog);
     if (maker == null) return label;
     return Row(
@@ -386,12 +386,12 @@ class _MessageBubbleState extends State<MessageBubble> {
           padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 0.5),
           decoration: BoxDecoration(
             border: Border.all(color: colour.withValues(alpha: 0.6)),
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(NymRadius.xs),
           ),
           child: Text(
             isPro ? t('PRO') : t('STD'),
             style: TextStyle(
-              fontSize: 8,
+              fontSize: NymType.xxxs,
               height: 1.4,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.6,
@@ -419,14 +419,14 @@ class _MessageBubbleState extends State<MessageBubble> {
         excludeSemantics: true,
         onTap: () => showCostSheet(context, m, catalog: widget.modelCatalog),
         child: InkWell(
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(NymRadius.xs),
           onTap: () => showCostSheet(context, m, catalog: widget.modelCatalog),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
             decoration: BoxDecoration(
               border: Border.all(
-                  color: NymbotColors.lightning.withValues(alpha: 0.4)),
-              borderRadius: BorderRadius.circular(4),
+                  color: Theme.of(context).lightning.withValues(alpha: 0.4)),
+              borderRadius: BorderRadius.circular(NymRadius.xs),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -434,7 +434,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                 NymGlyph('bolt', size: 11, color: Theme.of(context).lightning),
                 Text(pro ? t('{n} Pro', {'n': n}) : t('{n} Std', {'n': n}),
                     style: TextStyle(
-                        fontSize: 10, color: Theme.of(context).lightning)),
+                        fontSize: NymType.xxs, color: Theme.of(context).lightning)),
               ],
             ),
           ),
@@ -444,7 +444,7 @@ class _MessageBubbleState extends State<MessageBubble> {
   }
 
   Widget _serverRunList(BuildContext context, ChatMessage m) {
-    final hint = TextStyle(fontSize: 11, color: Theme.of(context).hintColor);
+    final hint = TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor);
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Column(
@@ -482,18 +482,16 @@ class _MessageBubbleState extends State<MessageBubble> {
   Widget _content(BuildContext context, ChatMessage m, bool self, ThemeData theme) {
     final settings = widget.settings;
     final bubbles = settings.bubbles;
-    final background = self
-        ? theme.colorScheme.primary.withValues(alpha: 0.10)
-        : theme.dividerColor;
+    final background = self ? theme.nym.bubbleSelf : theme.nym.bubbleBot;
 
     final radius = bubbles
         ? BorderRadius.only(
             topLeft: Radius.circular(self || widget.grouped ? 16 : 4),
             topRight: Radius.circular(self && !widget.grouped ? 4 : 16),
-            bottomLeft: const Radius.circular(16),
-            bottomRight: const Radius.circular(16),
+            bottomLeft: const Radius.circular(NymRadius.xl),
+            bottomRight: const Radius.circular(NymRadius.xl),
           )
-        : BorderRadius.circular(12);
+        : BorderRadius.circular(NymRadius.lg);
 
     final double cap;
     if (!bubbles) {
@@ -513,7 +511,7 @@ class _MessageBubbleState extends State<MessageBubble> {
           color: background,
           borderRadius: radius,
           border: widget.highlighted
-              ? Border.all(color: NymbotColors.lightning, width: 2)
+              ? Border.all(color: Theme.of(context).lightning, width: 2)
               : null,
         ),
         child: Column(
@@ -527,7 +525,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
                   t('Shortened on this device. The full {kb} KB message is on the device that sent it, and Nymbot received all of it.', {'kb': math.max(1, (m.cut / 1024).round())}),
-                  style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor),
+                  style: TextStyle(fontSize: NymType.sm, color: Theme.of(context).hintColor),
                 ),
               ),
             if (m.repos.isNotEmpty)
@@ -568,7 +566,7 @@ class _MessageBubbleState extends State<MessageBubble> {
               Text(
                 m.content,
                 style: TextStyle(
-                  fontSize: 14.5,
+                  fontSize: NymType.base,
                   fontFamily: settings.monospaceReplies ? 'monospace' : null,
                 ),
               ),
@@ -616,7 +614,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                       child: Text(
                         DayMark.time(context, m.at),
                         key: const ValueKey('message-time'),
-                        style: TextStyle(fontSize: 10, color: theme.hintColor),
+                        style: TextStyle(fontSize: NymType.xxs, color: theme.hintColor),
                       ),
                     ),
                   if (m.cost > 0 || m.serverRunCredits > 0) ...[
@@ -638,9 +636,9 @@ class _MessageBubbleState extends State<MessageBubble> {
         margin: const EdgeInsets.only(bottom: 5),
         decoration: BoxDecoration(
           border: Border.all(color: colour.withValues(alpha: 0.4)),
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(NymRadius.xs),
         ),
-        child: Text(label, style: TextStyle(fontSize: 10, color: colour)),
+        child: Text(label, style: TextStyle(fontSize: NymType.xxs, color: colour)),
       );
 
   Widget _attachments(BuildContext context, ChatMessage m) => Padding(
@@ -661,7 +659,7 @@ class _MessageBubbleState extends State<MessageBubble> {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       decoration: BoxDecoration(
         border: Border.all(color: Theme.of(context).dividerColor),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(NymRadius.sm),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -679,7 +677,7 @@ class _MessageBubbleState extends State<MessageBubble> {
               size: 13,
             ),
           const SizedBox(width: 4),
-          Text('${a.name} · ${a.humanSize}', style: const TextStyle(fontSize: 11)),
+          Text('${a.name} · ${a.humanSize}', style: const TextStyle(fontSize: NymType.xs)),
         ],
       ),
     );
@@ -690,7 +688,7 @@ class _MessageBubbleState extends State<MessageBubble> {
       button: true,
       label: t('Open {name}', {'name': a.name}),
       child: InkWell(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(NymRadius.sm),
         onTap: () => showAttachmentText(context, a),
         child: ExcludeSemantics(child: chip),
       ),
@@ -709,7 +707,7 @@ class _MessageBubbleState extends State<MessageBubble> {
           quote,
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor),
+          style: TextStyle(fontSize: NymType.sm, color: Theme.of(context).hintColor),
         ),
       );
 
@@ -762,7 +760,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                       alignment: AlignmentDirectional.centerStart,
                       shape: const StadiumBorder(),
                       backgroundColor: Colors.transparent,
-                      textStyle: const TextStyle(fontSize: 13),
+                      textStyle: const TextStyle(fontSize: NymType.md),
                     ).copyWith(
                       foregroundColor: WidgetStateProperty.resolveWith(
                           (states) => states.contains(WidgetState.hovered)
@@ -789,21 +787,21 @@ class _MessageBubbleState extends State<MessageBubble> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         InkWell(
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(NymRadius.xs),
           onTap: () => setState(() => _reasoningOpen = !open),
           child: Container(
             margin: const EdgeInsets.only(bottom: 6),
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             decoration: BoxDecoration(
               border: Border.all(color: Theme.of(context).dividerColor),
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(NymRadius.xs),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 const NymGlyph('thought', size: 12),
                 const SizedBox(width: 3),
-                Text(t('Reasoning'), style: const TextStyle(fontSize: 10.5)),
+                Text(t('Reasoning'), style: const TextStyle(fontSize: NymType.xs)),
                 NymGlyph('chevron', size: 13, quarterTurns: open ? 2 : 0),
               ],
             ),
@@ -822,7 +820,7 @@ class _MessageBubbleState extends State<MessageBubble> {
             child: SingleChildScrollView(
               child: Text(
                 shownThinking(m)!,
-                style: TextStyle(fontSize: 12.5, color: Theme.of(context).hintColor),
+                style: TextStyle(fontSize: NymType.md, color: Theme.of(context).hintColor),
               ),
             ),
           ),
@@ -837,9 +835,9 @@ class _MessageBubbleState extends State<MessageBubble> {
       width: double.infinity,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(NymRadius.lg),
         border: Border.all(
-          color: error ? NymbotColors.danger : theme.dividerColor,
+          color: error ? Theme.of(context).danger : theme.dividerColor,
           style: error ? BorderStyle.solid : BorderStyle.solid,
         ),
       ),
@@ -849,8 +847,8 @@ class _MessageBubbleState extends State<MessageBubble> {
           SelectableText(
             noteText(m),
             style: TextStyle(
-              fontSize: 13,
-              color: error ? NymbotColors.danger : theme.hintColor,
+              fontSize: NymType.md,
+              color: error ? Theme.of(context).danger : theme.hintColor,
             ),
           ),
           if (error && (m.retry != null || m.retryEvent != null) && m.runCap == null)
@@ -886,7 +884,7 @@ class _MessageBubbleState extends State<MessageBubble> {
     final hasBranchesOrPulls = marks.any((x) =>
         ((x['branches'] as List?) ?? const []).isNotEmpty ||
         ((x['pulls'] as List?) ?? const []).isNotEmpty);
-    final hint = TextStyle(fontSize: 11, color: theme.hintColor);
+    final hint = TextStyle(fontSize: NymType.xs, color: theme.hintColor);
 
     List<Widget> repoBlock(Map<String, dynamic> x) {
       final paths = pathsOf(x);
@@ -912,7 +910,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                   '${x['repo']}${x['branch'] == null ? '' : ' · ${x['branch']}'}',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: NymType.sm,
                       fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback,
                       color: theme.hintColor),
                 ),
@@ -922,13 +920,13 @@ class _MessageBubbleState extends State<MessageBubble> {
         ),
         if (bits.isNotEmpty) ...[
           const SizedBox(height: 3),
-          Text(bits.join(' · '), style: const TextStyle(fontSize: 12.5)),
+          Text(bits.join(' · '), style: const TextStyle(fontSize: NymType.md)),
         ],
         if (paths.isNotEmpty) ...[
           const SizedBox(height: 2),
           Text(paths.join(', '),
               style: TextStyle(
-                  fontSize: 11,
+                  fontSize: NymType.xs,
                   fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback,
                   color: theme.hintColor)),
         ],
@@ -939,13 +937,13 @@ class _MessageBubbleState extends State<MessageBubble> {
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(NymRadius.md),
         child: Container(
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
           decoration: BoxDecoration(
             border: Border(
               left: BorderSide(
-                color: undone ? theme.dividerColor : NymbotColors.lightning,
+                color: undone ? theme.dividerColor : Theme.of(context).lightning,
                 width: 2,
               ),
               top: BorderSide(color: theme.dividerColor),
@@ -969,7 +967,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                         key: ValueKey('pull-close-${pr['repo']}-${pr['number']}'),
                         onPressed: widget.onClosePull == null ? null : () => widget.onClosePull!(pr),
                         child: Text(t('Close PR #{n}', {'n': pr['number']}),
-                            style: const TextStyle(fontSize: 12)),
+                            style: const TextStyle(fontSize: NymType.sm)),
                       ),
                       ..._pullWatch(pr),
                     ]),
@@ -1038,7 +1036,7 @@ class _MessageBubbleState extends State<MessageBubble> {
               watch.on
                   ? t('Stop watching PR #{n}', {'n': pr['number']})
                   : t('Watch PR #{n}', {'n': pr['number']}),
-              style: const TextStyle(fontSize: 12)),
+              style: const TextStyle(fontSize: NymType.sm)),
         ),
       ),
     ];
@@ -1053,7 +1051,7 @@ class _MessageBubbleState extends State<MessageBubble> {
 
   Widget _prFix(BuildContext context, ChatMessage m) {
     final w = m.prWatch!;
-    final hint = TextStyle(fontSize: 11, color: Theme.of(context).hintColor);
+    final hint = TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor);
     if (w['fixed'] == true) {
       return Padding(
         padding: const EdgeInsets.only(top: 6),
@@ -1070,7 +1068,7 @@ class _MessageBubbleState extends State<MessageBubble> {
           FilledButton(
             key: ValueKey('pr-fix-${m.id}'),
             onPressed: widget.onPrFix == null ? null : () => widget.onPrFix!(),
-            child: Text(t('Fix'), style: const TextStyle(fontSize: 12)),
+            child: Text(t('Fix'), style: const TextStyle(fontSize: NymType.sm)),
           ),
           if (widget.prFixCap != PrWatch.capUnlimited)
             Text(PrWatch.fixHint('${w['branch'] ?? ''}', widget.prFixCap), style: hint),
@@ -1093,7 +1091,7 @@ class _MessageBubbleState extends State<MessageBubble> {
         buttons.add(Tooltip(
           message: tip,
           child: InkWell(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(NymRadius.sm),
             onTap: () => widget.onAction(action, m),
             child: SizedBox(
               width: 30,
@@ -1109,7 +1107,7 @@ class _MessageBubbleState extends State<MessageBubble> {
       buttons.add(Tooltip(
         message: tip,
         child: InkWell(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(NymRadius.sm),
           onTap: () => widget.onAction(action, m),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
@@ -1120,7 +1118,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                 children: [
                   NymGlyph(glyph, size: 15, color: colour, filled: solid),
                   const SizedBox(width: 3),
-                  Text(tip, style: TextStyle(fontSize: 10.5, color: colour)),
+                  Text(tip, style: TextStyle(fontSize: NymType.xs, color: colour)),
                 ],
               ),
             ),
@@ -1215,7 +1213,7 @@ class DayMark extends StatelessWidget {
           message: _words(context).formatFullDate(day.toLocal()),
           child: Text(
             label(context, day),
-            style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+            style: TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor),
           ),
         ),
       ),
@@ -1263,7 +1261,7 @@ class TypingIndicator extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               decoration: BoxDecoration(
                 color: theme.dividerColor,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(NymRadius.xl),
               ),
               // Centered, since it is a status with lines that change length.
               child: Column(
@@ -1282,7 +1280,7 @@ class TypingIndicator extends StatelessWidget {
                             textAlign: TextAlign.center,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                                fontSize: 12.5, color: theme.hintColor)),
+                                fontSize: NymType.md, color: theme.hintColor)),
                       ),
                       const SizedBox(width: 8),
                       const _Dot(0),
@@ -1299,7 +1297,7 @@ class TypingIndicator extends StatelessWidget {
                         textAlign: TextAlign.center,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: NymType.xs,
                           fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback,
                           color: theme.hintColor.withValues(alpha: 0.75),
                         ),

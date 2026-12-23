@@ -10,6 +10,7 @@ import '../../services/server_schedules.dart';
 import '../i18n/i18n.dart';
 import 'sheet.dart';
 import '../nym_glyph.dart';
+import '../../core/theme/theme.dart';
 
 Future<String?> showSchedulesSheet(BuildContext context, {String prefill = ''}) =>
     showNymSheet<String>(
@@ -173,8 +174,8 @@ class _SchedulesSheetState extends State<_SchedulesSheet> {
           size: 14,
           filled: on,
           color: on ? Theme.of(context).colorScheme.primary : Theme.of(context).hintColor),
-      title: Text(label, style: const TextStyle(fontSize: 13)),
-      subtitle: hint.isEmpty ? null : Text(hint, style: const TextStyle(fontSize: 11)),
+      title: Text(label, style: const TextStyle(fontSize: NymType.md)),
+      subtitle: hint.isEmpty ? null : Text(hint, style: const TextStyle(fontSize: NymType.xs)),
       onTap: () => setState(() => _mode = value),
     );
   }
@@ -202,7 +203,7 @@ class _SchedulesSheetState extends State<_SchedulesSheet> {
               onChanged: (v) => setState(() => _cap = v ?? ServerSchedules.defaultCap),
             ),
             const SizedBox(height: 4),
-            Text(ServerSchedules.consent(_cap), style: const TextStyle(fontSize: 11)),
+            Text(ServerSchedules.consent(_cap), style: const TextStyle(fontSize: NymType.xs)),
             CheckboxListTile(
               key: const ValueKey('schedule-run-changes'),
               contentPadding: EdgeInsets.zero,
@@ -211,7 +212,7 @@ class _SchedulesSheetState extends State<_SchedulesSheet> {
               onChanged: (v) => setState(() => _runChanges = v ?? false),
               title: Text(t('Run changes without asking')),
               subtitle: Text(t('Only for this schedule: it skips the plan-first approval and makes its changes straight away.'),
-                  style: const TextStyle(fontSize: 11)),
+                  style: const TextStyle(fontSize: NymType.xs)),
             ),
           ],
           _choice(null, t('Neither: only while the app is open'), ''),
@@ -254,15 +255,15 @@ class _SchedulesSheetState extends State<_SchedulesSheet> {
                   ? t('{n} runs', {'n': entry.runs})
                   : t('never run'),
             ].join(' · '),
-            style: const TextStyle(fontSize: 11),
+            style: const TextStyle(fontSize: NymType.xs),
           ),
           Text(
             last.isEmpty ? where : '$where · $last',
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11),
+            style: const TextStyle(fontSize: NymType.xs),
           ),
           if (ServerSchedules.rowLine(entry).isNotEmpty)
-            Text(ServerSchedules.rowLine(entry), style: const TextStyle(fontSize: 11)),
+            Text(ServerSchedules.rowLine(entry), style: const TextStyle(fontSize: NymType.xs)),
           if (target != null)
             Align(
               alignment: AlignmentDirectional.centerStart,
@@ -271,7 +272,7 @@ class _SchedulesSheetState extends State<_SchedulesSheet> {
                 style: TextButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
-                  textStyle: const TextStyle(fontSize: 12),
+                  textStyle: const TextStyle(fontSize: NymType.sm),
                 ),
                 onPressed: () async {
                   final navigator = Navigator.of(context);
@@ -313,7 +314,7 @@ class _SchedulesSheetState extends State<_SchedulesSheet> {
                       'due while it was shut runs once when you come back rather than '
                       'catching up on all of them. Each run costs a reply, like any '
                       'other.'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 12),
             if (app.schedules.isEmpty)
@@ -321,7 +322,7 @@ class _SchedulesSheetState extends State<_SchedulesSheet> {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
                   t('Nothing scheduled. A standing question — a digest, a check on a repository — goes here.'),
-                  style: TextStyle(fontSize: 12, color: theme.hintColor),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
                 ),
               ),
             for (final entry in app.schedules)
@@ -416,7 +417,7 @@ class _SchedulesSheetState extends State<_SchedulesSheet> {
               value: _here,
               title: Text(
                   t('Send it into this chat rather than a new one'),
-                  style: const TextStyle(fontSize: 13)),
+                  style: const TextStyle(fontSize: NymType.md)),
               onChanged: (v) => setState(() => _here = v),
             ),
             if (app.settings.serverSchedules &&
@@ -426,19 +427,19 @@ class _SchedulesSheetState extends State<_SchedulesSheet> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(ServerSchedules.anonText(),
                     key: const ValueKey('schedule-anon-note'),
-                    style: const TextStyle(fontSize: 12)),
+                    style: const TextStyle(fontSize: NymType.sm)),
               )
             else if (app.settings.serverSchedules)
               _serverChoices(context),
             if (_status.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: UiText(_status, style: const TextStyle(fontSize: 12)),
+                child: UiText(_status, style: const TextStyle(fontSize: NymType.sm)),
               ),
             if (_error.isNotEmpty)
               UiText(_error,
                   style: TextStyle(
-                      fontSize: 12, color: theme.colorScheme.error)),
+                      fontSize: NymType.sm, color: theme.colorScheme.error)),
             const SizedBox(height: 8),
             Row(
               children: [

@@ -149,7 +149,7 @@ class CommandSuggestions extends StatelessWidget {
       constraints: const BoxConstraints(maxHeight: 280),
       decoration: BoxDecoration(
         border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(NymRadius.lg),
       ),
       child: ListView.builder(
         shrinkWrap: true,
@@ -167,14 +167,14 @@ class CommandSuggestions extends StatelessWidget {
                     '?${c.name}',
                     style: TextStyle(
                       fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback,
-                      fontSize: 13,
+                      fontSize: NymType.md,
                       color: theme.colorScheme.primary,
                     ),
                   ),
                   if (c.args.isNotEmpty) ...[
                     const SizedBox(width: 6),
                     Text(c.args,
-                        style: TextStyle(fontSize: 11, color: theme.hintColor)),
+                        style: TextStyle(fontSize: NymType.xs, color: theme.hintColor)),
                   ],
                   const SizedBox(width: 10),
                   Expanded(
@@ -182,7 +182,7 @@ class CommandSuggestions extends StatelessWidget {
                       c.hint(),
                       textAlign: TextAlign.right,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: theme.hintColor),
+                      style: TextStyle(fontSize: NymType.xs, color: theme.hintColor),
                     ),
                   ),
                 ],
@@ -218,7 +218,7 @@ class SkillSuggestions extends StatelessWidget {
       constraints: const BoxConstraints(maxHeight: 280),
       decoration: BoxDecoration(
         border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(NymRadius.lg),
       ),
       child: ListView.builder(
         shrinkWrap: true,
@@ -238,7 +238,7 @@ class SkillSuggestions extends StatelessWidget {
                     '/${Skills.slugOf(s)}',
                     style: TextStyle(
                       fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback,
-                      fontSize: 13,
+                      fontSize: NymType.md,
                       color: theme.colorScheme.primary,
                     ),
                   ),
@@ -248,7 +248,7 @@ class SkillSuggestions extends StatelessWidget {
                       about.isEmpty ? Skills.label(s) : '${Skills.label(s)} · $about',
                       textAlign: TextAlign.right,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: theme.hintColor),
+                      style: TextStyle(fontSize: NymType.xs, color: theme.hintColor),
                     ),
                   ),
                 ],

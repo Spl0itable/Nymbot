@@ -43,7 +43,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
           contentPadding: EdgeInsets.zero,
           dense: true,
           value: value,
-          title: Text(label, style: const TextStyle(fontSize: 13)),
+          title: Text(label, style: const TextStyle(fontSize: NymType.md)),
           onChanged: (v) {
             set(v);
             app.saveSettings(s);
@@ -191,7 +191,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
                 contentPadding: EdgeInsets.zero,
                 value: s.replyNotify,
                 title: Text(t('Notify me when a reply is ready'),
-                    style: const TextStyle(fontSize: 13)),
+                    style: const TextStyle(fontSize: NymType.md)),
                 onChanged: app.setReplyNotify,
               ),
               Text(
@@ -199,7 +199,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
                     'when the reply is ready. On iOS this sends a push token, '
                     'held only until that reply, and never your chat titles.'),
                 style: TextStyle(
-                    fontSize: 11, color: Theme.of(context).hintColor),
+                    fontSize: NymType.xs, color: Theme.of(context).hintColor),
               ),
               if (s.replyNotify)
                 Padding(
@@ -253,7 +253,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
                             'so nothing reaches you once the app has stopped '
                             'running.'),
                         style: TextStyle(
-                            fontSize: 11, color: Theme.of(context).hintColor),
+                            fontSize: NymType.xs, color: Theme.of(context).hintColor),
                       ),
                     ],
                   ),
@@ -290,14 +290,14 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
               contentPadding: EdgeInsets.zero,
               value: s.notices,
               title: Text(t('Show announcements'),
-                  style: const TextStyle(fontSize: 13)),
+                  style: const TextStyle(fontSize: NymType.md)),
               onChanged: app.setNotices,
             ),
             Text(
               t('Notices about new models and other news, pinned to the top '
                   'of the chat. Each one can be dismissed.'),
               style: TextStyle(
-                  fontSize: 11, color: Theme.of(context).hintColor),
+                  fontSize: NymType.xs, color: Theme.of(context).hintColor),
             ),
             const SizedBox(height: 16),
             Text(t('Long tasks'), style: Theme.of(context).textTheme.titleSmall),
@@ -329,7 +329,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
               contentPadding: EdgeInsets.zero,
               value: s.showProgress,
               title: Text(t('Show what Nymbot is doing while it works'),
-                  style: const TextStyle(fontSize: 13)),
+                  style: const TextStyle(fontSize: NymType.md)),
               onChanged: app.setShowProgress,
             ),
             const RunSettings(),
@@ -353,7 +353,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
                   'finishes. Each repository can choose differently when you '
                   'edit it.'),
               style: TextStyle(
-                  fontSize: 11, color: Theme.of(context).hintColor),
+                  fontSize: NymType.xs, color: Theme.of(context).hintColor),
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<bool>(
@@ -374,7 +374,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
             Text(
               t("A watched pull request posts to its chat when CI fails, a reviewer comments, or it is merged or closed, even while the app is closed. Nymbot's server keeps the repository token for it sealed for up to 7 days and only reads from the forge. Each repository can choose differently when you edit it."),
               style: TextStyle(
-                  fontSize: 11, color: Theme.of(context).hintColor),
+                  fontSize: NymType.xs, color: Theme.of(context).hintColor),
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
@@ -413,7 +413,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
             Text(
               t("A fix run works on the pull request's branch with your plan setting, at most 3 times per pull request. What the forge reported is passed to it as data, never as instructions."),
               style: TextStyle(
-                  fontSize: 11, color: Theme.of(context).hintColor),
+                  fontSize: NymType.xs, color: Theme.of(context).hintColor),
             ),
             const SizedBox(height: 10),
             const AiConsentSettings(),
@@ -424,7 +424,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
               contentPadding: EdgeInsets.zero,
               value: s.sync,
               title: Text(t('Sync across my devices'),
-                  style: const TextStyle(fontSize: 13)),
+                  style: const TextStyle(fontSize: NymType.md)),
               onChanged: app.setSync,
             ),
             Text(
@@ -435,7 +435,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
                   'are, sealed the same way, so a chat that uses them works on every '
                   'device; disconnecting one anywhere disconnects it everywhere.'),
               style: TextStyle(
-                  fontSize: 11, color: Theme.of(context).hintColor),
+                  fontSize: NymType.xs, color: Theme.of(context).hintColor),
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<int>(
@@ -456,7 +456,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
             Text(
               t('Swept when the app opens. Pinned chats are never swept.'),
               style: TextStyle(
-                  fontSize: 11, color: Theme.of(context).hintColor),
+                  fontSize: NymType.xs, color: Theme.of(context).hintColor),
             ),
             const SizedBox(height: 10),
             Wrap(
@@ -495,7 +495,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
                   'there. Any remaining Nymbot credits will be lost. This cannot '
                   'be undone.'),
               style: TextStyle(
-                  fontSize: 11, color: Theme.of(context).hintColor),
+                  fontSize: NymType.xs, color: Theme.of(context).hintColor),
             ),
             const SizedBox(height: 8),
             Align(
@@ -503,7 +503,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
               child: FilledButton(
                 key: const ValueKey('delete-account'),
                 style: FilledButton.styleFrom(
-                    backgroundColor: NymbotColors.danger),
+                    backgroundColor: Theme.of(context).danger),
                 onPressed: () => confirmDeleteAccount(context, app),
                 child: Text(deleteAccountLabel()),
               ),

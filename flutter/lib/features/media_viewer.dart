@@ -15,6 +15,7 @@ import '../services/media_cache.dart';
 import 'i18n/i18n.dart';
 import 'markdown_body.dart';
 import 'nym_glyph.dart';
+import '../core/theme/theme.dart';
 
 @immutable
 class ViewerItem {
@@ -564,7 +565,7 @@ class _MediaViewerState extends State<MediaViewer>
                               decoration: BoxDecoration(
                                 border:
                                     Border.all(color: const Color(0x1FFFFFFF)),
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(NymRadius.lg),
                                 boxShadow: const [
                                   BoxShadow(
                                     color: Color(0x80000000),
@@ -660,7 +661,7 @@ class _MediaViewerState extends State<MediaViewer>
                               {'n': _index + 1, 'total': widget.items.length}),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                              color: Colors.white70, fontSize: 13),
+                              color: Colors.white70, fontSize: NymType.md),
                         ),
                       ),
                     ),
@@ -717,7 +718,7 @@ class AttachmentThumb extends StatelessWidget {
     final item = ViewerItem.attachment(attachment);
     if (item == null) return SizedBox(width: size, height: size);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
+      borderRadius: BorderRadius.circular(NymRadius.xs),
       child: Image(
         image: ResizeImage.resizeIfNeeded((size * 3).round(), null, item.image),
         width: size,

@@ -125,12 +125,12 @@ class _CreditsSheetState extends State<_CreditsSheet> {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(NymRadius.lg),
         border: Border.all(color: Theme.of(context).dividerColor),
       ),
       child: Text(
         t('Credits you already have work here as usual.'),
-        style: TextStyle(fontSize: 12, height: 1.45, color: Theme.of(context).hintColor),
+        style: TextStyle(fontSize: NymType.sm, height: 1.45, color: Theme.of(context).hintColor),
       ),
     );
   }
@@ -141,13 +141,13 @@ class _CreditsSheetState extends State<_CreditsSheet> {
     final value = pro ? app.proBalance : app.standardBalance;
     final accent = pro ? theme.colorScheme.secondary : theme.colorScheme.primary;
     final buying = !creditPurchasesDisabled;
-    final hint = TextStyle(fontSize: 12.5, height: 1.35, color: theme.hintColor);
+    final hint = TextStyle(fontSize: NymType.md, height: 1.35, color: theme.hintColor);
     return Container(
       key: ValueKey('credits-card-$tier'),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(NymRadius.lg),
         border: Border.all(color: accent.withValues(alpha: 0.45)),
       ),
       child: Column(
@@ -155,11 +155,11 @@ class _CreditsSheetState extends State<_CreditsSheet> {
         mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
         children: [
           Text(pro ? t('Pro') : t('Standard'),
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: accent)),
+              style: TextStyle(fontSize: NymType.md, fontWeight: FontWeight.w600, color: accent)),
           const SizedBox(height: 2),
           Text(
             value == null ? '—' : t('{n} credits', {'n': creditFigure(value)}),
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, height: 1.2),
+            style: const TextStyle(fontSize: NymType.xl, fontWeight: FontWeight.w700, height: 1.2),
           ),
           const SizedBox(height: 6),
           Text(
@@ -173,7 +173,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
             const SizedBox(height: 4),
             Text(
               t('{n} sats per credit', {'n': figure(NymbotConfig.satsPerCredit[tier] ?? 10)}),
-              style: TextStyle(fontSize: 12, color: Theme.of(context).lightning),
+              style: TextStyle(fontSize: NymType.sm, color: Theme.of(context).lightning),
             ),
             const SizedBox(height: 10),
             SizedBox(
@@ -210,7 +210,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
           const SizedBox(height: 8),
           Text(reason,
               key: const ValueKey('credits-reason'),
-              style: const TextStyle(fontSize: 13, height: 1.35)),
+              style: const TextStyle(fontSize: NymType.md, height: 1.35)),
         ],
         if (free) ...[
           const SizedBox(height: 8),
@@ -219,7 +219,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
                 ? t("You're on today's free replies.")
                 : t('Free replies left today: {n}.', {'n': figure(left)}),
             key: const ValueKey('credits-free-left'),
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            style: const TextStyle(fontSize: NymType.md, fontWeight: FontWeight.w600),
           ),
         ],
         const SizedBox(height: 12),
@@ -244,7 +244,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
         const SizedBox(height: 10),
         Text(
           t('The two balances are separate: Standard credits pay for Standard replies, Pro credits for Pro.'),
-          style: TextStyle(fontSize: 12, height: 1.35, color: theme.hintColor),
+          style: TextStyle(fontSize: NymType.sm, height: 1.35, color: theme.hintColor),
         ),
         if (creditPurchasesDisabled) ...[
           const SizedBox(height: 10),
@@ -254,7 +254,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
         ListTile(
           key: const ValueKey('credits-redeem'),
           contentPadding: EdgeInsets.zero,
-          title: Text(t('Redeem a gift code'), style: const TextStyle(fontSize: 14)),
+          title: Text(t('Redeem a gift code'), style: const TextStyle(fontSize: NymType.base)),
           trailing: NymGlyph('chevron', size: 18, color: theme.hintColor, quarterTurns: 3),
           onTap: () => showRedeemGiftSheet(context),
         ),
@@ -283,13 +283,13 @@ class _CreditsSheetState extends State<_CreditsSheet> {
 
   Widget _option(BuildContext context, {required Key key, required bool selected, required VoidCallback onTap, required List<Widget> children}) {
     final theme = Theme.of(context);
-    final radius = BorderRadius.circular(10);
+    final radius = BorderRadius.circular(NymRadius.lg);
     return Semantics(
       button: true,
       selected: selected,
       child: Material(
         color: selected
-            ? NymbotColors.lightning.withValues(alpha: 0.10)
+            ? Theme.of(context).lightning.withValues(alpha: 0.10)
             : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
         borderRadius: radius,
         child: InkWell(
@@ -303,7 +303,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
             decoration: BoxDecoration(
               borderRadius: radius,
               border: Border.all(
-                color: selected ? NymbotColors.lightning : theme.dividerColor,
+                color: selected ? Theme.of(context).lightning : theme.dividerColor,
                 width: selected ? 1.5 : 1,
               ),
             ),
@@ -342,12 +342,12 @@ class _CreditsSheetState extends State<_CreditsSheet> {
             children: [
               Expanded(
                 child: Text(t('{credits} credits · {sats} sats', {'credits': figure(n), 'sats': figure(_satsOf(n))}),
-                    style: const TextStyle(fontSize: 14)),
+                    style: const TextStyle(fontSize: NymType.base)),
               ),
               if (app.creditsCredited(n, _tier) > n)
                 Text(
                   t('+{n} bonus', {'n': figure(app.creditsCredited(n, _tier) - n)}),
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Theme.of(context).lightning),
+                  style: TextStyle(fontSize: NymType.sm, fontWeight: FontWeight.w600, color: Theme.of(context).lightning),
                 ),
             ],
           ),
@@ -358,7 +358,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
           key: const ValueKey('credits-other'),
           selected: _other,
           onTap: () => setState(() => _other = true),
-          children: [Expanded(child: Text(t('Other amount'), style: const TextStyle(fontSize: 14)))],
+          children: [Expanded(child: Text(t('Other amount'), style: const TextStyle(fontSize: NymType.base)))],
         ),
         if (_other) ...[
           const SizedBox(height: 6),
@@ -370,7 +370,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
           ),
           if (_credits > 0) ...[
             const SizedBox(height: 6),
-            Text(_priceLine(app), style: const TextStyle(fontSize: 12)),
+            Text(_priceLine(app), style: const TextStyle(fontSize: NymType.sm)),
           ],
         ],
         if (!app.spendingAnon)
@@ -381,7 +381,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
               tilePadding: EdgeInsets.zero,
               childrenPadding: EdgeInsets.zero,
               initiallyExpanded: _toAnon,
-              title: Text(t('More options'), style: const TextStyle(fontSize: 13)),
+              title: Text(t('More options'), style: const TextStyle(fontSize: NymType.md)),
               children: [
                 SwitchListTile(
                   key: const ValueKey('credits-to-anon'),
@@ -389,11 +389,11 @@ class _CreditsSheetState extends State<_CreditsSheet> {
                   value: _toAnon,
                   onChanged: (on) => setState(() => _toAnon = on),
                   title: Text(t('Put them on a throwaway key, not your nym'),
-                      style: const TextStyle(fontSize: 13)),
+                      style: const TextStyle(fontSize: NymType.md)),
                   subtitle: Text(
                       t('Your nym never touches the payment. Spend them from an '
                           'anonymous chat.'),
-                      style: const TextStyle(fontSize: 11)),
+                      style: const TextStyle(fontSize: NymType.xs)),
                 ),
               ],
             ),
@@ -406,7 +406,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
             child: Text(
               status,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: NymType.sm,
                 color: app.invoiceWarn ? theme.colorScheme.error : null,
               ),
             ),
@@ -414,7 +414,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
         else if (reason != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text(reason, key: const ValueKey('credits-reason'), style: const TextStyle(fontSize: 12)),
+            child: Text(reason, key: const ValueKey('credits-reason'), style: const TextStyle(fontSize: NymType.sm)),
           ),
         FilledButton(
           key: const ValueKey('credits-create'),
@@ -422,7 +422,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
           child: Text(t('Create invoice')),
         ),
         const SizedBox(height: 10),
-        Text(_pricingNote(), style: TextStyle(fontSize: 11, color: theme.hintColor)),
+        Text(_pricingNote(), style: TextStyle(fontSize: NymType.xs, color: theme.hintColor)),
       ],
     );
   }
@@ -442,7 +442,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
               app.invoiceStatus = null;
             })),
         const SizedBox(height: 4),
-        Text(_priceLine(app), style: const TextStyle(fontSize: 12)),
+        Text(_priceLine(app), style: const TextStyle(fontSize: NymType.sm)),
         const SizedBox(height: 12),
         Center(
           child: Container(
@@ -490,7 +490,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
             child: Text(
               status,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: NymType.sm,
                 color: app.invoiceWarn ? theme.colorScheme.error : null,
               ),
             ),

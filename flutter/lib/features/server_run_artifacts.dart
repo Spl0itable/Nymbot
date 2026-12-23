@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'i18n/i18n.dart';
 import 'markdown_body.dart';
+import '../core/theme/theme.dart';
 
 class ServerRunArtifacts extends StatelessWidget {
   const ServerRunArtifacts({super.key, required this.artifacts, this.truncated = false});
@@ -18,7 +19,7 @@ class ServerRunArtifacts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hint = TextStyle(fontSize: 11, color: Theme.of(context).hintColor);
+    final hint = TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor);
     final shots = <Widget>[];
     final saves = <Widget>[];
     for (final a in artifacts) {

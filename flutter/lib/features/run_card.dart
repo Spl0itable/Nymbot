@@ -72,7 +72,7 @@ class _SteerDialogState extends State<_SteerDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(t('Nymbot passes this to the running request at its next step. It does not change what the request can spend.'),
-                style: const TextStyle(fontSize: 13)),
+                style: const TextStyle(fontSize: NymType.md)),
             const SizedBox(height: 8),
             TextField(
               key: const ValueKey('steer-text'),
@@ -130,7 +130,7 @@ class RunPlan extends StatelessWidget {
       children: [
         Text(t('Plan'),
             style: TextStyle(
-                fontSize: 11.5,
+                fontSize: NymType.sm,
                 fontWeight: FontWeight.w600,
                 color: theme.hintColor)),
         for (final item in plan)
@@ -155,7 +155,7 @@ class RunPlan extends StatelessWidget {
                   child: Text(
                     '${item['text']}',
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: NymType.md,
                       color: item['state'] == 'skipped' ? theme.hintColor : null,
                       decoration: item['state'] == 'skipped'
                           ? TextDecoration.lineThrough
@@ -185,7 +185,7 @@ class RunBranches extends StatelessWidget {
         for (final name in {for (final b in branchStepsOf(branches)) '${b['branch']}'})
           Text(t('Working on branch {branch}', {'branch': name}),
               style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: NymType.sm,
                   fontFamily: kMonoFamily,
                   fontFamilyFallback: kMonoFallback,
                   color: theme.hintColor)),
@@ -217,10 +217,10 @@ class RunControls extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (state != null && state != run.status)
-            Text(state, style: TextStyle(fontSize: 12, color: theme.hintColor)),
+            Text(state, style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
           if (progress.isNotEmpty)
             Text(progress,
-                style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
           if (run.branches.isNotEmpty) RunBranches(branches: run.branches),
           if (run.plan.isNotEmpty)
             Padding(
@@ -241,7 +241,7 @@ class RunControls extends StatelessWidget {
               TextButton.icon(
                 key: const ValueKey('run-stop'),
                 onPressed: () => unawaited(app.stopRun(run)),
-                style: TextButton.styleFrom(foregroundColor: NymbotColors.danger),
+                style: TextButton.styleFrom(foregroundColor: Theme.of(context).danger),
                 icon: const NymGlyph('stop', size: 14, filled: true),
                 label: Text(t('Stop')),
               ),
@@ -273,7 +273,7 @@ class RemoteRunControls extends StatelessWidget {
               run.background
                   ? t('In the background on Nymbot\'s server')
                   : t('Running on another device'),
-              style: TextStyle(fontSize: 12, color: theme.hintColor)),
+              style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
           if (run.branches.isNotEmpty) RunBranches(branches: run.branches),
           if (run.plan.isNotEmpty)
             Padding(
@@ -293,7 +293,7 @@ class RemoteRunControls extends StatelessWidget {
               TextButton.icon(
                 key: const ValueKey('remote-run-stop'),
                 onPressed: () => unawaited(app.stopRemote(run)),
-                style: TextButton.styleFrom(foregroundColor: NymbotColors.danger),
+                style: TextButton.styleFrom(foregroundColor: Theme.of(context).danger),
                 icon: const NymGlyph('stop', size: 14, filled: true),
                 label: Text(t('Stop')),
               ),
@@ -389,7 +389,7 @@ class CarryOnActions extends StatelessWidget {
         runSpacing: 4,
         children: [
           Text(t('This task paused with more to do.'),
-              style: TextStyle(fontSize: 11.5, color: theme.hintColor)),
+              style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
           OutlinedButton(
             key: ValueKey('carry-on-${message.id}'),
             onPressed: () => unawaited(app.carryOn(message)),
@@ -419,7 +419,7 @@ class PendingActions extends StatelessWidget {
         spacing: 6,
         children: [
           Text(t('Waiting for connection'),
-              style: TextStyle(fontSize: 11.5, color: theme.hintColor)),
+              style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
           TextButton(
             key: ValueKey('pending-edit-${message.id}'),
             onPressed: () async {
@@ -503,7 +503,7 @@ class _RunningNow extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(10, 8, 6, 4),
           decoration: BoxDecoration(
             border: Border.all(color: theme.dividerColor),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(NymRadius.lg),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -511,13 +511,13 @@ class _RunningNow extends StatelessWidget {
               Text(chat,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: NymType.md)),
               if (label.isNotEmpty)
                 Text(label, maxLines: 2, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13)),
+                    style: const TextStyle(fontSize: NymType.md)),
               if (progress.isNotEmpty || age.isNotEmpty)
                 Text([progress, age].where((x) => x.isNotEmpty).join(' · '),
-                    style: TextStyle(fontSize: 11.5, color: theme.hintColor)),
+                    style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
               if (branches.isNotEmpty) RunBranches(branches: branches),
               Wrap(
                 spacing: 4,
@@ -528,7 +528,7 @@ class _RunningNow extends StatelessWidget {
                     TextButton(onPressed: onSteer, child: Text(t('Add instructions'))),
                   TextButton(
                     onPressed: onStop,
-                    style: TextButton.styleFrom(foregroundColor: NymbotColors.danger),
+                    style: TextButton.styleFrom(foregroundColor: Theme.of(context).danger),
                     child: Text(t('Stop')),
                   ),
                 ],
@@ -553,7 +553,7 @@ class _RunningNow extends StatelessWidget {
             const SizedBox(height: 10),
             if (local.isEmpty && remote.isEmpty)
               Text(t('Nothing is running right now.'),
-                  style: TextStyle(color: theme.hintColor, fontSize: 13)),
+                  style: TextStyle(color: theme.hintColor, fontSize: NymType.md)),
             for (final run in local)
               row(
                 key: run.key,
@@ -605,7 +605,7 @@ class RunSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final s = app.settings;
-    final hint = TextStyle(fontSize: 11, color: Theme.of(context).hintColor);
+    final hint = TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -682,7 +682,7 @@ Future<void> showChatPermissions(BuildContext context, Conversation conv) =>
     showNymSheet<void>(context, (sheet) {
       final app = AppScope.of(sheet);
       final own = conv.policy ?? const <String, String>{};
-      final hint = TextStyle(fontSize: 11, color: Theme.of(sheet).hintColor);
+      final hint = TextStyle(fontSize: NymType.xs, color: Theme.of(sheet).hintColor);
       return SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),

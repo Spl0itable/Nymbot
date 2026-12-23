@@ -5,6 +5,7 @@ import '../../app.dart';
 import 'i18n.dart';
 import '../nym_glyph.dart';
 import '../sheets/sheet.dart';
+import '../../core/theme/theme.dart';
 
 class LanguageSelectScreen extends StatelessWidget {
   const LanguageSelectScreen({super.key, required this.onDone});
@@ -150,12 +151,12 @@ class _LanguageRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(NymRadius.md),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
             color: selected ? scheme.primary.withValues(alpha: 0.12) : null,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(NymRadius.md),
             border: Border.all(
               color: selected ? scheme.primary : scheme.outlineVariant,
               width: selected ? 1.5 : 1,

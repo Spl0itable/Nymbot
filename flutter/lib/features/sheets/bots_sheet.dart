@@ -201,7 +201,7 @@ class _BotsSheetState extends State<_BotsSheet> {
                   'and a few openers. Share one as a link or publish it under your '
                   'npub. A shared bot carries none of your repositories, tokens or '
                   'files — only how it answers.'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 12),
             if (app.bots.isEmpty)
@@ -209,7 +209,7 @@ class _BotsSheetState extends State<_BotsSheet> {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
                   t('No bots yet. Make one, or add a link somebody sent you.'),
-                  style: TextStyle(fontSize: 12, color: theme.hintColor),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
                 ),
               ),
             for (final bot in app.bots)
@@ -228,7 +228,7 @@ class _BotsSheetState extends State<_BotsSheet> {
                         : bot.modelLabel ?? t('Auto-routed'),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11),
+                    style: const TextStyle(fontSize: NymType.xs),
                   ),
                   onTap: () => _use(bot.id == active ? null : bot),
                   trailing: Row(
@@ -280,7 +280,7 @@ class _BotsSheetState extends State<_BotsSheet> {
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: Text(t('Icon'),
-                  style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
             ),
             const SizedBox(height: 6),
             Wrap(
@@ -353,7 +353,7 @@ class _BotsSheetState extends State<_BotsSheet> {
               const SizedBox(height: 8),
               UiText(_status,
                   style: TextStyle(
-                      fontSize: 12, color: theme.colorScheme.error)),
+                      fontSize: NymType.sm, color: theme.colorScheme.error)),
             ],
             const SizedBox(height: 12),
             Row(
@@ -447,7 +447,7 @@ class _ShareBotState extends State<_ShareBot> {
               t('Anyone with this link gets the bot, not your account. It carries '
                   'the name, the instructions, the model and the openers — nothing '
                   'else.'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 14),
             Center(
@@ -463,7 +463,7 @@ class _ShareBotState extends State<_ShareBot> {
             ),
             const SizedBox(height: 10),
             SelectableText(link,
-                style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 11)),
+                style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: NymType.xs)),
             const SizedBox(height: 10),
             Row(
               children: [
@@ -496,16 +496,16 @@ class _ShareBotState extends State<_ShareBot> {
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: Text(t('Address'),
-                    style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                    style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
               ),
               SelectableText(widget.bot.naddr,
                   style:
-                      const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 11)),
+                      const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: NymType.xs)),
             ],
             if (_status.isNotEmpty) ...[
               const SizedBox(height: 8),
               UiText(_status,
-                  style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
             ],
           ],
         ),
@@ -608,7 +608,7 @@ class _AddBotState extends State<_AddBot> {
             Text(t('Add a bot'), style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
             Text(t('Paste a bot link or an address published on Nostr.'),
-                style: const TextStyle(fontSize: 12)),
+                style: const TextStyle(fontSize: NymType.sm)),
             const SizedBox(height: 12),
             TextField(
               controller: _input,
@@ -631,7 +631,7 @@ class _AddBotState extends State<_AddBot> {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   border: Border.all(color: theme.dividerColor),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(NymRadius.lg),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -649,7 +649,7 @@ class _AddBotState extends State<_AddBot> {
                     ),
                     if (bot.tagline.isNotEmpty) ...[
                       const SizedBox(height: 6),
-                      Text(bot.tagline, style: const TextStyle(fontSize: 12)),
+                      Text(bot.tagline, style: const TextStyle(fontSize: NymType.sm)),
                     ],
                     const SizedBox(height: 6),
                     Text(
@@ -657,7 +657,7 @@ class _AddBotState extends State<_AddBot> {
                           ? t('Model: {name}', {'name': bot.modelLabel})
                           : t('Auto-routed'),
                       style:
-                          TextStyle(fontSize: 12, color: theme.hintColor),
+                          TextStyle(fontSize: NymType.sm, color: theme.hintColor),
                     ),
                     if (bot.instructions.isNotEmpty) ...[
                       const SizedBox(height: 8),
@@ -666,7 +666,7 @@ class _AddBotState extends State<_AddBot> {
                         child: SingleChildScrollView(
                           child: Text(bot.instructions,
                               style: const TextStyle(
-                                  fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 11)),
+                                  fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: NymType.xs)),
                         ),
                       ),
                     ],
@@ -674,7 +674,7 @@ class _AddBotState extends State<_AddBot> {
                     Text(
                       t('Instructions from a stranger are still instructions. Read them before you use it.'),
                       style:
-                          TextStyle(fontSize: 11, color: theme.hintColor),
+                          TextStyle(fontSize: NymType.xs, color: theme.hintColor),
                     ),
                   ],
                 ),
@@ -685,7 +685,7 @@ class _AddBotState extends State<_AddBot> {
             if (_status.isNotEmpty) ...[
               const SizedBox(height: 8),
               UiText(_status,
-                  style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
             ],
           ],
         ),

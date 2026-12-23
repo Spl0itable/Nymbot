@@ -5,6 +5,7 @@ import '../artifact_screen.dart';
 import '../i18n/i18n.dart';
 import 'sheet.dart';
 import '../nym_glyph.dart';
+import '../../core/theme/theme.dart';
 
 Future<void> showArtifactsSheet(BuildContext context) => showNymSheet<void>(
       context,
@@ -36,7 +37,7 @@ class _ArtifactsSheet extends StatelessWidget {
             Text(
               t('A reply that contains a whole file opens here instead of scrolling '
                   'away. Edits are kept as versions on this device.'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 12),
             if (made.isEmpty)
@@ -45,7 +46,7 @@ class _ArtifactsSheet extends StatelessWidget {
                 child: Text(
                   t('Nothing yet. A reply with a whole file in it lands here.'),
                   style: TextStyle(
-                      fontSize: 12, color: Theme.of(context).hintColor),
+                      fontSize: NymType.sm, color: Theme.of(context).hintColor),
                 ),
               ),
             for (final a in made)
@@ -64,7 +65,7 @@ class _ArtifactsSheet extends StatelessWidget {
                       t('{n} lines', {'n': a.lines}),
                       t('v{n}', {'n': a.versions.length}),
                     ].join(' · '),
-                    style: const TextStyle(fontSize: 11),
+                    style: const TextStyle(fontSize: NymType.xs),
                   ),
                   onTap: () {
                     Navigator.of(context).pop();

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import 'compose_controller.dart';
+import '../core/theme/theme.dart';
 
 class CodeFrame extends StatefulWidget {
   const CodeFrame({
@@ -93,7 +94,7 @@ class _CodeFramePainter extends CustomPainter {
           editable.getLocalRectForCaret(TextPosition(offset: b.end)).bottom;
       final rect = RRect.fromRectAndRadius(
         Rect.fromLTRB(0.5, top - 1, editable.size.width - 0.5, bottom + 1),
-        const Radius.circular(6),
+        const Radius.circular(NymRadius.sm),
       );
       canvas.drawRRect(rect, fillPaint);
       canvas.drawRRect(rect, linePaint);
@@ -102,7 +103,7 @@ class _CodeFramePainter extends CustomPainter {
     void pill(Rect r) {
       final rect = RRect.fromRectAndRadius(
         Rect.fromLTRB(r.left - 2, r.top - 0.5, r.right + 2, r.bottom + 0.5),
-        const Radius.circular(4),
+        const Radius.circular(NymRadius.xs),
       );
       canvas.drawRRect(rect, fillPaint);
       canvas.drawRRect(rect, linePaint);

@@ -6,6 +6,7 @@ import '../services/spend_caps.dart';
 import '../state/app_controller.dart';
 import 'i18n/i18n.dart';
 import 'sheets/sheet.dart';
+import '../core/theme/theme.dart';
 
 Future<String> showCapPrompt(BuildContext context, CapPrompt prompt) async {
   final choice = await showDialog<String>(
@@ -99,7 +100,7 @@ class _CapsSheetState extends State<CapsSheet> {
             const SizedBox(height: 6),
             Text(
               t('Limits for this chat, in sats, whichever tier answers. Replies are counted at each tier\'s price per credit. A bot\'s own caps apply too, and the stricter one wins.'),
-              style: TextStyle(fontSize: 12, color: theme.hintColor),
+              style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -130,12 +131,12 @@ class _CapsSheetState extends State<CapsSheet> {
                   t('{bot} also sets caps; the stricter of the two applies.',
                       {'bot': bot.name.isEmpty ? t('This bot') : bot.name}),
               ].join(' '),
-              style: TextStyle(fontSize: 12, color: theme.hintColor),
+              style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
             ),
             if (_status.isNotEmpty) ...[
               const SizedBox(height: 6),
               UiText(_status,
-                  style: TextStyle(fontSize: 12, color: theme.colorScheme.error)),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.colorScheme.error)),
             ],
             const SizedBox(height: 12),
             Row(
@@ -178,18 +179,18 @@ class CapBadge extends StatelessWidget {
       padding: const EdgeInsets.only(left: 6),
       child: InkWell(
         onTap: () => showCapsSheet(context, conv),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(NymRadius.pill),
         child: Container(
           key: const Key('capBadge'),
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
           decoration: BoxDecoration(
             border: Border.all(
                 color: full ? theme.colorScheme.error : theme.dividerColor),
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(NymRadius.pill),
           ),
           child: Text(line,
               style: TextStyle(
-                  fontSize: 11,
+                  fontSize: NymType.xs,
                   color: full ? theme.colorScheme.error : theme.hintColor)),
         ),
       ),

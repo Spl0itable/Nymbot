@@ -39,7 +39,7 @@ class _BranchChipState extends State<BranchChip> {
 
   Widget _button(String key, String label, String op, {bool primary = false}) {
     final onPressed = _busy ? null : () => _run(op);
-    final child = Text(label, style: const TextStyle(fontSize: 12));
+    final child = Text(label, style: const TextStyle(fontSize: NymType.sm));
     return primary
         ? FilledButton(key: ValueKey(key), onPressed: onPressed, child: child)
         : OutlinedButton(key: ValueKey(key), onPressed: onPressed, child: child);
@@ -51,7 +51,7 @@ class _BranchChipState extends State<BranchChip> {
     return OutlinedButton(
       key: ValueKey(key),
       onPressed: () => MarkdownBody.openLink(context, url, url),
-      child: Text(label, style: const TextStyle(fontSize: 12)),
+      child: Text(label, style: const TextStyle(fontSize: NymType.sm)),
     );
   }
 
@@ -100,8 +100,8 @@ class _BranchChipState extends State<BranchChip> {
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
       decoration: BoxDecoration(
         border: Border.all(
-            color: conflict ? NymbotColors.lightning : theme.dividerColor),
-        borderRadius: BorderRadius.circular(6),
+            color: conflict ? Theme.of(context).lightning : theme.dividerColor),
+        borderRadius: BorderRadius.circular(NymRadius.sm),
       ),
       child: Opacity(
         opacity: merged || deleted ? 0.75 : 1,
@@ -111,19 +111,19 @@ class _BranchChipState extends State<BranchChip> {
             Text(
               '${job['branch']}${'${job['base'] ?? ''}'.isEmpty ? '' : ' → ${job['base']}'}',
               style: const TextStyle(
-                  fontSize: 11.5,
+                  fontSize: NymType.sm,
                   fontFamily: kMonoFamily,
                   fontFamilyFallback: kMonoFallback),
             ),
             const SizedBox(height: 2),
             Text(branchState(job),
-                style: TextStyle(fontSize: 11.5, color: theme.hintColor)),
+                style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
             if (live.isNotEmpty)
               Text(live,
                   key: const ValueKey('branch-live'),
                   style: TextStyle(
-                      fontSize: 11.5,
-                      color: failing ? NymbotColors.danger : theme.hintColor)),
+                      fontSize: NymType.sm,
+                      color: failing ? Theme.of(context).danger : theme.hintColor)),
             if (!deleted && buttons.isNotEmpty) ...[
               const SizedBox(height: 6),
               Wrap(spacing: 6, runSpacing: 6, children: buttons),
@@ -132,7 +132,7 @@ class _BranchChipState extends State<BranchChip> {
               const SizedBox(height: 4),
               Text(
                   t('This forge cannot open a revert from Nymbot. Revert the merge on the forge.'),
-                  style: TextStyle(fontSize: 11, color: theme.hintColor)),
+                  style: TextStyle(fontSize: NymType.xs, color: theme.hintColor)),
             ],
           ],
         ),

@@ -75,13 +75,13 @@ class TasksButton extends StatelessWidget {
             key: const ValueKey('tasks-badge'),
             padding: const EdgeInsets.symmetric(horizontal: 4),
             decoration: BoxDecoration(
-              color: waiting > 0 ? NymbotColors.lightning : theme.colorScheme.surface,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: waiting > 0 ? NymbotColors.lightning : theme.dividerColor),
+              color: waiting > 0 ? Theme.of(context).lightning : theme.colorScheme.surface,
+              borderRadius: BorderRadius.circular(NymRadius.md),
+              border: Border.all(color: waiting > 0 ? Theme.of(context).lightning : theme.dividerColor),
             ),
             child: Text(badge,
                 style: TextStyle(
-                    fontSize: 9.5,
+                    fontSize: NymType.xxs,
                     color: waiting > 0 ? Colors.black : theme.textTheme.bodySmall?.color)),
           );
     final icon = Stack(
@@ -359,7 +359,7 @@ class _TasksPaneState extends State<TasksPane> {
                     padding: const EdgeInsets.all(8),
                     child: Text(
                       t('Nothing here yet. Research, Team mode, repository work, server runs and tool approvals in this chat are listed here, newest first.'),
-                      style: TextStyle(color: theme.hintColor, fontSize: 13),
+                      style: TextStyle(color: theme.hintColor, fontSize: NymType.md),
                     ),
                   ),
                 for (final g in groups) _group(context, app, g),
@@ -398,7 +398,7 @@ class _TasksPaneState extends State<TasksPane> {
     final border = g.live
         ? theme.colorScheme.primary.withValues(alpha: 0.5)
         : g.state == 'waiting'
-            ? NymbotColors.lightning
+            ? Theme.of(context).lightning
             : theme.dividerColor;
     return Container(
       key: ValueKey('tasks-group-${g.id}'),
@@ -406,7 +406,7 @@ class _TasksPaneState extends State<TasksPane> {
       padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
       decoration: BoxDecoration(
         border: Border.all(color: border),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(NymRadius.lg),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -416,7 +416,7 @@ class _TasksPaneState extends State<TasksPane> {
             label: '${g.title}, ${_meta(g)}',
             excludeSemantics: true,
             child: InkWell(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(NymRadius.sm),
               onTap: () => widget.onJump(g.id),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
@@ -426,8 +426,8 @@ class _TasksPaneState extends State<TasksPane> {
                     Text(g.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                    Text(_meta(g), style: TextStyle(fontSize: 11, color: theme.hintColor)),
+                        style: const TextStyle(fontSize: NymType.md, fontWeight: FontWeight.w600)),
+                    Text(_meta(g), style: TextStyle(fontSize: NymType.xs, color: theme.hintColor)),
                   ],
                 ),
               ),
@@ -532,7 +532,7 @@ class _TasksPaneState extends State<TasksPane> {
       case 'done':
         return NymGlyph('check', size: 13, weight: 2.4, color: theme.colorScheme.primary);
       case 'failed':
-        return const NymGlyph('close', size: 13, weight: 2.4, color: NymbotColors.danger);
+        return NymGlyph('close', size: 13, weight: 2.4, color: Theme.of(context).danger);
       case 'waiting':
         return NymGlyph('dot', size: 13, filled: true, color: theme.lightning);
       case 'stopped':
@@ -558,9 +558,9 @@ class _TasksPaneState extends State<TasksPane> {
   Widget _item(BuildContext context, AppController app, TaskGroup g, TaskItem it) {
     final theme = Theme.of(context);
     final current = it.state == 'active';
-    final faint = TextStyle(fontSize: 11, color: theme.hintColor);
+    final faint = TextStyle(fontSize: NymType.xs, color: theme.hintColor);
     final color = it.state == 'failed'
-        ? NymbotColors.danger
+        ? Theme.of(context).danger
         : (it.state == 'pending' || it.state == 'skipped')
             ? theme.hintColor
             : null;
@@ -584,14 +584,14 @@ class _TasksPaneState extends State<TasksPane> {
             excludeSemantics: true,
             child: InkWell(
               key: ValueKey('tasks-item-${it.state}'),
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(NymRadius.sm),
               onTap: () => widget.onJump(g.id),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                 decoration: current
                     ? BoxDecoration(
                         color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(NymRadius.sm),
                       )
                     : null,
                 child: Row(
@@ -603,7 +603,7 @@ class _TasksPaneState extends State<TasksPane> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(it.label, style: TextStyle(fontSize: 13, color: color)),
+                          Text(it.label, style: TextStyle(fontSize: NymType.md, color: color)),
                           if (it.detail.isNotEmpty) Text(it.detail, style: faint),
                         ],
                       ),

@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'i18n/i18n.dart';
 import 'nym_icons.dart';
+import '../core/theme/theme.dart';
 
 const String kAiConsentPrivacyUrl = 'https://nymbot.ai/privacy/';
 
@@ -322,7 +323,7 @@ class _AiConsentSettingsState extends State<AiConsentSettings> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final hint = TextStyle(fontSize: 11, color: theme.hintColor);
+    final hint = TextStyle(fontSize: NymType.xs, color: theme.hintColor);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -334,7 +335,7 @@ class _AiConsentSettingsState extends State<AiConsentSettings> {
           contentPadding: EdgeInsets.zero,
           value: _on,
           title: Text(AiConsentStrings.settingSwitch,
-              style: const TextStyle(fontSize: 13)),
+              style: const TextStyle(fontSize: NymType.md)),
           onChanged: _set,
         ),
         Text(AiConsentStrings.what, style: hint),

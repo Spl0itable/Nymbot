@@ -63,7 +63,7 @@ class _SearchSheetState extends State<_SearchSheet> {
         dense: true,
         value: _archived,
         title: Text(t('Include archived chats'),
-            style: const TextStyle(fontSize: 13)),
+            style: const TextStyle(fontSize: NymType.md)),
         onChanged: (v) => setState(() => _archived = v),
       ),
     ];
@@ -122,7 +122,7 @@ class _SearchSheetState extends State<_SearchSheet> {
                               hit.excerpt,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 11),
+                              style: const TextStyle(fontSize: NymType.xs),
                             ),
                             onTap: () => Navigator.pop(context, (
                               conversationId: hit.conv.id,
@@ -190,7 +190,7 @@ class _SavedSheetState extends State<_SavedSheet> {
                     MarkdownBody.plain(shownContent(row.message)),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11),
+                    style: const TextStyle(fontSize: NymType.xs),
                   ),
                   onTap: () => Navigator.pop(context, (
                     conversationId: row.conv.id,
@@ -342,7 +342,7 @@ class _StatsSheet extends StatelessWidget {
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               border: Border.all(color: Theme.of(context).dividerColor),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(NymRadius.md),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -350,7 +350,7 @@ class _StatsSheet extends StatelessWidget {
                 Text(value, style: Theme.of(context).textTheme.titleLarge),
                 Text(label,
                     style:
-                        TextStyle(fontSize: 11, color: Theme.of(context).hintColor)),
+                        TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor)),
               ],
             ),
           ),
@@ -387,7 +387,7 @@ class _StatsSheet extends StatelessWidget {
           Text(
             t('Standard and Pro are separate balances, so they are counted '
                 'apart. Chats deleted from this device are not counted.'),
-            style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+            style: TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor),
           ),
           if (app.current != null && app.capUsedLineOf(app.current!).isNotEmpty)
             Row(children: [
@@ -454,18 +454,18 @@ class _ShortcutsSheet extends StatelessWidget {
                       decoration: BoxDecoration(
                         border:
                             Border.all(color: Theme.of(context).dividerColor),
-                        borderRadius: BorderRadius.circular(4),
+                        borderRadius: BorderRadius.circular(NymRadius.xs),
                       ),
                       child: Text(row.$1,
                           style: const TextStyle(
                               fontFamily: kMonoFamily,
                               fontFamilyFallback: kMonoFallback,
-                              fontSize: 11)),
+                              fontSize: NymType.xs)),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                      child: Text(row.$2, style: const TextStyle(fontSize: 13))),
+                      child: Text(row.$2, style: const TextStyle(fontSize: NymType.md))),
                 ],
               ),
             ),
@@ -622,7 +622,7 @@ Future<String?> _chatMenuPopup(
                   child: Text(item.label,
                       overflow: TextOverflow.ellipsis,
                       style: (_chatMenuText(context, item) ?? const TextStyle())
-                          .copyWith(fontSize: 14)),
+                          .copyWith(fontSize: NymType.base)),
                 ),
               ],
             ),

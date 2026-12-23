@@ -9,6 +9,7 @@ import '../credit_notes.dart';
 import '../purchase_policy.dart';
 import 'credits_sheet.dart';
 import 'sheet.dart';
+import '../../core/theme/theme.dart';
 
 /// What the worker actually charged for one reply, not a re-run estimate.
 List<(String, String)> costRows(BuildContext context, ChatMessage m,
@@ -89,7 +90,7 @@ class _CostSheet extends StatelessWidget {
                     Expanded(
                       child: Text(row.$1,
                           style: TextStyle(
-                              fontSize: 13, color: theme.hintColor)),
+                              fontSize: NymType.md, color: theme.hintColor)),
                     ),
                     const SizedBox(width: 12),
                     Flexible(
@@ -97,7 +98,7 @@ class _CostSheet extends StatelessWidget {
                         row.$2,
                         textAlign: TextAlign.right,
                         style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w600),
+                            fontSize: NymType.md, fontWeight: FontWeight.w600),
                       ),
                     ),
                   ],
@@ -111,7 +112,7 @@ class _CostSheet extends StatelessWidget {
                       'held when you send and only the real cost is taken.')
                   : t('A Standard reply is metered on the tokens it used, at the rates '
                       'of the model the router picked for it.'),
-              style: TextStyle(fontSize: 11.5, color: theme.hintColor),
+              style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
             ),
             if (!creditPurchasesDisabled) ...[
               const SizedBox(height: 12),

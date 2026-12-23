@@ -60,7 +60,7 @@ class BackupStatusLine extends StatelessWidget {
           Expanded(
             child: Text(text,
                 key: const ValueKey('backup-status'),
-                style: const TextStyle(fontSize: 12)),
+                style: const TextStyle(fontSize: NymType.sm)),
           ),
         ],
       );
@@ -165,7 +165,7 @@ class _PinDialogState extends State<_PinDialog> {
                   'cannot be opened. Anyone who has both your {provider} '
                   'account and this PIN can get your key.', provider),
               key: const ValueKey('backup-pin-warning'),
-              style: const TextStyle(color: NymbotColors.danger),
+              style: TextStyle(color: Theme.of(context).danger),
             ),
           ] else
             Text(t('Enter the PIN you chose when you backed up your key to '
@@ -180,7 +180,7 @@ class _PinDialogState extends State<_PinDialog> {
             const SizedBox(height: 8),
             UiText(_error!,
                 key: const ValueKey('backup-pin-error'),
-                style: const TextStyle(color: NymbotColors.danger)),
+                style: TextStyle(color: Theme.of(context).danger)),
           ],
         ],
       ),
@@ -212,7 +212,7 @@ Future<BackupCandidate?> pickBackupKey(BuildContext context,
               t('More than one key in your {provider} account opens with this '
                   'PIN. Pick the one to sign in with.',
                   {'provider': provider.label}),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
           ),
           for (final candidate in candidates)
@@ -244,7 +244,7 @@ Future<bool> confirmBackupAction(BuildContext context,
             child: Text(t('Cancel'))),
         FilledButton(
           key: const ValueKey('backup-confirm'),
-          style: FilledButton.styleFrom(backgroundColor: NymbotColors.danger),
+          style: FilledButton.styleFrom(backgroundColor: Theme.of(context).danger),
           onPressed: () => Navigator.pop(context, true),
           child: Text(action),
         ),

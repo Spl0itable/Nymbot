@@ -169,7 +169,7 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
                   'any token or header are sent to the Nymbot worker with the messages '
                   'that use them and never stored server-side or published to relays. '
                   'With sync on they travel to your other devices sealed to your own key.'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 12),
             if (app.connectors.isEmpty)
@@ -177,7 +177,7 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(
                   t('No connectors yet. Add one below and it becomes available to every chat.'),
-                  style: TextStyle(fontSize: 12, color: theme.hintColor),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
                 ),
               ),
             for (final c in app.connectors)
@@ -211,7 +211,7 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
                         }),
                       if (!c.usable) t('Its secret is on another device. Edit it to add it here.'),
                     ].join(' · '),
-                    style: const TextStyle(fontSize: 11),
+                    style: const TextStyle(fontSize: NymType.xs),
                     overflow: TextOverflow.ellipsis,
                     maxLines: 2,
                   ),
@@ -267,7 +267,7 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
                   labelText: t('Server URL'), hintText: 'https://example.com/mcp'),
             ),
             const SizedBox(height: 10),
-            Text(t('Authentication'), style: const TextStyle(fontSize: 12)),
+            Text(t('Authentication'), style: const TextStyle(fontSize: NymType.sm)),
             const SizedBox(height: 4),
             Wrap(
               spacing: 6,
@@ -316,11 +316,11 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
               const SizedBox(height: 8),
               if (_tools!.isEmpty)
                 Text(t('This server offers no tools.'),
-                    style: TextStyle(fontSize: 12, color: theme.hintColor))
+                    style: TextStyle(fontSize: NymType.sm, color: theme.hintColor))
               else ...[
                 Text(
                   t('Untick a tool to keep it from Nymbot. Every tool asks you before it runs unless you let it run without asking. Tools the server marks as able to delete always ask.'),
-                  style: TextStyle(fontSize: 12, color: theme.hintColor),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
                 ),
                 SwitchListTile(
                   key: const ValueKey('auto-all'),
@@ -329,7 +329,7 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
                   value: _autoAll,
                   onChanged: (on) => setState(() => _autoAll = on),
                   title: Text(t('Always allow all tools'),
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      style: const TextStyle(fontSize: NymType.md, fontWeight: FontWeight.w600)),
                 ),
                 for (final tool in _tools!)
                   CheckboxListTile(
@@ -339,7 +339,7 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
                     controlAffinity: ListTileControlAffinity.leading,
                     value: tool.enabled,
                     onChanged: (on) => setState(() => tool.enabled = on == true),
-                    title: Text(tool.name, style: const TextStyle(fontSize: 13)),
+                    title: Text(tool.name, style: const TextStyle(fontSize: NymType.md)),
                     subtitle: Text(
                       [
                         if (tool.destructive)
@@ -349,14 +349,14 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
                         if (tool.description.isNotEmpty) tool.description,
                       ].join(' · '),
                       style: TextStyle(
-                          fontSize: 11,
+                          fontSize: NymType.xs,
                           color: tool.destructive ? theme.lightning : theme.hintColor),
                     ),
                     secondary: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(t('Always allow'),
-                            style: TextStyle(fontSize: 11, color: theme.hintColor)),
+                            style: TextStyle(fontSize: NymType.xs, color: theme.hintColor)),
                         Checkbox(
                           key: ValueKey('auto-${tool.name}'),
                           value: !tool.destructive &&

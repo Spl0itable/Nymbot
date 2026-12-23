@@ -645,7 +645,7 @@ class _GateScreenState extends State<GateScreen> {
               if (note != null) ...[
                 Text(note,
                     key: const ValueKey('gate-code-note'),
-                    style: const TextStyle(color: NymbotColors.danger)),
+                    style: TextStyle(color: Theme.of(context).danger)),
                 const SizedBox(height: 10),
               ],
               Text(t('Your settings and conversations are sealed to it, and '
@@ -762,7 +762,7 @@ class _GateScreenState extends State<GateScreen> {
             style: TextStyle(
               fontFamily: kMonoFamily,
               fontFamilyFallback: kMonoFallback,
-              fontSize: 10,
+              fontSize: NymType.xxs,
               height: 1.08,
               letterSpacing: 0,
               color: Theme.of(context).colorScheme.primary,
@@ -784,7 +784,7 @@ class _GateScreenState extends State<GateScreen> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(NymRadius.md),
                   border: Border.all(
                       color: Theme.of(context)
                           .colorScheme
@@ -818,7 +818,7 @@ class _GateScreenState extends State<GateScreen> {
           const SizedBox(height: 4),
           Text(
             t('The name you see for yourself in the app. It stays private: it syncs between your devices encrypted, and is never published or sent to the model.'),
-            style: const TextStyle(fontSize: 12),
+            style: const TextStyle(fontSize: NymType.sm),
           ),
           const SizedBox(height: 16),
           if (!_importing) ...[
@@ -846,7 +846,7 @@ class _GateScreenState extends State<GateScreen> {
             Text(
               t('The same key you use in Nymchat, or any other Nostr app. It stays '
               'on this device.'),
-              style: TextStyle(fontSize: 12),
+              style: TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 12),
             FilledButton(
@@ -856,7 +856,7 @@ class _GateScreenState extends State<GateScreen> {
             const SizedBox(height: 16),
             Text(
               t('Or keep your key in a signer and let Nymbot ask it:'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 8),
             if (Nip55Signer.supported) ...[
@@ -896,12 +896,12 @@ class _GateScreenState extends State<GateScreen> {
             const SizedBox(height: 12),
             Text(
               t('Checking whether this key already has a post-quantum root…'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
           ],
           if (_error != null) ...[
             const SizedBox(height: 12),
-            UiText(_error!, style: const TextStyle(color: NymbotColors.danger)),
+            UiText(_error!, style: TextStyle(color: Theme.of(context).danger)),
           ],
           const SizedBox(height: 20),
           _agreement(context),
@@ -927,7 +927,7 @@ class _GateScreenState extends State<GateScreen> {
           t('Your key stays yours. Google or Apple only keeps an encrypted copy, '
               'locked with a PIN they never see, so you can sign in again on '
               'another device.'),
-          style: const TextStyle(fontSize: 12),
+          style: const TextStyle(fontSize: NymType.sm),
         ),
       ],
       if (_passkeyReady) ...[
@@ -944,7 +944,7 @@ class _GateScreenState extends State<GateScreen> {
                   'PIN. It syncs through your passkey provider.')
               : t('A passkey can hold an encrypted copy of your key too, with '
                   'no PIN. It syncs through your passkey provider.'),
-          style: const TextStyle(fontSize: 12),
+          style: const TextStyle(fontSize: NymType.sm),
         ),
       ],
     ];
@@ -974,7 +974,7 @@ class _GateScreenState extends State<GateScreen> {
       const SizedBox(height: 14),
       Text(
         t('Or show a code for your signer to scan:'),
-        style: const TextStyle(fontSize: 12),
+        style: const TextStyle(fontSize: NymType.sm),
       ),
       const SizedBox(height: 6),
       TextField(
@@ -1015,7 +1015,7 @@ class _GateScreenState extends State<GateScreen> {
                 style: const TextStyle(
                     fontFamily: kMonoFamily,
                     fontFamilyFallback: kMonoFallback,
-                    fontSize: 11),
+                    fontSize: NymType.xs),
               ),
             ),
             IconButton(
@@ -1044,7 +1044,7 @@ class _GateScreenState extends State<GateScreen> {
             Expanded(
               child: UiText(_signerStatus!,
                   key: const ValueKey('gate-signer-status'),
-                  style: const TextStyle(fontSize: 12)),
+                  style: const TextStyle(fontSize: NymType.sm)),
             ),
             if (link != null)
               TextButton(
@@ -1070,7 +1070,7 @@ class _GateScreenState extends State<GateScreen> {
   Widget _agreement(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final faint = scheme.onSurface.withValues(alpha: 0.6);
-    final style = TextStyle(fontSize: 12, color: faint);
+    final style = TextStyle(fontSize: NymType.sm, color: faint);
     final link = style.copyWith(
       color: scheme.secondary,
       decoration: TextDecoration.underline,
@@ -1130,7 +1130,7 @@ class _GateScreenState extends State<GateScreen> {
             t('The second one seeds the key that makes your messages '
             'quantum-resistant. Paste it into another device — or into Nymchat — '
             'to link it to this account.'),
-            style: TextStyle(fontSize: 12),
+            style: TextStyle(fontSize: NymType.sm),
           ),
           const SizedBox(height: 20),
           FilledButton(
@@ -1143,14 +1143,14 @@ class _GateScreenState extends State<GateScreen> {
   Widget _copyRow(String label, String value) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12)),
+          Text(label, style: const TextStyle(fontSize: NymType.sm)),
           const SizedBox(height: 4),
           Row(
             children: [
               Expanded(
                 child: SelectableText(
                   value,
-                  style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 12),
+                  style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: NymType.sm),
                 ),
               ),
               IconButton(

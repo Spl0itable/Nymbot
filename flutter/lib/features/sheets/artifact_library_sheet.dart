@@ -10,6 +10,7 @@ import '../conv_badge.dart';
 import '../i18n/i18n.dart';
 import '../nym_glyph.dart';
 import 'sheet.dart';
+import '../../core/theme/theme.dart';
 
 typedef ArtifactJump = ({
   String conversationId,
@@ -147,7 +148,7 @@ class _ArtifactLibrarySheetState extends State<_ArtifactLibrarySheet> {
           ),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 11),
+          style: const TextStyle(fontSize: NymType.xs),
         ),
         onTap: () => Navigator.pop(context, (
           conversationId: row.conv.id,
@@ -213,7 +214,7 @@ class _ArtifactLibrarySheetState extends State<_ArtifactLibrarySheet> {
             for (final kind in kinds)
               ChoiceChip(
                 key: ValueKey('artifact-kind-${kind.$1?.name ?? 'all'}'),
-                label: Text(kind.$2, style: const TextStyle(fontSize: 11)),
+                label: Text(kind.$2, style: const TextStyle(fontSize: NymType.xs)),
                 selected: _kind == kind.$1,
                 visualDensity: VisualDensity.compact,
                 onSelected: (_) => setState(() {
@@ -233,7 +234,7 @@ class _ArtifactLibrarySheetState extends State<_ArtifactLibrarySheet> {
               : matches.length == 1
                   ? t('1 artifact')
                   : t('{n} artifacts', {'n': matches.length}),
-          style: TextStyle(fontSize: 12, color: theme.hintColor),
+          style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
         ),
       ),
       const SizedBox(height: 6),
@@ -241,7 +242,7 @@ class _ArtifactLibrarySheetState extends State<_ArtifactLibrarySheet> {
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: Text(t('Nothing matches that.'),
-              style: TextStyle(fontSize: 12, color: theme.hintColor)),
+              style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
         ),
     ];
 
@@ -263,7 +264,7 @@ class _ArtifactLibrarySheetState extends State<_ArtifactLibrarySheet> {
           const SizedBox(height: 6),
           Text(
             t('Every file a reply has produced, across all your chats, newest first.'),
-            style: const TextStyle(fontSize: 12),
+            style: const TextStyle(fontSize: NymType.sm),
           ),
           const SizedBox(height: 10),
           TextField(

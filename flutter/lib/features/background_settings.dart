@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../services/server_schedules.dart';
 import 'i18n/i18n.dart';
+import '../core/theme/theme.dart';
 
 class BackgroundSettings extends StatefulWidget {
   const BackgroundSettings({super.key, this.android});
@@ -68,7 +69,7 @@ class _BackgroundSettingsState extends State<BackgroundSettings> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final s = app.settings;
-    final hint = TextStyle(fontSize: 11, color: Theme.of(context).hintColor);
+    final hint = TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor);
     final wanted = s.backgroundJobs == true || s.serverSchedules;
     if (wanted && _android && _distributors == null && !_loading) {
       scheduleMicrotask(_load);
@@ -86,7 +87,7 @@ class _BackgroundSettingsState extends State<BackgroundSettings> {
           controlAffinity: ListTileControlAffinity.leading,
           value: s.backgroundJobs != false,
           title: Text(t('Keep long tasks going on the server while the app is closed'),
-              style: const TextStyle(fontSize: 13)),
+              style: const TextStyle(fontSize: NymType.md)),
           onChanged: (v) => app.setBackgroundJobs(v == true),
         ),
         Text(
@@ -100,7 +101,7 @@ class _BackgroundSettingsState extends State<BackgroundSettings> {
           controlAffinity: ListTileControlAffinity.leading,
           value: s.serverSchedules,
           title: Text(t("Let scheduled prompts use Nymbot's server while the app is closed"),
-              style: const TextStyle(fontSize: 13)),
+              style: const TextStyle(fontSize: NymType.md)),
           onChanged: (v) async => _toast(await app.setServerSchedules(v == true)),
         ),
         Text(
@@ -128,7 +129,7 @@ class _BackgroundSettingsState extends State<BackgroundSettings> {
           const SizedBox(height: 10),
           if (_distributors != null && _distributors!.isEmpty)
             Text(t('No UnifiedPush distributor is installed.'),
-                style: const TextStyle(fontSize: 13))
+                style: const TextStyle(fontSize: NymType.md))
           else if (_distributors != null)
             DropdownButtonFormField<String>(
               key: const ValueKey('unifiedpush'),

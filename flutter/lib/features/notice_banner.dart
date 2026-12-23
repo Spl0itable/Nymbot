@@ -33,7 +33,7 @@ class _NoticeBannerState extends State<NoticeBanner> {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final accent = switch (notice.level) {
-      'success' => dark ? NymbotColors.primary : NymbotColors.primaryLight,
+      'success' => theme.colorScheme.primary,
       'warning' => theme.lightning,
       _ => theme.colorScheme.secondary,
     };
@@ -53,7 +53,7 @@ class _NoticeBannerState extends State<NoticeBanner> {
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       minimumSize: const Size(0, 30),
-      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+      textStyle: const TextStyle(fontSize: NymType.sm, fontWeight: FontWeight.w600),
     );
 
     return Container(
@@ -85,7 +85,7 @@ class _NoticeBannerState extends State<NoticeBanner> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w700),
+                        fontSize: NymType.md, fontWeight: FontWeight.w700),
                   ),
                 if (notice.body.isNotEmpty)
                   Padding(
@@ -94,7 +94,7 @@ class _NoticeBannerState extends State<NoticeBanner> {
                       notice.body,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: theme.hintColor),
+                      style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
                     ),
                   ),
                 if (link != null || model != null || many)
@@ -130,7 +130,7 @@ class _NoticeBannerState extends State<NoticeBanner> {
                         Text(
                           t('{n} of {total}', {'n': index + 1, 'total': list.length}),
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: NymType.sm,
                             color: theme.hintColor,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),

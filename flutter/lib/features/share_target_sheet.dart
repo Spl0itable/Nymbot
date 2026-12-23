@@ -105,7 +105,7 @@ class _ShareTargetSheetState extends State<ShareTargetSheet> {
                   summary,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: theme.hintColor),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
                 ),
               ),
             if (all.length > ShareTargetSheet.searchAbove)

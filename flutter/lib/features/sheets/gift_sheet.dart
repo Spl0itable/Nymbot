@@ -131,7 +131,7 @@ class _GiftSheetState extends State<GiftSheet> {
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t('Keep it'))),
           FilledButton(
             key: const ValueKey('gift-cancel-confirm'),
-            style: FilledButton.styleFrom(backgroundColor: NymbotColors.danger),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).danger),
             onPressed: () => Navigator.pop(context, true),
             child: Text(t('Cancel gift')),
           ),
@@ -149,14 +149,14 @@ class _GiftSheetState extends State<GiftSheet> {
   Widget _madeBox(BuildContext context) {
     final made = _made!;
     final link = Gifts.link(made.code);
-    const mono = TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 12);
+    const mono = TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: NymType.sm);
     return Container(
       key: const ValueKey('gift-made'),
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         border: Border.all(color: Theme.of(context).dividerColor),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(NymRadius.lg),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -214,7 +214,7 @@ class _GiftSheetState extends State<GiftSheet> {
           const SizedBox(height: 6),
           Text(
             t('Anyone with the link or the code can claim it, so send it only to the person it is for.'),
-            style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor),
+            style: TextStyle(fontSize: NymType.sm, color: Theme.of(context).hintColor),
           ),
         ],
       ),
@@ -229,7 +229,7 @@ class _GiftSheetState extends State<GiftSheet> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         border: Border.all(color: Theme.of(context).dividerColor),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(NymRadius.md),
       ),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
@@ -242,7 +242,7 @@ class _GiftSheetState extends State<GiftSheet> {
             children: [
               Text(Gifts.credits(g.tier, g.amount), style: const TextStyle(fontWeight: FontWeight.w600)),
               Text(Gifts.stateLine(g),
-                  style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor)),
+                  style: TextStyle(fontSize: NymType.sm, color: Theme.of(context).hintColor)),
             ],
           ),
           if (g.open && code != null)
@@ -267,7 +267,7 @@ class _GiftSheetState extends State<GiftSheet> {
     final app = AppScope.of(context);
     final most = _most(app);
     final floor = Gifts.minOf(_tier, app.giftMinimum);
-    final hint = TextStyle(fontSize: 12, color: Theme.of(context).hintColor);
+    final hint = TextStyle(fontSize: NymType.sm, color: Theme.of(context).hintColor);
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
       child: SingleChildScrollView(
@@ -339,7 +339,7 @@ class _GiftSheetState extends State<GiftSheet> {
               const SizedBox(height: 8),
               UiText(_status!,
                   key: const ValueKey('gift-status'),
-                  style: TextStyle(fontSize: 13, color: _warn ? NymbotColors.danger : null)),
+                  style: TextStyle(fontSize: NymType.md, color: _warn ? Theme.of(context).danger : null)),
             ],
             const SizedBox(height: 12),
             Wrap(
@@ -485,7 +485,7 @@ class _RedeemGiftSheetState extends State<RedeemGiftSheet> {
               const SizedBox(height: 6),
               UiText(_status!,
                   key: const ValueKey('redeem-status'),
-                  style: TextStyle(color: _warn ? NymbotColors.danger : null)),
+                  style: TextStyle(color: _warn ? Theme.of(context).danger : null)),
             ],
             const SizedBox(height: 12),
             FilledButton(

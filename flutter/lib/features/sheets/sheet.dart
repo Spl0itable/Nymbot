@@ -4,6 +4,7 @@ import '../desktop_layout.dart';
 import '../duo_rail.dart';
 import '../i18n/i18n.dart';
 import '../nym_glyph.dart';
+import '../../core/theme/theme.dart';
 
 Future<T?> showNymSheet<T>(
   BuildContext context,
@@ -56,7 +57,7 @@ class NymSheetDialog extends StatelessWidget {
         insetPadding: const EdgeInsets.all(24),
         clipBehavior: Clip.antiAlias,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(18)),
+          borderRadius: BorderRadius.all(Radius.circular(NymRadius.xl)),
         ),
         child: SizedBox(
           width: maxWidth,

@@ -4,6 +4,7 @@ import '../services/doc_library.dart';
 import '../services/doc_search.dart';
 import 'i18n/i18n.dart';
 import 'nym_glyph.dart';
+import '../core/theme/theme.dart';
 
 class DocTray extends StatelessWidget {
   const DocTray({super.key, required this.convId});
@@ -19,7 +20,7 @@ class DocTray extends StatelessWidget {
       builder: (context, _) {
         final docs = DocLibrary.instance.searchable(id);
         if (docs.isEmpty) return const SizedBox.shrink();
-        final hint = TextStyle(fontSize: 11.5, color: Theme.of(context).hintColor);
+        final hint = TextStyle(fontSize: NymType.sm, color: Theme.of(context).hintColor);
         return Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: Wrap(
@@ -33,7 +34,7 @@ class DocTray extends StatelessWidget {
                   avatar: const NymGlyph('search', size: 15),
                   label: Text(
                     '${d.name} · ${d.paged ? t('{n} pages', {'n': d.pages}) : t('{n} parts', {'n': d.pages})}',
-                    style: const TextStyle(fontSize: 12),
+                    style: const TextStyle(fontSize: NymType.sm),
                   ),
                   deleteButtonTooltipMessage: t('Remove from this chat'),
                   onDeleted: () => DocLibrary.instance.remove(id, d.id),
@@ -66,7 +67,7 @@ class DocUsageLine extends StatelessWidget {
         builder: (context, _) {
           final used = DocLibrary.instance.usageOf(messageId);
           if (used.isEmpty) return const SizedBox.shrink();
-          final hint = TextStyle(fontSize: 11.5, color: Theme.of(context).hintColor);
+          final hint = TextStyle(fontSize: NymType.sm, color: Theme.of(context).hintColor);
           return Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Column(

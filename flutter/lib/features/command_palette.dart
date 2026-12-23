@@ -175,7 +175,7 @@ class _PaletteState extends State<_Palette> {
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
           child: Text(row.group.toUpperCase(),
               style: TextStyle(
-                  fontSize: 10, letterSpacing: 1, color: theme.hintColor)),
+                  fontSize: NymType.xxs, letterSpacing: 1, color: theme.hintColor)),
         ));
       }
       children.add(ListTile(
@@ -199,7 +199,7 @@ class _PaletteState extends State<_Palette> {
                 child: Text(row.hint,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: theme.hintColor)),
+                    style: TextStyle(fontSize: NymType.xs, color: theme.hintColor)),
               ),
         onTap: () => _run(i),
       ));

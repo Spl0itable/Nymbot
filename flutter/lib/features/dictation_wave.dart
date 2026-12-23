@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../core/theme/theme.dart';
 
 class DictationWave extends StatelessWidget {
   const DictationWave({super.key, required this.levels, this.quiet = false});
@@ -62,7 +63,7 @@ class WavePainter extends CustomPainter {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(i * step, (size.height - h) / 2, bar, h),
-          const Radius.circular(1.5),
+          const Radius.circular(NymRadius.xs),
         ),
         paint,
       );

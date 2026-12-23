@@ -4,6 +4,7 @@ import '../../app.dart';
 import '../i18n/i18n.dart';
 import '../purchase_policy.dart';
 import 'sheet.dart';
+import '../../core/theme/theme.dart';
 
 Future<void> showAnonSheet(BuildContext context) => showNymSheet<void>(
       context,
@@ -127,7 +128,7 @@ class _AnonSheetState extends State<_AnonSheet> {
               'every reply, travels under a throwaway key generated on this '
               'device. Credits move across as blind vouchers Nymbot signs without '
               'seeing, so its own records cannot link the two.'),
-              style: TextStyle(fontSize: 12),
+              style: TextStyle(fontSize: NymType.sm),
             ),
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -138,7 +139,7 @@ class _AnonSheetState extends State<_AnonSheet> {
                   t('A repository you use in one still sends its access token with each request, never stored, and that token can tell the forge and Nymbot which account it belongs to.'),
                 ].join(' '),
                 key: const ValueKey('anon-limits'),
-                style: const TextStyle(fontSize: 12),
+                style: const TextStyle(fontSize: NymType.sm),
               ),
             ),
             Padding(
@@ -150,7 +151,7 @@ class _AnonSheetState extends State<_AnonSheet> {
                         'to chats started after it is turned on, and to this '
                         'one only while nothing has been sent in it.'),
                 key: const ValueKey('anon-this-chat'),
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                style: const TextStyle(fontSize: NymType.sm, fontWeight: FontWeight.w600),
               ),
             ),
             if (!(app.current?.anon ?? false) && !app.canFlipAnon)
@@ -169,7 +170,7 @@ class _AnonSheetState extends State<_AnonSheet> {
               contentPadding: EdgeInsets.zero,
               value: app.anon.enabled,
               title: Text(t('Route new chats through a throwaway key'),
-                  style: TextStyle(fontSize: 13)),
+                  style: TextStyle(fontSize: NymType.md)),
               onChanged: (v) async {
                 await app.setAnonEnabled(v);
                 if (mounted) setState(() {});
@@ -183,12 +184,12 @@ class _AnonSheetState extends State<_AnonSheet> {
                   creditPurchasesDisabled
                       ? t('Keep it filled automatically')
                       : t('Keep it topped up automatically'),
-                  style: const TextStyle(fontSize: 13)),
+                  style: const TextStyle(fontSize: NymType.md)),
               subtitle: Text(
                 t('When the throwaway key runs low, move credits across without '
                     'asking. Same blind vouchers, same unlinkability — it just '
                     'saves doing it by hand before every chat.'),
-                style: const TextStyle(fontSize: 11),
+                style: const TextStyle(fontSize: NymType.xs),
               ),
               onChanged: (v) async {
                 final messenger = ScaffoldMessenger.of(context);
@@ -262,21 +263,21 @@ class _AnonSheetState extends State<_AnonSheet> {
                         'standard': b.identity == null ? '–' : figure(b.identity),
                         'pro': b.identityPro == null ? '–' : figure(b.identityPro)
                       }),
-                  style: const TextStyle(fontSize: 12)),
+                  style: const TextStyle(fontSize: NymType.sm)),
               Text(
                   t('Throwaway key: {standard} Standard · {pro} Pro',
                       {
                         'standard': b.anon == null ? '–' : figure(b.anon),
                         'pro': b.anonPro == null ? '–' : figure(b.anonPro)
                       }),
-                  style: const TextStyle(fontSize: 12)),
+                  style: const TextStyle(fontSize: NymType.sm)),
               Text(
                   t('All anonymous keys, others as last used: {standard} Standard · {pro} Pro',
                       {
                         'standard': b.total == null ? '–' : figure(b.total),
                         'pro': b.totalPro == null ? '–' : figure(b.totalPro)
                       }),
-                  style: const TextStyle(fontSize: 12)),
+                  style: const TextStyle(fontSize: NymType.sm)),
               if (app.anon.heldCredits('standard') > 0 ||
                   app.anon.heldCredits('pro') > 0)
                 Text(
@@ -285,9 +286,9 @@ class _AnonSheetState extends State<_AnonSheet> {
                           'standard': figure(app.anon.heldCredits('standard')),
                           'pro': figure(app.anon.heldCredits('pro'))
                         }),
-                    style: const TextStyle(fontSize: 12)),
+                    style: const TextStyle(fontSize: NymType.sm)),
             ] else
-              Text(t('Checking balances…'), style: TextStyle(fontSize: 12)),
+              Text(t('Checking balances…'), style: TextStyle(fontSize: NymType.sm)),
             const SizedBox(height: 14),
             Row(
               children: [
@@ -322,7 +323,7 @@ class _AnonSheetState extends State<_AnonSheet> {
               t('Spends that many credits from your nym and mints the same value '
               'onto the throwaway key. Nymbot signs the vouchers blind, so it '
               'cannot match what it spent to what it later accepts.'),
-              style: TextStyle(fontSize: 11),
+              style: TextStyle(fontSize: NymType.xs),
             ),
             if (_status != null)
               Padding(
@@ -330,7 +331,7 @@ class _AnonSheetState extends State<_AnonSheet> {
                 child: Text(
                   _status!,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: NymType.sm,
                     color: _warn ? Theme.of(context).colorScheme.error : null,
                   ),
                 ),

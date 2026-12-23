@@ -2166,6 +2166,10 @@
                                     this.noteBranch(turn, s);
                                     continue;
                                 }
+                                if (s && s.kind === 'context') {
+                                    this.noteContext(turn, s);
+                                    continue;
+                                }
                                 if (s && s.kind === 'plan') {
                                     const plan = Chat.planOf(s.items);
                                     if (plan) turn.plan = plan;
@@ -2203,6 +2207,25 @@
                 }
             };
             tick().catch(() => { });
+        },
+
+        noteContext(turn, step) {
+            const tokens = Number(step && step.tokens);
+            if (!(tokens > 0)) return;
+            turn.context = { tokens, limit: Number(step.limit) > 0 ? Number(step.limit) : 0 };
+            if (this.conv && this.conv.id === turn.convId) this.refreshContextChip();
+        },
+
+        liveContext(use) {
+            if (!this.conv || !use) return null;
+            let live = null;
+            for (const turn of this.turnsIn(this.conv.id)) {
+                if (turn && turn.context && (!live || turn.context.tokens > live.tokens)) live = turn.context;
+            }
+            if (!live) return null;
+            const limit = live.limit || use.limit;
+            if (!(limit > 0)) return null;
+            return { tokens: live.tokens, limit, percent: Math.max(0, Math.min(100, Math.round(live.tokens * 100 / limit))) };
         },
 
         noteBranch(turn, step) {
@@ -3745,6 +3768,7 @@
             if (!turn) return;
             const had = this.turns.get(turn.id) === turn;
             if (had) this.turns.delete(turn.id);
+            if (had && turn.context && this.conv && this.conv.id === turn.convId) this.contextChipSoon();
             if (had && window.NymbotRuns) window.NymbotRuns.settled(turn);
             if (window.NymbotTasks) window.NymbotTasks.ended(this, turn);
             if (had && turn.eventId) {
@@ -5848,12 +5872,18 @@
             try { use = this.contextNow(); } catch (_) { use = null; }
             chip.hidden = !use;
             if (!use) return;
-            chip.querySelector('.context-meter-label').textContent = t('Context') + ' ' + num(use.percent) + '%';
+            const live = this.liveContext(use);
+            const percent = live ? live.percent : use.percent;
+            chip.querySelector('.context-meter-label').textContent = t('Context') + ' ' + num(percent) + '%';
             chip.classList.toggle('is-active', use.size !== 'standard' || !!use.summary);
-            chip.classList.toggle('is-full', use.percent >= CONTEXT_FULL);
-            chip.classList.toggle('is-over', use.percent >= 90);
+            chip.classList.toggle('is-live', !!live);
+            chip.classList.toggle('is-full', percent >= CONTEXT_FULL);
+            chip.classList.toggle('is-over', percent >= 90);
+            chip.title = live
+                ? t('While this job runs, the model is reading about {n} tokens: the chat plus the files and tool results it has gathered.', { n: num(live.tokens) })
+                : t('What this chat sends to the model, and how much of it');
             const fill = $('contextMeterFill');
-            if (fill) fill.style.width = Math.max(0, Math.min(100, use.percent)) + '%';
+            if (fill) fill.style.width = percent + '%';
         },
 
         contextChipSoon() {
@@ -5897,7 +5927,10 @@
             bar.appendChild(free);
             const total = t('{used} of {limit} tokens ({percent}%)', { used: num(use.used), limit: num(use.limit), percent: num(use.percent) });
             bar.setAttribute('aria-label', total);
-            $('ctxTotal').textContent = total;
+            const live = this.liveContext(use);
+            $('ctxTotal').textContent = live
+                ? t('This job is reading about {used} of {limit} tokens ({percent}%) right now. The parts below are what your next message sends: {total}', { used: num(live.tokens), limit: num(live.limit), percent: num(live.percent), total })
+                : total;
             const outside = $('ctxOutside');
             outside.hidden = !use.outside;
             outside.textContent = use.outside === 1
@@ -6015,6 +6048,8 @@
             const rail = $('toolbarRail');
             const list = $('chipMenuList');
             if (!rail || !list) return;
+            const head = $('modalChipMenu') && $('modalChipMenu').querySelector('h2');
+            if (head) head.textContent = t('This chat');
             const chips = [...rail.querySelectorAll('.chip')].filter(c => !c.hidden);
             const on = chips.filter(c => c.classList.contains('is-active'));
             const off = chips.filter(c => !c.classList.contains('is-active'));
@@ -6146,10 +6181,82 @@
             rail.scrollLeft = left;
         },
 
+        repoBarCompact() {
+            return !!(window.matchMedia && window.matchMedia('(max-width: 599px)').matches);
+        },
+
+        repoName(r) {
+            return (r.label || r.repo) + (r.branch ? '@' + r.branch : '');
+        },
+
+        renderRepoPill(repos) {
+            const pill = $('repoPill');
+            if (!pill) return;
+            this._pillRepos = repos;
+            pill.textContent = '';
+            if (!repos.length || !this.repoBarCompact()) {
+                pill.hidden = true;
+                return;
+            }
+            pill.hidden = false;
+            pill.appendChild(Icons.node('branch', { size: 11 }));
+            const label = repos.length === 1 ? this.repoName(repos[0]) : t('{n} repos', { n: num(repos.length) });
+            pill.appendChild(el('span', 'repo-pill-label', label));
+            if (repos.some(r => r.allowWrites)) {
+                const w = el('span', 'chip-writes');
+                w.appendChild(Icons.node('pencil', { size: 10 }));
+                pill.appendChild(w);
+            }
+            pill.title = repos.length === 1 ? repos[0].repo : t('{n} repositories in this chat', { n: num(repos.length) });
+        },
+
+        openRepoPill() {
+            const repos = this._pillRepos || [];
+            const list = $('chipMenuList');
+            const modal = $('modalChipMenu');
+            if (!list || !modal || !repos.length) return;
+            modal.querySelector('h2').textContent = t('Repositories in this chat');
+            list.innerHTML = '';
+            for (const r of repos) {
+                const own = (this.conv.repoIds || []).includes(r.id);
+                const row = el('div', 'repo-pill-row');
+                row.dataset.repo = r.id;
+                row.appendChild(Icons.node(r.allowWrites ? 'pencil' : 'branch', { size: 14 }));
+                const text = el('span', 'chip-menu-label');
+                text.appendChild(el('span', 'repo-pill-name', this.repoName(r)));
+                text.appendChild(el('span', 'repo-pill-sub', !own ? t('From the workspace') : (r.allowWrites ? t('Nymbot can write here') : t('Read only'))));
+                row.appendChild(text);
+                if (own) {
+                    const x = el('button', 'icon-btn repo-pill-remove');
+                    x.type = 'button';
+                    x.setAttribute('aria-label', t('Remove {repo} from this chat', { repo: r.repo }));
+                    x.appendChild(Icons.node('close', { size: 14 }));
+                    x.addEventListener('click', () => {
+                        this.closeModals();
+                        this.conv = this.patchCurrent({ repoIds: (this.conv.repoIds || []).filter(id => id !== r.id) });
+                        this.refreshToolbar();
+                    });
+                    row.appendChild(x);
+                }
+                list.appendChild(row);
+            }
+            const settings = el('button', 'chip-menu-item');
+            settings.type = 'button';
+            settings.appendChild(el('span', 'chip-menu-label', t('Repository settings')));
+            settings.addEventListener('click', () => {
+                this.closeModals();
+                this.openRepos();
+            });
+            list.appendChild(settings);
+            this.openModal('modalChipMenu');
+        },
+
         renderContextBar(repos, persona, hasSystem) {
             const bar = $('contextBar');
             bar.innerHTML = '';
             const chips = [];
+            this.renderRepoPill(repos);
+            if (this.repoBarCompact()) repos = [];
             for (const r of repos) {
                 const chip = el('button', 'context-chip is-repo');
                 chip.type = 'button';
@@ -8359,6 +8466,8 @@
                 if (window.ResizeObserver) new ResizeObserver(() => this.updateConvFade()).observe(list);
                 window.addEventListener('resize', () => this.updateConvFade());
                 window.addEventListener('resize', () => this.railFadeSoon());
+                const narrow = window.matchMedia ? window.matchMedia('(max-width: 599px)') : null;
+                if (narrow && narrow.addEventListener) narrow.addEventListener('change', () => { if (this.conv) this.refreshToolbar(); });
                 const rail = $('toolbarRail');
                 if (rail) rail.addEventListener('scroll', () => this.railFade(), { passive: true });
             }
@@ -12649,6 +12758,7 @@
                 'open-pinned': () => this.openPinned(),
                 'cycle-effort': () => this.cycleEffort(),
                 'open-context': () => this.openContext(),
+                'open-repo-pill': () => this.openRepoPill(),
                 'context-size': (target) => this.setContextSize(target.dataset.size),
                 'context-compact': () => this.compactNow(),
                 'open-memory': () => this.openMemory(),

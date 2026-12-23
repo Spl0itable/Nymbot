@@ -204,8 +204,8 @@ class RunOutputView extends StatelessWidget {
           final r = controller.result;
           if (status == null && r == null) return const SizedBox.shrink();
           final theme = Theme.of(context);
-          final hint = TextStyle(fontSize: 11, color: theme.hintColor);
-          const mono = TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 12);
+          final hint = TextStyle(fontSize: NymType.xs, color: theme.hintColor);
+          const mono = TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: NymType.sm);
           final danger = mono.copyWith(color: theme.colorScheme.error);
           if (r == null) {
             return Padding(
@@ -232,7 +232,7 @@ class RunOutputView extends StatelessWidget {
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               border: Border.all(color: r.error != null ? theme.colorScheme.error : theme.dividerColor),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(NymRadius.md),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -244,7 +244,7 @@ class RunOutputView extends StatelessWidget {
                       if (!DetachedRuns.of(context)) TextButton(
                         onPressed: () =>
                             RunOutputs.toComposer.value = RunOutputs.composerText(r, server: server),
-                        child: Text(t('Send output to Nymbot'), style: const TextStyle(fontSize: 12)),
+                        child: Text(t('Send output to Nymbot'), style: const TextStyle(fontSize: NymType.sm)),
                       ),
                       IconButton(
                         icon: const NymGlyph('close', size: 15),
@@ -293,7 +293,7 @@ class RunOutputView extends StatelessWidget {
                       child: TextButton(
                         key: const ValueKey('server-run-again'),
                         onPressed: () => onMoreTime!(longer),
-                        child: Text(t('Run again with more time'), style: const TextStyle(fontSize: 12)),
+                        child: Text(t('Run again with more time'), style: const TextStyle(fontSize: NymType.sm)),
                       ),
                     ),
                 const SizedBox(height: 4),
@@ -312,8 +312,8 @@ class RunOutputView extends StatelessWidget {
       );
 
   Widget _table(BuildContext context, SandboxTable table) {
-    const mono = TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 11.5);
-    final hint = TextStyle(fontSize: 11, color: Theme.of(context).hintColor);
+    const mono = TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: NymType.sm);
+    final hint = TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

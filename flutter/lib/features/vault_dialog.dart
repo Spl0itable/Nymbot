@@ -211,7 +211,7 @@ class _VaultDialogState extends State<VaultDialog> {
                 ],
               ),
             ),
-          Text(_intro, style: const TextStyle(fontSize: 13)),
+          Text(_intro, style: const TextStyle(fontSize: NymType.md)),
           if (_asksCurrent)
             _field(const ValueKey('vault-current'), _current,
                 widget.action == VaultAction.change
@@ -233,7 +233,7 @@ class _VaultDialogState extends State<VaultDialog> {
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: UiText(_error!,
-                  style: const TextStyle(color: NymbotColors.danger, fontSize: 12)),
+                  style: TextStyle(color: Theme.of(context).danger, fontSize: NymType.sm)),
             ),
         ],
       ),
@@ -244,7 +244,7 @@ class _VaultDialogState extends State<VaultDialog> {
         ),
         FilledButton(
           style: danger
-              ? FilledButton.styleFrom(backgroundColor: NymbotColors.danger)
+              ? FilledButton.styleFrom(backgroundColor: Theme.of(context).danger)
               : null,
           onPressed: _busy ? null : _submit,
           child: _busy

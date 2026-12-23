@@ -264,7 +264,7 @@ class _TranscriptViewState extends State<TranscriptView> {
       final say = transcriptEntryLine(tx.entries.last);
       WidgetsBinding.instance.addPostFrameCallback((_) => _announce(say));
     }
-    final faint = TextStyle(fontSize: 11.5, color: theme.hintColor);
+    final faint = TextStyle(fontSize: NymType.sm, color: theme.hintColor);
     return Column(
       key: const ValueKey('transcript-sheet'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -318,7 +318,7 @@ class _TranscriptViewState extends State<TranscriptView> {
             children: [
               Text(head.title,
                   key: const ValueKey('transcript-label'),
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  style: const TextStyle(fontSize: NymType.base, fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 18,
@@ -333,7 +333,7 @@ class _TranscriptViewState extends State<TranscriptView> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(k, style: faint),
-                          Text(v, key: ValueKey('transcript-fact-$k'), style: const TextStyle(fontSize: 13)),
+                          Text(v, key: ValueKey('transcript-fact-$k'), style: const TextStyle(fontSize: NymType.md)),
                         ],
                       ),
                     ),
@@ -350,7 +350,7 @@ class _TranscriptViewState extends State<TranscriptView> {
               Container(
                 decoration: BoxDecoration(
                   border: Border.all(color: theme.dividerColor),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(NymRadius.lg),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -373,10 +373,10 @@ class _TranscriptViewState extends State<TranscriptView> {
     final when = '+${TaskTranscript.rel((e['t'] as int) - tx.startedAt)}';
     final line = transcriptEntryLine(e);
     final color = switch (type) {
-      'error' => NymbotColors.danger,
+      'error' => Theme.of(context).danger,
       'retry' => theme.lightning,
       'state' || 'omitted' || 'cost' => theme.hintColor,
-      'end' when e['state'] == 'failed' => NymbotColors.danger,
+      'end' when e['state'] == 'failed' => Theme.of(context).danger,
       _ => null,
     };
     return Semantics(
@@ -396,7 +396,7 @@ class _TranscriptViewState extends State<TranscriptView> {
             Expanded(
               child: Text(line,
                   style: TextStyle(
-                      fontSize: 13,
+                      fontSize: NymType.md,
                       color: color,
                       fontWeight: type == 'start' || type == 'end' ? FontWeight.w600 : null,
                       fontStyle: type == 'omitted' ? FontStyle.italic : null)),

@@ -8,6 +8,7 @@ import 'purchase_policy.dart';
 import 'server_run_artifacts.dart';
 import 'sheets/credits_sheet.dart';
 import 'sheets/sheet.dart';
+import '../core/theme/theme.dart';
 
 Future<void> showSiteCheckSheet(BuildContext context) =>
     showNymSheet<void>(context, (_) => const SiteCheckSheet());
@@ -89,7 +90,7 @@ class _SiteCheckSheetState extends State<SiteCheckSheet> {
     final theme = Theme.of(context);
     final app = AppScope.of(context);
     final info = app.siteCheck;
-    final hint = TextStyle(fontSize: 12, color: theme.hintColor);
+    final hint = TextStyle(fontSize: NymType.sm, color: theme.hintColor);
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
       child: SingleChildScrollView(
@@ -118,13 +119,13 @@ class _SiteCheckSheetState extends State<SiteCheckSheet> {
             Text(
               t('Up to {credits} Pro credits', {'credits': ServerRuns.credits(_max(info))}),
               key: const ValueKey('site-check-price'),
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: NymType.base, fontWeight: FontWeight.w600),
             ),
             if (_status != null) ...[
               const SizedBox(height: 8),
               Text(_status!,
                   key: const ValueKey('site-check-status'),
-                  style: TextStyle(fontSize: 12, color: _warn ? theme.colorScheme.error : theme.hintColor)),
+                  style: TextStyle(fontSize: NymType.sm, color: _warn ? theme.colorScheme.error : theme.hintColor)),
             ],
             const SizedBox(height: 12),
             Row(

@@ -37,7 +37,7 @@ class ApprovalCostLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final hint = TextStyle(fontSize: 12, color: theme.hintColor);
+    final hint = TextStyle(fontSize: NymType.sm, color: theme.hintColor);
     String fmt(double v) => creditAmount(v, cost.metered);
     final low = fmt(cost.low);
     final top = fmt(cost.max);
@@ -63,7 +63,7 @@ class ApprovalCostLine extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(range, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          Text(range, style: const TextStyle(fontSize: NymType.sm, fontWeight: FontWeight.w600)),
           if (have != null)
             Text(
               cost.pro
@@ -71,7 +71,7 @@ class ApprovalCostLine extends StatelessWidget {
                   : t('You have {n} Standard credits', {'n': creditAmount(have, true)}),
               style: hint,
             ),
-          if (warn != null) Text(warn, key: const ValueKey('approval-cost-warn'), style: TextStyle(fontSize: 12, color: tone)),
+          if (warn != null) Text(warn, key: const ValueKey('approval-cost-warn'), style: TextStyle(fontSize: NymType.sm, color: tone)),
           if (budget != null) Text(budget, key: const ValueKey('approval-cost-budget'), style: hint),
           if (warn != null && !creditPurchasesDisabled && !_anon(context))
             Padding(
@@ -122,7 +122,7 @@ class _PendingToolCardState extends State<PendingToolCard> {
         border: Border.all(
           color: settled ? theme.dividerColor : theme.colorScheme.primary,
         ),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(NymRadius.md),
       ),
       child: Opacity(
         opacity: settled ? 0.75 : 1,
@@ -139,8 +139,8 @@ class _PendingToolCardState extends State<PendingToolCard> {
     ];
     if (files.isEmpty) return null;
     final theme = Theme.of(context);
-    final hint = TextStyle(fontSize: 12, color: theme.hintColor);
-    const mono = TextStyle(fontSize: 11, fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback);
+    final hint = TextStyle(fontSize: NymType.sm, color: theme.hintColor);
+    const mono = TextStyle(fontSize: NymType.xs, fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback);
     final branch = '${raw['branch'] ?? ''}';
     final shown = files.take(ServerRuns.stagedShown).toList();
     final more = ((raw['more'] as num?)?.toInt() ?? 0) + files.length - shown.length;
@@ -175,7 +175,7 @@ class _PendingToolCardState extends State<PendingToolCard> {
             child: Text(
               t("You haven't reviewed these staged changes. If you allow this run, they go to the server with it."),
               key: const ValueKey('server-run-staged-warn'),
-              style: TextStyle(fontSize: 12, color: theme.colorScheme.error),
+              style: TextStyle(fontSize: NymType.sm, color: theme.colorScheme.error),
             ),
           ),
       ],
@@ -183,7 +183,7 @@ class _PendingToolCardState extends State<PendingToolCard> {
   }
 
   Widget _actions(BuildContext context, String state) {
-    final hint = TextStyle(fontSize: 12, color: Theme.of(context).hintColor);
+    final hint = TextStyle(fontSize: NymType.sm, color: Theme.of(context).hintColor);
     if (state == 'allowed') return Text(t('Allowed once.'), style: hint);
     if (state == 'denied') return Text(t('Declined. Nothing was run.'), style: hint);
     if (state == 'expired') return Text(t('Expired. Nothing was run.'), style: hint);
@@ -207,23 +207,23 @@ class _PendingToolCardState extends State<PendingToolCard> {
     final theme = Theme.of(context);
     final pending = widget.pending;
     final state = pending['state'] as String? ?? 'waiting';
-    final hint = TextStyle(fontSize: 12, color: theme.hintColor);
-    const mono = TextStyle(fontSize: 12, fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback);
+    final hint = TextStyle(fontSize: NymType.sm, color: theme.hintColor);
+    const mono = TextStyle(fontSize: NymType.sm, fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback);
     final steps = pending['steps'] is List ? (pending['steps'] as List).map((s) => '$s').toList() : const <String>[];
     return _frame(context, state != 'waiting', [
       Text(t('Nymbot wants to check a website in a headless browser'),
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          style: const TextStyle(fontSize: NymType.md, fontWeight: FontWeight.w600)),
       const SizedBox(height: 4),
       SelectableText('${pending['url'] ?? pending['command'] ?? ''}', key: const ValueKey('site-check-url'), style: mono),
       for (var i = 0; i < steps.length; i++)
-        Text('${i + 1}. ${steps[i]}', style: mono.copyWith(fontSize: 11)),
+        Text('${i + 1}. ${steps[i]}', style: mono.copyWith(fontSize: NymType.xs)),
       const SizedBox(height: 4),
       Text(t('Time limit: {time}', {'time': ServerRuns.minutes((pending['timeoutSec'] as num?)?.toInt() ?? 0)}), style: hint),
       if ((pending['surcharge'] as num? ?? 0) > 1)
         ...serverRunSurchargeLines(context, (pending['creditsPerMinute'] as num?)?.toDouble() ?? 0),
       Text(
         t('Up to {credits} Pro credits', {'credits': ServerRuns.credits((pending['maxCredits'] as num?)?.toDouble() ?? 0)}),
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        style: const TextStyle(fontSize: NymType.sm, fontWeight: FontWeight.w600),
       ),
       const SizedBox(height: 6),
       _actions(context, state),
@@ -240,14 +240,14 @@ class _PendingToolCardState extends State<PendingToolCard> {
     final timeout = (pending['timeoutSec'] as num?)?.toInt() ?? 0;
     final credits = (pending['maxCredits'] as num?)?.toDouble() ?? 0;
     final repo = '${pending['repo'] ?? ''}';
-    final hint = TextStyle(fontSize: 12, color: theme.hintColor);
+    final hint = TextStyle(fontSize: NymType.sm, color: theme.hintColor);
     final staged = _staged(context, pending['staged']);
     return _frame(context, state != 'waiting', [
       Text(
         pending['team'] == true
             ? t('The team lead wants to run a command on a Nymbot server')
             : t('Nymbot wants to run a command on a Nymbot server'),
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        style: const TextStyle(fontSize: NymType.md, fontWeight: FontWeight.w600),
       ),
       const SizedBox(height: 4),
       if (repo.isNotEmpty) Text(t('Repository: {repo}', {'repo': repo}), style: hint),
@@ -259,7 +259,7 @@ class _PendingToolCardState extends State<PendingToolCard> {
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
           border: Border.all(color: theme.dividerColor),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(NymRadius.sm),
         ),
         child: SingleChildScrollView(
           child: SingleChildScrollView(
@@ -268,7 +268,7 @@ class _PendingToolCardState extends State<PendingToolCard> {
               '${pending['command'] ?? ''}',
               key: const ValueKey('server-run-command'),
               style: const TextStyle(
-                  fontSize: 12, fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback),
+                  fontSize: NymType.sm, fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback),
             ),
           ),
         ),
@@ -279,7 +279,7 @@ class _PendingToolCardState extends State<PendingToolCard> {
         ...serverRunSurchargeLines(context, (pending['creditsPerMinute'] as num?)?.toDouble() ?? 0),
       Text(
         t('Up to {credits} Pro credits', {'credits': ServerRuns.credits(credits)}),
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        style: const TextStyle(fontSize: NymType.sm, fontWeight: FontWeight.w600),
       ),
       ?staged,
       const SizedBox(height: 6),
@@ -308,7 +308,7 @@ class _PendingToolCardState extends State<PendingToolCard> {
         border: Border.all(
           color: settled ? theme.dividerColor : theme.colorScheme.primary,
         ),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(NymRadius.md),
       ),
       child: Opacity(
         opacity: settled ? 0.75 : 1,
@@ -321,7 +321,7 @@ class _PendingToolCardState extends State<PendingToolCard> {
                       {'tool': '${pending['tool']}', 'connector': '${pending['connector']}'})
                   : t('Nymbot wants to run {tool} on {connector}',
                       {'tool': '${pending['tool']}', 'connector': '${pending['connector']}'}),
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: NymType.md, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 4),
             ConstrainedBox(
@@ -330,7 +330,7 @@ class _PendingToolCardState extends State<PendingToolCard> {
                 child: SelectableText(
                   shown,
                   style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: NymType.sm,
                       fontFamily: kMonoFamily,
                       fontFamilyFallback: kMonoFallback,
                       color: theme.hintColor),
@@ -344,7 +344,7 @@ class _PendingToolCardState extends State<PendingToolCard> {
                     Expanded(
                       child: Text(
                         t('… {n} more characters', {'n': hidden}),
-                        style: TextStyle(fontSize: 12, color: theme.hintColor),
+                        style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
                       ),
                     )
                   else
@@ -360,7 +360,7 @@ class _PendingToolCardState extends State<PendingToolCard> {
               const SizedBox(height: 4),
               Text(
                 t('The connector marks this tool as able to change or delete things.'),
-                style: TextStyle(fontSize: 12, color: theme.colorScheme.error),
+                style: TextStyle(fontSize: NymType.sm, color: theme.colorScheme.error),
               ),
             ],
             if (pending['readOnly'] != true) ...[
@@ -368,18 +368,18 @@ class _PendingToolCardState extends State<PendingToolCard> {
               Text(
                 t('Can\'t be undone from Nymbot'),
                 key: const ValueKey('pending-final'),
-                style: TextStyle(fontSize: 12, color: theme.hintColor),
+                style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
               ),
             ],
             const SizedBox(height: 6),
             if (state == 'allowed')
-              Text(t('Allowed once.'), style: TextStyle(fontSize: 12, color: theme.hintColor))
+              Text(t('Allowed once.'), style: TextStyle(fontSize: NymType.sm, color: theme.hintColor))
             else if (state == 'denied')
               Text(t('Denied. Nothing was run.'),
-                  style: TextStyle(fontSize: 12, color: theme.hintColor))
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor))
             else if (state == 'expired')
               Text(t('Expired. Nothing was run.'),
-                  style: TextStyle(fontSize: 12, color: theme.hintColor))
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor))
             else ...[
               if (widget.cost != null) ApprovalCostLine(cost: widget.cost!),
               Wrap(

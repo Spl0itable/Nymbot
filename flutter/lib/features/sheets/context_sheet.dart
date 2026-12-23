@@ -10,12 +10,10 @@ import 'sheet.dart';
 
 const contextParts = ['system', 'standing', 'summary', 'messages', 'files', 'message', 'extras'];
 
-const _lightHues = [0xFF257DE0, 0xFFF47230, 0xFF00B894, 0xFFF2A600, 0xFFEE7FAC, 0xFF008A17, 0xFF6A4CE2];
-const _darkHues = [0xFF338CED, 0xFFE76624, 0xFF00A888, 0xFFD28E05, 0xFFE24D8B, 0xFF0AAC23, 0xFF9887EF];
-
 Color contextPartColor(BuildContext context, String part) {
-  final at = contextParts.indexOf(part).clamp(0, contextParts.length - 1);
-  return Color((Theme.of(context).brightness == Brightness.dark ? _darkHues : _lightHues)[at]);
+  final p = Theme.of(context).nym;
+  final hues = [p.series1, p.series2, p.series3, p.series4, p.series5, p.series6, p.series7];
+  return hues[contextParts.indexOf(part).clamp(0, contextParts.length - 1)];
 }
 
 String contextPartLabel(String part) => switch (part) {
@@ -49,22 +47,24 @@ String contextSizeHint(Map<String, dynamic>? pricing, String size) {
 }
 
 Color contextLevelColor(BuildContext context, int percent) {
-  if (percent >= 90) return NymbotColors.danger;
+  if (percent >= 90) return Theme.of(context).danger;
   if (percent >= 70) return Theme.of(context).lightning;
   return Theme.of(context).colorScheme.primary;
 }
 
 class ContextMeter extends StatelessWidget {
-  const ContextMeter({super.key, required this.use, required this.onTap});
+  const ContextMeter({super.key, required this.use, required this.onTap, this.live});
 
   final ContextUse use;
   final VoidCallback onTap;
+  final ({int tokens, int limit, int percent})? live;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final level = contextLevelColor(context, use.percent);
-    final label = '${t('Context')} ${use.percent}%';
+    final percent = live?.percent ?? use.percent;
+    final level = contextLevelColor(context, percent);
+    final label = '${t('Context')} $percent%';
     return Semantics(
       button: true,
       label: label,
@@ -87,7 +87,7 @@ class ContextMeter extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(NymRadius.pill),
                       child: SizedBox(
                         width: 28,
                         height: 4,
@@ -95,7 +95,7 @@ class ContextMeter extends StatelessWidget {
                           color: level.withValues(alpha: 0.25),
                           child: FractionallySizedBox(
                             alignment: AlignmentDirectional.centerStart,
-                            widthFactor: (use.percent / 100).clamp(0.0, 1.0),
+                            widthFactor: (percent / 100).clamp(0.0, 1.0),
                             child: ColoredBox(color: level),
                           ),
                         ),
@@ -103,7 +103,7 @@ class ContextMeter extends StatelessWidget {
                     ),
                     const SizedBox(width: 6),
                     Text(label,
-                        style: TextStyle(fontSize: 11, color: theme.hintColor)),
+                        style: TextStyle(fontSize: NymType.xs, color: theme.hintColor)),
                   ],
                 ),
               ),
@@ -132,7 +132,7 @@ class ContextSplit extends StatelessWidget {
       label: t('{used} of {limit} tokens ({percent}%)',
           {'used': figure(use.used), 'limit': figure(use.limit), 'percent': use.percent}),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(NymRadius.pill),
         child: SizedBox(
           height: 8,
           child: ColoredBox(
@@ -203,7 +203,8 @@ class _ContextSheetState extends State<_ContextSheet> {
     final theme = Theme.of(context);
     final conv = app.current;
     final use = app.contextUse(widget.draft);
-    final hint = TextStyle(fontSize: 12, color: theme.hintColor);
+    final live = app.liveContext(use);
+    final hint = TextStyle(fontSize: NymType.sm, color: theme.hintColor);
     final size = ChatEngine.contextSizeOf(conv);
     final compact = app.compactState(conv);
     final summary = ChatEngine.summaryOf(app.messages);
@@ -222,15 +223,24 @@ class _ContextSheetState extends State<_ContextSheet> {
             Text(t('Context'), style: theme.textTheme.titleMedium),
             const SizedBox(height: 6),
             Text(t('How much of this chat Nymbot reads before it answers. This is an estimate.'),
-                style: const TextStyle(fontSize: 13)),
+                style: const TextStyle(fontSize: NymType.md)),
             const SizedBox(height: 12),
             ContextSplit(use: use),
             const SizedBox(height: 6),
+            if (live != null) ...[
+              Text(
+                t('This job is reading about {used} of {limit} tokens ({percent}%) right now. The parts below are what your next message sends.',
+                    {'used': figure(live.tokens), 'limit': figure(live.limit), 'percent': live.percent}),
+                key: const ValueKey('context-live'),
+                style: const TextStyle(fontSize: NymType.md, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+            ],
             Text(
               t('{used} of {limit} tokens ({percent}%)',
                   {'used': figure(use.used), 'limit': figure(use.limit), 'percent': use.percent}),
               key: const ValueKey('context-total'),
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: NymType.md, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             for (final p in contextParts)
@@ -243,14 +253,14 @@ class _ContextSheetState extends State<_ContextSheet> {
                       height: 10,
                       decoration: BoxDecoration(
                         color: contextPartColor(context, p),
-                        borderRadius: BorderRadius.circular(3),
+                        borderRadius: BorderRadius.circular(NymRadius.xs),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Expanded(child: Text(contextPartLabel(p), style: const TextStyle(fontSize: 13))),
+                    Expanded(child: Text(contextPartLabel(p), style: const TextStyle(fontSize: NymType.md))),
                     const SizedBox(width: 8),
                     Text(figure(use.parts[p] ?? 0),
-                        key: ValueKey('context-tokens-$p'), style: const TextStyle(fontSize: 13)),
+                        key: ValueKey('context-tokens-$p'), style: const TextStyle(fontSize: NymType.md)),
                   ],
                 ),
               ),
@@ -266,7 +276,7 @@ class _ContextSheetState extends State<_ContextSheet> {
             ],
             if (app.contextSizesKnown) ...[
               const SizedBox(height: 16),
-              Text(t('How much to read'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              Text(t('How much to read'), style: const TextStyle(fontSize: NymType.md, fontWeight: FontWeight.w600)),
               const SizedBox(height: 2),
               for (final s in ChatEngine.contextSizes)
                 ListTile(
@@ -311,9 +321,9 @@ class _ContextSheetState extends State<_ContextSheet> {
                 expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
                 shape: const Border(),
                 collapsedShape: const Border(),
-                title: Text(t('View summary'), style: const TextStyle(fontSize: 13)),
+                title: Text(t('View summary'), style: const TextStyle(fontSize: NymType.md)),
                 children: [
-                  SelectableText(summary.text, style: const TextStyle(fontSize: 13)),
+                  SelectableText(summary.text, style: const TextStyle(fontSize: NymType.md)),
                 ],
               ),
             ],

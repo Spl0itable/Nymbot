@@ -6,6 +6,7 @@ import '../purchase_policy.dart';
 import 'about_sheet.dart';
 import 'sheet.dart';
 import '../nym_glyph.dart';
+import '../../core/theme/theme.dart';
 
 const supportEmail = 'support@nymbot.ai';
 
@@ -324,7 +325,7 @@ class _HelpSheetState extends State<_HelpSheet> {
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
                   t('Nothing in the guide matches that. The knowledge base is fuller, or email us.'),
-                  style: TextStyle(fontSize: 12, color: theme.hintColor),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
                 ),
               ),
             for (final topic in topics)
@@ -335,12 +336,12 @@ class _HelpSheetState extends State<_HelpSheet> {
                   tilePadding: const EdgeInsets.symmetric(horizontal: 12),
                   title: Text(topic.title,
                       style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w600)),
+                          fontSize: NymType.base, fontWeight: FontWeight.w600)),
                   children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                       child: Text(topic.body,
-                          style: const TextStyle(fontSize: 13)),
+                          style: const TextStyle(fontSize: NymType.md)),
                     ),
                   ],
                 ),
@@ -352,7 +353,7 @@ class _HelpSheetState extends State<_HelpSheet> {
               t('Email us and say what you were doing when it went wrong. We '
                   'cannot read your chats — they are encrypted to keys we do not '
                   'hold — so the more you can tell us, the more we can help.'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 10),
             FilledButton.icon(

@@ -8,6 +8,7 @@ import 'i18n/i18n.dart';
 import 'purchase_policy.dart';
 import 'markdown_body.dart';
 import 'run_output.dart';
+import '../core/theme/theme.dart';
 
 Future<void> showSharedChat(BuildContext context, String link,
         {http.Client? client}) =>
@@ -117,7 +118,7 @@ class _SharedChatScreenState extends State<SharedChatScreen> {
                           Text(
                             m['role'] == 'user' ? t('User') : 'Nymbot',
                             style: TextStyle(
-                                fontSize: 12,
+                                fontSize: NymType.sm,
                                 fontWeight: FontWeight.w600,
                                 color: m['role'] == 'user'
                                     ? theme.hintColor
@@ -135,7 +136,7 @@ class _SharedChatScreenState extends State<SharedChatScreen> {
                   Text(
                     t('Read-only copy. It was encrypted on the sender’s device, '
                         'and the key never left this link.'),
-                    style: TextStyle(fontSize: 11, color: theme.hintColor),
+                    style: TextStyle(fontSize: NymType.xs, color: theme.hintColor),
                   ),
                 ],
               ),

@@ -11,6 +11,7 @@ import 'server_run_artifacts.dart';
 import 'sheets/credits_sheet.dart';
 import 'sheets/sheet.dart';
 import 'nym_glyph.dart';
+import '../core/theme/theme.dart';
 
 typedef ServerRunChoice = ({int timeoutSec, bool withFiles, double maxCost});
 
@@ -71,7 +72,7 @@ class _ServerRunSheetState extends State<ServerRunSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final hint = TextStyle(fontSize: 12, color: theme.hintColor);
+    final hint = TextStyle(fontSize: NymType.sm, color: theme.hintColor);
     final changed = widget.changed;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -88,9 +89,9 @@ class _ServerRunSheetState extends State<ServerRunSheet> {
             ),
             const SizedBox(height: 12),
             Text(t('Image: {image}', {'image': widget.image.label}),
-                style: const TextStyle(fontSize: 13)),
+                style: const TextStyle(fontSize: NymType.md)),
             const SizedBox(height: 10),
-            Text(t('Time limit'), style: const TextStyle(fontSize: 12)),
+            Text(t('Time limit'), style: const TextStyle(fontSize: NymType.sm)),
             const SizedBox(height: 4),
             Wrap(
               spacing: 6,
@@ -112,7 +113,7 @@ class _ServerRunSheetState extends State<ServerRunSheet> {
                 value: _files,
                 onChanged: (on) => setState(() => _files = on),
                 title: Text(t('Include this chat\'s attached files'),
-                    style: const TextStyle(fontSize: 13)),
+                    style: const TextStyle(fontSize: NymType.md)),
                 subtitle: Text(
                     widget.fileCount == 1
                         ? t('1 file')
@@ -124,7 +125,7 @@ class _ServerRunSheetState extends State<ServerRunSheet> {
               Text(
                 t('The price has changed to {credits} Pro credits. Run it at that price?',
                     {'credits': ServerRuns.credits(_price)}),
-                style: TextStyle(fontSize: 12, color: theme.colorScheme.error),
+                style: TextStyle(fontSize: NymType.sm, color: theme.colorScheme.error),
               ),
             ],
             const SizedBox(height: 10),
@@ -132,7 +133,7 @@ class _ServerRunSheetState extends State<ServerRunSheet> {
               ...serverRunSurchargeLines(context, widget.image.creditsPerMinute),
             Text(
               t('Up to {credits} Pro credits', {'credits': ServerRuns.credits(_price)}),
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: NymType.base, fontWeight: FontWeight.w600),
             ),
             Text(t('You pay for the time it actually runs, never more than this.'), style: hint),
             const SizedBox(height: 12),

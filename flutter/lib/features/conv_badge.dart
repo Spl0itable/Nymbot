@@ -36,17 +36,17 @@ class UnreadBadge extends StatelessWidget {
         constraints: const BoxConstraints(minWidth: 16),
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
         decoration: BoxDecoration(
-          color: NymbotColors.lightning,
-          borderRadius: BorderRadius.circular(999),
+          color: Theme.of(context).lightning,
+          borderRadius: BorderRadius.circular(NymRadius.pill),
         ),
         child: Text(
           count > 99 ? '99+' : '$count',
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 10,
+            fontSize: NymType.xxs,
             height: 1.2,
             fontWeight: FontWeight.w600,
-            color: NymbotColors.bgDark,
+            color: Theme.of(context).nym.bg,
           ),
         ),
       ),
@@ -69,19 +69,19 @@ class _Pill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
       decoration: BoxDecoration(
         border: Border.all(color: color),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(NymRadius.pill),
       ),
       child: Text(
         label,
         textAlign: TextAlign.center,
         strutStyle: const StrutStyle(
-          fontSize: 10,
+          fontSize: NymType.xxs,
           height: 1.2,
           forceStrutHeight: true,
           leadingDistribution: TextLeadingDistribution.even,
         ),
         style: TextStyle(
-          fontSize: 10,
+          fontSize: NymType.xxs,
           height: 1.2,
           leadingDistribution: TextLeadingDistribution.even,
           color: color,

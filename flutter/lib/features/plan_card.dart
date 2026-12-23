@@ -5,6 +5,7 @@ import '../services/plan.dart';
 import 'i18n/i18n.dart';
 import 'nym_glyph.dart';
 import 'pending_tool_card.dart' show ApprovalCostLine;
+import '../core/theme/theme.dart';
 
 class PlanCard extends StatefulWidget {
   const PlanCard({super.key, required this.plan, this.onDecide, this.onRevise, this.cost});
@@ -265,7 +266,7 @@ class _PlanCardState extends State<PlanCard> {
     final open = state == 'waiting';
     final sendingAs = state == 'sending' ? '${p['sendingAs'] ?? ''}' : '';
     final mode = live ? _mode : '';
-    final hint = TextStyle(fontSize: 12, color: theme.hintColor);
+    final hint = TextStyle(fontSize: NymType.sm, color: theme.hintColor);
     final hours = Plan.hoursLeft(p).clamp(0, 24);
     final shown = Plan.itemsOf(p['approvedItems'] ?? p['items']);
     final groups = Plan.grouped(p['changes']);
@@ -281,7 +282,7 @@ class _PlanCardState extends State<PlanCard> {
         decoration: BoxDecoration(
           color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
           border: Border.all(color: live ? theme.colorScheme.primary : theme.dividerColor),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(NymRadius.md),
         ),
         child: Opacity(
           opacity: state == 'expired' || state == 'rejected' ? 0.8 : 1,
@@ -292,7 +293,7 @@ class _PlanCardState extends State<PlanCard> {
                 spacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text(t('Nymbot\'s plan'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  Text(t('Nymbot\'s plan'), style: const TextStyle(fontSize: NymType.md, fontWeight: FontWeight.w600)),
                   if (open)
                     Text(
                       hours <= 1
@@ -304,7 +305,7 @@ class _PlanCardState extends State<PlanCard> {
                 ],
               ),
               const SizedBox(height: 4),
-              Text('${p['summary'] ?? ''}', key: const ValueKey('plan-summary'), style: const TextStyle(fontSize: 14)),
+              Text('${p['summary'] ?? ''}', key: const ValueKey('plan-summary'), style: const TextStyle(fontSize: NymType.base)),
               if (mode == 'edit')
                 _editor(context, hint)
               else
@@ -316,7 +317,7 @@ class _PlanCardState extends State<PlanCard> {
                       for (var i = 0; i < shown.length; i++)
                         Padding(
                           padding: const EdgeInsets.only(top: 2),
-                          child: Text('${i + 1}. ${shown[i]}', key: ValueKey('plan-item-$i'), style: const TextStyle(fontSize: 13)),
+                          child: Text('${i + 1}. ${shown[i]}', key: ValueKey('plan-item-$i'), style: const TextStyle(fontSize: NymType.md)),
                         ),
                     ],
                   ),
@@ -329,7 +330,7 @@ class _PlanCardState extends State<PlanCard> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(g.target, key: ValueKey('plan-target-${g.target}'), style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
+                          Text(g.target, key: ValueKey('plan-target-${g.target}'), style: const TextStyle(fontSize: NymType.sm, fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback)),
                           for (final w in g.what)
                             Padding(
                               padding: const EdgeInsets.only(left: 12),

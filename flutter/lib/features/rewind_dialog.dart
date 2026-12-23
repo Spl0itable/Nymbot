@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/rewind.dart';
 import 'i18n/i18n.dart';
+import '../core/theme/theme.dart';
 
 class RewindDialog extends StatefulWidget {
   const RewindDialog({super.key, required this.count, required this.items});
@@ -74,7 +75,7 @@ class _RewindDialogState extends State<RewindDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final hint = TextStyle(fontSize: 12, color: theme.hintColor);
+    final hint = TextStyle(fontSize: NymType.sm, color: theme.hintColor);
     final lead = widget.count == 1
         ? t('This removes the 1 message after this one.')
         : t('This removes the {n} messages after this one.', {'n': widget.count});
@@ -96,7 +97,7 @@ class _RewindDialogState extends State<RewindDialog> {
                 final body = Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(d.label, style: const TextStyle(fontSize: 13)),
+                    Text(d.label, style: const TextStyle(fontSize: NymType.md)),
                     Text(d.note, style: hint),
                   ],
                 );

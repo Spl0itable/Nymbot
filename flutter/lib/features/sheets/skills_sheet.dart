@@ -119,7 +119,7 @@ class _SkillsSheetState extends State<SkillsSheet> {
     final about = Skills.describe(s);
     final on = attached == s.id;
     final at = own.indexWhere((x) => x.id == s.id);
-    final hint = TextStyle(fontSize: 11, color: theme.hintColor);
+    final hint = TextStyle(fontSize: NymType.xs, color: theme.hintColor);
     Widget act(String label, String key, VoidCallback? onTap, {String? semantics}) => TextButton(
           key: ValueKey('$key-${s.id}'),
           style: TextButton.styleFrom(minimumSize: const Size(44, 36), visualDensity: VisualDensity.compact),
@@ -133,7 +133,7 @@ class _SkillsSheetState extends State<SkillsSheet> {
       decoration: BoxDecoration(
         color: on ? theme.colorScheme.primary.withValues(alpha: 0.08) : null,
         border: Border.all(color: on ? theme.colorScheme.primary : theme.dividerColor),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(NymRadius.md),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -142,13 +142,13 @@ class _SkillsSheetState extends State<SkillsSheet> {
             spacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(name, style: const TextStyle(fontSize: 14)),
+              Text(name, style: const TextStyle(fontSize: NymType.base)),
               if (builtin) Text(t('Built-in'), style: hint),
-              if (on) Text(t('On in this chat'), style: TextStyle(fontSize: 11, color: theme.colorScheme.primary)),
+              if (on) Text(t('On in this chat'), style: TextStyle(fontSize: NymType.xs, color: theme.colorScheme.primary)),
             ],
           ),
           Text('/${Skills.slugOf(s)}',
-              style: TextStyle(fontSize: 12, fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, color: theme.colorScheme.primary)),
+              style: TextStyle(fontSize: NymType.sm, fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, color: theme.colorScheme.primary)),
           if (about.isNotEmpty) Text(about, style: hint),
           Wrap(
             children: [
@@ -197,7 +197,7 @@ class _SkillsSheetState extends State<SkillsSheet> {
             const SizedBox(height: 4),
             Text(
               t("Saved instructions. Run one on a message by typing / and its name, attach one to a chat so it applies to every message, or start a new chat with it. A skill's text is sent with the message, so it counts toward what the message costs."),
-              style: TextStyle(fontSize: 12, color: theme.hintColor),
+              style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -248,7 +248,7 @@ class _SkillsSheetState extends State<SkillsSheet> {
                   liveRegion: true,
                   child: UiText(_status!,
                       key: const ValueKey('skill-status'),
-                      style: TextStyle(fontSize: 12, color: _warn ? theme.colorScheme.error : theme.hintColor)),
+                      style: TextStyle(fontSize: NymType.sm, color: _warn ? theme.colorScheme.error : theme.hintColor)),
                 ),
               ),
             const SizedBox(height: 8),

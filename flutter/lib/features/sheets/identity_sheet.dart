@@ -115,13 +115,13 @@ class _IdentitySheetState extends State<_IdentitySheet> {
               identity.hasNsec
                   ? t('Your key lives on this device and nowhere else.')
                   : t('Your private key stays in your signer. This device asks it to sign and decrypt for you.'),
-              style: TextStyle(fontSize: 12),
+              style: TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 10),
             Text(
               t('Signed in with: {method}', {'method': signInMethodLabel(identity.method)}),
               key: const ValueKey('identity-method'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 14),
             Row(
@@ -155,13 +155,13 @@ class _IdentitySheetState extends State<_IdentitySheet> {
             const SizedBox(height: 4),
             Text(
               t('Shown here instead of the generated name. Only you see it: it syncs between your devices end-to-end encrypted, and is never published or sent to the model. Anonymous chats always show Anon.'),
-              style: const TextStyle(fontSize: 11),
+              style: const TextStyle(fontSize: NymType.xs),
             ),
             if (_nicknameStatus != null) ...[
               const SizedBox(height: 4),
               UiText(_nicknameStatus!,
                   style: TextStyle(
-                      fontSize: 12, color: Theme.of(context).colorScheme.primary)),
+                      fontSize: NymType.sm, color: Theme.of(context).colorScheme.primary)),
             ],
             const SizedBox(height: 14),
             _row(
@@ -191,14 +191,14 @@ class _IdentitySheetState extends State<_IdentitySheet> {
             Text(
               t('Both are the same key in two spellings, and both are safe to '
                   'share — they are how somebody addresses you.'),
-              style: const TextStyle(fontSize: 11),
+              style: const TextStyle(fontSize: NymType.xs),
             ),
             const SizedBox(height: 12),
             if (!identity.hasNsec) ...[
               Text(
                 t('There is no nsec on this device to back up or export: it never leaves your signer. Back up your key there.'),
                 key: const ValueKey('identity-no-nsec'),
-                style: const TextStyle(fontSize: 12),
+                style: const TextStyle(fontSize: NymType.sm),
               ),
               const SizedBox(height: 8),
               OutlinedButton(
@@ -251,7 +251,7 @@ class _IdentitySheetState extends State<_IdentitySheet> {
                   : t('Paste this into another device — or into Nymchat — so both '
                       'hold the same post-quantum key.'),
               style: TextStyle(
-                fontSize: 11,
+                fontSize: NymType.xs,
                 color: identity.rootLocked ? Theme.of(context).lightning : null,
               ),
             ),
@@ -345,7 +345,7 @@ class _IdentitySheetState extends State<_IdentitySheet> {
                 child: Text(
                   _status!,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: NymType.sm,
                     color: _warn ? Theme.of(context).colorScheme.error : null,
                   ),
                 ),
@@ -365,7 +365,7 @@ class _IdentitySheetState extends State<_IdentitySheet> {
                       'passphrase each time it opens.')
                   : t("Off. Add a passphrase so your saved key can't be read "
                       'from this device without unlocking.'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 8),
             if (!app.store.vault.enabled)
@@ -416,7 +416,7 @@ class _IdentitySheetState extends State<_IdentitySheet> {
               child: Text(t('Move my whole balance…')),
             ),
             TextButton(
-              style: TextButton.styleFrom(foregroundColor: NymbotColors.danger),
+              style: TextButton.styleFrom(foregroundColor: Theme.of(context).danger),
               onPressed: () => confirmDeleteAccount(context, app),
               child: Text(deleteAccountLabel()),
             ),
@@ -437,7 +437,7 @@ class _IdentitySheetState extends State<_IdentitySheet> {
                 'Continue with Google or Continue with Apple. The key stays yours: '
                 'Google and Apple only store an encrypted copy they cannot read '
                 'without the PIN.'),
-            style: const TextStyle(fontSize: 12),
+            style: const TextStyle(fontSize: NymType.sm),
           ),
         for (final store in app.keyBackups.stores) ...[
           const SizedBox(height: 8),
@@ -466,7 +466,7 @@ class _IdentitySheetState extends State<_IdentitySheet> {
             t('A passkey can hold an encrypted copy of this key too, with no '
                 'PIN. It syncs through your passkey provider, and Continue with '
                 'a passkey brings the key back on another device.'),
-            style: const TextStyle(fontSize: 12),
+            style: const TextStyle(fontSize: NymType.sm),
           ),
           const SizedBox(height: 8),
           PasskeyButton(
@@ -489,7 +489,7 @@ class _IdentitySheetState extends State<_IdentitySheet> {
               ? Text(_backupStatus!,
                   key: const ValueKey('backup-status'),
                   style: TextStyle(
-                      fontSize: 12, color: Theme.of(context).colorScheme.error))
+                      fontSize: NymType.sm, color: Theme.of(context).colorScheme.error))
               : BackupStatusLine(_backupStatus!, spin: _backupSpin),
         ],
       ];
@@ -683,14 +683,14 @@ class _IdentitySheetState extends State<_IdentitySheet> {
   Widget _row(String label, String value, {required List<Widget> actions}) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12)),
+          Text(label, style: const TextStyle(fontSize: NymType.sm)),
           Row(
             children: [
               Expanded(
                 child: SelectableText(
                   value,
                   maxLines: 2,
-                  style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 12),
+                  style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: NymType.sm),
                 ),
               ),
               ...actions,
@@ -746,7 +746,7 @@ class _IdentitySheetState extends State<_IdentitySheet> {
               onPressed: () => Navigator.pop(context, false),
               child: Text(t('Keep the current code'))),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: NymbotColors.danger),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).danger),
             onPressed: () => Navigator.pop(context, true),
             child: Text(t('Replace')),
           ),
@@ -767,7 +767,7 @@ class _IdentitySheetState extends State<_IdentitySheet> {
               onPressed: () => Navigator.pop(context, false),
               child: Text(t('Cancel'))),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: NymbotColors.danger),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).danger),
             onPressed: () => Navigator.pop(context, true),
             child: Text(t('Disconnect')),
           ),
@@ -828,7 +828,7 @@ Future<({bool ok, String message})?> moveWholeBalance(
         TextButton(
             onPressed: () => Navigator.pop(context), child: Text(t('Cancel'))),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: NymbotColors.danger),
+          style: FilledButton.styleFrom(backgroundColor: Theme.of(context).danger),
           onPressed: () => Navigator.pop(context, controller.text.trim()),
           child: Text(t('Move')),
         ),

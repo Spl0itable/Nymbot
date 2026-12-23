@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../core/utils/safe_url.dart';
 import 'i18n/i18n.dart';
+import '../core/theme/theme.dart';
 
 class SignerWait extends StatelessWidget {
   const SignerWait({super.key, required this.waiting, this.authUrl, this.child});
@@ -32,7 +33,7 @@ class SignerWait extends StatelessWidget {
                     key: const ValueKey('signer-wait'),
                     elevation: 4,
                     color: scheme.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(NymRadius.lg),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 10),

@@ -543,7 +543,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         children: [
           Row(
             children: [
-              NymGlyph('mic', size: 16, color: NymbotColors.danger),
+              NymGlyph('mic', size: 16, color: Theme.of(context).danger),
               const SizedBox(width: 6),
               Expanded(
                 child: Semantics(
@@ -552,7 +552,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     sending
                         ? t('Transcribing…')
                         : t('Listening… {time}', {'time': clock(spent)}),
-                    style: const TextStyle(fontSize: 12),
+                    style: const TextStyle(fontSize: NymType.sm),
                   ),
                 ),
               ),
@@ -560,7 +560,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 Text(
                   t('{time} left', {'time': clock(left)}),
                   key: const ValueKey('dictation-left'),
-                  style: TextStyle(fontSize: 12, color: theme.hintColor),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
                 ),
             ],
           ),
@@ -579,7 +579,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: Text(
                 t('No sound is coming in. Check your microphone.'),
                 key: const ValueKey('dictation-hint'),
-                style: TextStyle(fontSize: 12, color: NymbotColors.danger),
+                style: TextStyle(fontSize: NymType.sm, color: Theme.of(context).danger),
               ),
             ),
           Wrap(
@@ -1817,7 +1817,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               onPressed: () => Navigator.pop(ctx, false),
               child: Text(t('Cancel'))),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: NymbotColors.danger),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).danger),
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(t('Undo them')),
           ),
@@ -1863,7 +1863,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               onPressed: () => Navigator.pop(ctx, false),
               child: Text(t('Cancel'))),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: NymbotColors.danger),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).danger),
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(t('Close it')),
           ),
@@ -1927,7 +1927,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 child: Text(t('Cancel'))),
             FilledButton(
               style: danger
-                  ? FilledButton.styleFrom(backgroundColor: NymbotColors.danger)
+                  ? FilledButton.styleFrom(backgroundColor: Theme.of(context).danger)
                   : null,
               onPressed: () => Navigator.pop(ctx, true),
               child: Text(confirm),
@@ -1988,7 +1988,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 contentPadding: EdgeInsets.zero,
                 value: branch,
                 title: Text(t('Keep this chat and answer on a branch'),
-                    style: const TextStyle(fontSize: 13)),
+                    style: const TextStyle(fontSize: NymType.md)),
                 onChanged: (v) => setLocal(() => branch = v ?? true),
               ),
             ],
@@ -2300,7 +2300,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               hint: t('Rename this chat'),
               child: InkWell(
                 key: const ValueKey('chat-title'),
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(NymRadius.sm),
                 onTap: _rename,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 48),
@@ -2531,7 +2531,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   : hits.isEmpty
                       ? t('none')
                       : t('{n} of {total}', {'n': at + 1, 'total': hits.length}),
-              style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+              style: TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor),
             ),
           ),
           IconButton(
@@ -2920,7 +2920,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       'encrypted private messages from your own key. Replies show '
                       'up here.'),
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Theme.of(context).hintColor, fontSize: 13),
+                  style: TextStyle(color: Theme.of(context).hintColor, fontSize: NymType.md),
                 ),
               ],
             ),
@@ -2978,7 +2978,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   : t('End-to-end encrypted, paid a reply at a time. Type ? for '
                       'commands, or start with one of these.'),
               textAlign: TextAlign.center,
-              style: TextStyle(color: Theme.of(context).hintColor, fontSize: 13),
+              style: TextStyle(color: Theme.of(context).hintColor, fontSize: NymType.md),
             ),
             const SizedBox(height: 16),
             for (final s in starters)
@@ -2986,8 +2986,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 margin: const EdgeInsets.only(bottom: 6),
                 child: ListTile(
                   dense: true,
-                  title: Text(s.$1, style: const TextStyle(fontSize: 14)),
-                  subtitle: Text(s.$2, style: const TextStyle(fontSize: 12)),
+                  title: Text(s.$1, style: const TextStyle(fontSize: NymType.base)),
+                  subtitle: Text(s.$2, style: const TextStyle(fontSize: NymType.sm)),
                   onTap: () {
                     _input.setMarkdown(s.$2);
                     setState(() {});
@@ -3003,7 +3003,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               children: [
                 for (final tip in const ['?help', '?balance', '?model', '?git', '?prompt', '?anon'])
                   ActionChip(
-                    label: Text(tip, style: const TextStyle(fontSize: 12)),
+                    label: Text(tip, style: const TextStyle(fontSize: NymType.sm)),
                     onPressed: () {
                       _input.setMarkdown(tip);
                       setState(() => _suggestTerm = tip);
@@ -3107,7 +3107,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     ? '${a.name} · ${t('not uploaded')}'
                                     : '${a.name} · ${a.measure}'),
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: NymType.xs,
                               color: a.uploadError != null
                                   ? Theme.of(context).colorScheme.error
                                   : null,
@@ -3144,7 +3144,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            fontSize: 12, color: Theme.of(context).hintColor),
+                            fontSize: NymType.sm, color: Theme.of(context).hintColor),
                       ),
                     ),
                     IconButton(
@@ -3230,7 +3230,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     : null),
                         hintMaxLines: 1,
                         hintStyle: TextStyle(
-                          fontSize: 12,
+                          fontSize: NymType.sm,
                           color: Theme.of(context).hintColor.withValues(alpha: 0.7),
                         ),
                         suffixIcon: !support &&
@@ -3247,8 +3247,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     : t('Dictate a message'),
                                 isSelected: _dictation == 'recording',
                                 icon: const NymGlyph('mic', size: 20),
-                                selectedIcon: const NymGlyph('mic',
-                                    size: 20, color: NymbotColors.danger),
+                                selectedIcon: NymGlyph('mic',
+                                    size: 20, color: Theme.of(context).danger),
                               )
                             : null,
                       ),
@@ -3262,9 +3262,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     onPressed: () => app.stop(),
                     tooltip: t('Stop every reply in this chat'),
                     style: IconButton.styleFrom(
-                      foregroundColor: NymbotColors.danger,
+                      foregroundColor: Theme.of(context).danger,
                       backgroundColor:
-                          NymbotColors.danger.withValues(alpha: 0.16),
+                          Theme.of(context).danger.withValues(alpha: 0.16),
                     ),
                     icon: const NymGlyph('stop', size: 20, filled: true),
                   ),
@@ -3279,10 +3279,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ],
             ),
             LayoutBuilder(
-              builder: (context, box) => Row(
-              children: [
-                Expanded(
-                  child: Column(
+              builder: (context, box) {
+                final hints = Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -3292,7 +3290,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         child: Text(
                           t('Sent to the developer as an encrypted private message. Free.'),
                           key: const ValueKey('support-hint'),
-                          style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                          style: TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor),
                         ),
                       )
                     else if (app.researchHint(_input.markdown) != null)
@@ -3302,7 +3300,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           app.researchHint(_input.markdown)!,
                           key: const ValueKey('research-hint'),
                           style:
-                              TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                              TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor),
                         ),
                       )
                     else if (_mentionFor(app) case final mentioned?)
@@ -3310,7 +3308,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           mentionHint(mentioned, app.catalogPricing),
-                          style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                          style: TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor),
                         ),
                       )
                     else if (PictureEdit.editing(
@@ -3320,7 +3318,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           PictureEdit.hint(),
-                          style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                          style: TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor),
                         ),
                       )
                     else if (app.repoNeedsPro)
@@ -3333,13 +3331,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             Text(
                               t('Only a Pro model can read a repository — pick one with ?model, or this chat answers without it.'),
                               style:
-                                  TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                                  TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor),
                             ),
                             TextButton(
                               key: const ValueKey('repo-pick-pro'),
                               style: TextButton.styleFrom(
                                 visualDensity: VisualDensity.compact,
-                                textStyle: const TextStyle(fontSize: 12),
+                                textStyle: const TextStyle(fontSize: NymType.sm),
                               ),
                               onPressed: () => unawaited(showModelsSheet(context)),
                               child: Text(t('Pick a Pro model')),
@@ -3357,7 +3355,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               ? t('Free reply')
                               : t('Free reply · {n} left today', {'n': figure(app.freeLeft)}),
                           key: const ValueKey('free-hint'),
-                          style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                          style: TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor),
                         ),
                       )
                     else if (app.settings.showCostEstimate && _input.markdown.trim().isNotEmpty)
@@ -3365,7 +3363,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           withCapRoom(app, ChatEngine.estimateLine(estimate)),
-                          style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                          style: TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor),
                         ),
                       )
                     else if (_input.markdown.trim().isNotEmpty && app.capRoomLine.isNotEmpty)
@@ -3373,7 +3371,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           app.capRoomLine,
-                          style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                          style: TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor),
                         ),
                       )
                     else if (_inputEmpty && app.attachments.isNotEmpty)
@@ -3382,22 +3380,45 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         child: Text(
                           t('Write a message to send with the attachment.'),
                           key: const ValueKey('attachment-only-hint'),
-                          style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
+                          style: TextStyle(fontSize: NymType.xs, color: Theme.of(context).hintColor),
                         ),
                       ),
                     ],
-                  ),
-                ),
-                if (!support)
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: box.maxWidth * 0.6),
-                    child: ContextMeter(
-                      use: app.contextUse(_input.markdown),
-                      onTap: () => unawaited(showContextSheet(context, draft: _input.markdown)),
-                    ),
-                  ),
-              ],
-              ),
+                  );
+                final meter = support
+                    ? null
+                    : ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: box.maxWidth * 0.6),
+                        child: Builder(builder: (context) {
+                          final use = app.contextUse(_input.markdown);
+                          return ContextMeter(
+                            use: use,
+                            live: app.liveContext(use),
+                            onTap: () => unawaited(showContextSheet(context, draft: _input.markdown)),
+                          );
+                        }),
+                      );
+                if (!support && repoBarCompact(context) && app.activeRepos.isNotEmpty) {
+                  return Column(
+                    key: const ValueKey('composer-foot-stacked'),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: box.maxWidth * 0.4),
+                            child: const RepoPill(),
+                          ),
+                          const Spacer(),
+                          ?meter,
+                        ],
+                      ),
+                      hints,
+                    ],
+                  );
+                }
+                return Row(children: [Expanded(child: hints), ?meter]);
+              },
             ),
           ],
           ),
@@ -3576,7 +3597,7 @@ Future<void> confirmDeleteChat(
             onPressed: () => Navigator.pop(context, false),
             child: Text(t('Cancel'))),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: NymbotColors.danger),
+          style: FilledButton.styleFrom(backgroundColor: Theme.of(context).danger),
           onPressed: () => Navigator.pop(context, true),
           child: Text(t('Delete')),
         ),
@@ -3720,7 +3741,7 @@ class _ChatDrawerState extends State<_ChatDrawer> {
           child: Text(
             label.toUpperCase(),
             style: TextStyle(
-              fontSize: 10,
+              fontSize: NymType.xxs,
               letterSpacing: 1.1,
               color: Theme.of(context).hintColor,
             ),
@@ -3756,7 +3777,7 @@ class _ChatDrawerState extends State<_ChatDrawer> {
             ? null
             : Text(bits.join(' · '),
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11)),
+                style: const TextStyle(fontSize: NymType.xs)),
         // The chat header's menu, on the row, so a chat need not be opened first.
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -3808,7 +3829,7 @@ class _ChatDrawerState extends State<_ChatDrawer> {
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 3.0);
     final brand = TextStyle(
       fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback,
-      fontSize: 16,
+      fontSize: NymType.lg,
       fontWeight: FontWeight.w600,
       height: 1,
       color: Theme.of(context).colorScheme.primary,
@@ -3913,7 +3934,7 @@ class _ChatDrawerState extends State<_ChatDrawer> {
               Padding(
                 padding: const EdgeInsets.only(right: 5),
                 child: ChoiceChip(
-                  label: Text(filter.$2, style: const TextStyle(fontSize: 11)),
+                  label: Text(filter.$2, style: const TextStyle(fontSize: NymType.xs)),
                   selected: app.convFilter == filter.$1,
                   visualDensity: const VisualDensity(horizontal: -2, vertical: -1),
                   materialTapTargetSize: MaterialTapTargetSize.padded,
@@ -3937,7 +3958,7 @@ class _ChatDrawerState extends State<_ChatDrawer> {
                 child: Text(
                   t('Menu'),
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: NymType.xs,
                     letterSpacing: 0.4,
                     color: Theme.of(context).hintColor,
                   ),
@@ -4000,12 +4021,12 @@ class _ChatDrawerState extends State<_ChatDrawer> {
                 : entry.$1 == 'running'
                     ? const NymGlyph('tasks', size: 18)
                     : const Icon(Icons.keyboard_outlined, size: 18),
-            title: Text(entry.$2, style: const TextStyle(fontSize: 13)),
+            title: Text(entry.$2, style: const TextStyle(fontSize: NymType.md)),
             trailing: switch (_menuCount(app, entry.$1)) {
               final int n when n > 0 => Text('$n',
                   key: ValueKey('drawer-count-${entry.$1}'),
                   style: TextStyle(
-                      fontSize: 12, color: Theme.of(context).hintColor)),
+                      fontSize: NymType.sm, color: Theme.of(context).hintColor)),
               _ => null,
             },
             onTap: entry.$3,
@@ -4050,7 +4071,7 @@ class _ChatDrawerState extends State<_ChatDrawer> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: who.hasProfile || nick.isNotEmpty ? null : 'monospace',
-                    fontSize: 13,
+                    fontSize: NymType.md,
                     color: Theme.of(context).textTheme.bodyMedium?.color,
                   ),
                 ),
@@ -4065,14 +4086,14 @@ class _ChatDrawerState extends State<_ChatDrawer> {
           );
         }),
         subtitle: widget.railed || app.standardBalance == null
-            ? Text(t('{n} relays', {'n': app.relaysUp}), style: const TextStyle(fontSize: 11))
+            ? Text(t('{n} relays', {'n': app.relaysUp}), style: const TextStyle(fontSize: NymType.xs))
             : Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: Semantics(
                   button: true,
                   child: InkWell(
                     key: const ValueKey('drawer-balance'),
-                    borderRadius: BorderRadius.circular(4),
+                    borderRadius: BorderRadius.circular(NymRadius.xs),
                     onTap: () => showCreditsSheet(context),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 2),
@@ -4081,7 +4102,7 @@ class _ChatDrawerState extends State<_ChatDrawer> {
                           'standard': creditFigure(app.standardBalance),
                           'pro': creditFigure(app.proBalance),
                         }),
-                        style: const TextStyle(fontSize: 11),
+                        style: const TextStyle(fontSize: NymType.xs),
                       ),
                     ),
                   ),

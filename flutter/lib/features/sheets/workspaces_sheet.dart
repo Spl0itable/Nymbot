@@ -7,6 +7,7 @@ import '../../services/attachments.dart';
 import '../i18n/i18n.dart';
 import 'sheet.dart';
 import '../nym_glyph.dart';
+import '../../core/theme/theme.dart';
 
 Future<void> showWorkspacesSheet(BuildContext context) =>
     showNymSheet<void>(
@@ -122,7 +123,7 @@ class _WorkspacesSheetState extends State<_WorkspacesSheet> {
                   'this device. The instructions travel with every message of a chat '
                   'that uses them, along with the parts of the files that bear on '
                   'the question.'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 12),
             if (app.workspaces.isEmpty)
@@ -131,7 +132,7 @@ class _WorkspacesSheetState extends State<_WorkspacesSheet> {
                 child: Text(
                   t('No workspaces yet. One holds the instructions, files and repositories a run of chats shares.'),
                   style:
-                      TextStyle(fontSize: 12, color: theme.hintColor),
+                      TextStyle(fontSize: NymType.sm, color: theme.hintColor),
                 ),
               ),
             for (final space in app.workspaces)
@@ -149,7 +150,7 @@ class _WorkspacesSheetState extends State<_WorkspacesSheet> {
                       t('{n} files', {'n': space.files.length}),
                       t('{n} repos', {'n': space.repoIds.length}),
                     ].join(' · '),
-                    style: const TextStyle(fontSize: 11),
+                    style: const TextStyle(fontSize: NymType.xs),
                   ),
                   onTap: () =>
                       app.setWorkspace(space.id == active ? null : space.id),
@@ -200,12 +201,12 @@ class _WorkspacesSheetState extends State<_WorkspacesSheet> {
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: Text(t('Repositories'),
-                  style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
             ),
             const SizedBox(height: 6),
             if (app.repos.isEmpty)
               Text(t('Connect a repository first and it can be attached here.'),
-                  style: TextStyle(fontSize: 12, color: theme.hintColor))
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor))
             else
               Wrap(
                 spacing: 6,
@@ -214,7 +215,7 @@ class _WorkspacesSheetState extends State<_WorkspacesSheet> {
                   for (final repo in app.repos)
                     FilterChip(
                       label: Text(repo.display,
-                          style: const TextStyle(fontSize: 12)),
+                          style: const TextStyle(fontSize: NymType.sm)),
                       selected: _repoIds.contains(repo.id),
                       visualDensity: VisualDensity.compact,
                       onSelected: (on) => setState(() {
@@ -229,13 +230,13 @@ class _WorkspacesSheetState extends State<_WorkspacesSheet> {
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: Text(t('Knowledge files'),
-                  style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
             ),
             const SizedBox(height: 6),
             if (_files.isEmpty)
               Text(
                   t('No files yet. Text and code go in whole; nothing is uploaded anywhere.'),
-                  style: TextStyle(fontSize: 12, color: theme.hintColor))
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor))
             else
               for (final file in _files)
                 Card(
@@ -246,7 +247,7 @@ class _WorkspacesSheetState extends State<_WorkspacesSheet> {
                     title:
                         Text(file.name, overflow: TextOverflow.ellipsis),
                     subtitle: Text('${file.size} ${t('characters')}',
-                        style: const TextStyle(fontSize: 11)),
+                        style: const TextStyle(fontSize: NymType.xs)),
                     trailing: IconButton(
                       icon: const NymGlyph('close', size: 17),
                       tooltip: t('Remove'),
@@ -266,7 +267,7 @@ class _WorkspacesSheetState extends State<_WorkspacesSheet> {
               const SizedBox(height: 8),
               UiText(_error,
                   style: TextStyle(
-                      fontSize: 12, color: theme.colorScheme.error)),
+                      fontSize: NymType.sm, color: theme.colorScheme.error)),
             ],
             const SizedBox(height: 12),
             Row(

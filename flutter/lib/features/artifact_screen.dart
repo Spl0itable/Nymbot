@@ -68,10 +68,10 @@ class _ArtifactScreenState extends State<ArtifactScreen> {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             border: Border.all(color: Theme.of(context).dividerColor),
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(NymRadius.xs),
           ),
           child: Text(artifact.lang.isEmpty ? 'text' : artifact.lang,
-              style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 11)),
+              style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: NymType.xs)),
         ),
       );
 
@@ -176,7 +176,7 @@ class _ArtifactScreenState extends State<ArtifactScreen> {
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
                       child: ChoiceChip(
-                        label: Text(tab.$2, style: const TextStyle(fontSize: 12)),
+                        label: Text(tab.$2, style: const TextStyle(fontSize: NymType.sm)),
                         selected: active == tab.$1,
                         visualDensity: VisualDensity.compact,
                         onSelected: (_) => setState(() => _tab = tab.$1),
@@ -292,7 +292,7 @@ class _ArtifactScreenState extends State<ArtifactScreen> {
           maxLines: null,
           expands: true,
           textAlignVertical: TextAlignVertical.top,
-          style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 13),
+          style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: NymType.md),
           decoration: const InputDecoration(border: OutlineInputBorder()),
           onChanged: (v) {
             final dirty = v != artifact.body;
@@ -316,10 +316,10 @@ class _ArtifactScreenState extends State<ArtifactScreen> {
             title: Text(t('Version {n}', {'n': number})),
             subtitle: Text(
               '${v.body.split('\n').length} ${t('lines')}',
-              style: const TextStyle(fontSize: 11),
+              style: const TextStyle(fontSize: NymType.xs),
             ),
             trailing: i == 0
-                ? Text(t('current'), style: const TextStyle(fontSize: 11))
+                ? Text(t('current'), style: const TextStyle(fontSize: NymType.xs))
                 : TextButton(
                     onPressed: () async {
                       await app.revertArtifact(artifact.id, artifact.versions.length - 1 - i);
@@ -389,14 +389,14 @@ class ArtifactCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return InkWell(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(NymRadius.md),
       onTap: onOpen,
       child: Container(
         margin: const EdgeInsets.only(top: 6),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           border: Border.all(color: theme.dividerColor),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(NymRadius.md),
         ),
         child: Row(
           children: [
@@ -411,7 +411,7 @@ class ArtifactCard extends StatelessWidget {
                 children: [
                   Text(artifact.title,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      style: const TextStyle(fontSize: NymType.md, fontWeight: FontWeight.w600)),
                   Text(
                     [
                       artifact.lang.isEmpty ? 'text' : artifact.lang,
@@ -419,7 +419,7 @@ class ArtifactCard extends StatelessWidget {
                       if (artifact.versions.length > 1)
                         t('v{n}', {'n': artifact.versions.length}),
                     ].join(' · '),
-                    style: TextStyle(fontSize: 11, color: theme.hintColor),
+                    style: TextStyle(fontSize: NymType.xs, color: theme.hintColor),
                   ),
                 ],
               ),

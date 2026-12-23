@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/ask.dart';
 import 'i18n/i18n.dart';
 import 'nym_glyph.dart';
+import '../core/theme/theme.dart';
 
 class AskCard extends StatefulWidget {
   const AskCard({super.key, required this.ask, this.onAnswer});
@@ -106,11 +107,11 @@ class _AskCardState extends State<AskCard> {
         color: on ? theme.colorScheme.primary.withValues(alpha: 0.1) : Colors.transparent,
         shape: RoundedRectangleBorder(
           side: BorderSide(color: on ? theme.colorScheme.primary : theme.dividerColor),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(NymRadius.md),
         ),
         child: InkWell(
           key: key,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(NymRadius.md),
           onTap: enabled ? onTap : null,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44),
@@ -139,9 +140,9 @@ class _AskCardState extends State<AskCard> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(label, style: const TextStyle(fontSize: 14)),
+                          Text(label, style: const TextStyle(fontSize: NymType.base)),
                           if (description.isNotEmpty)
-                            Text(description, style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                            Text(description, style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
                         ],
                       ),
                     ),
@@ -163,7 +164,7 @@ class _AskCardState extends State<AskCard> {
     final open = state == 'waiting';
     final sendingAs = state == 'sending' ? '${a['sendingAs'] ?? ''}' : '';
     final qs = _questions;
-    final hint = TextStyle(fontSize: 12, color: theme.hintColor);
+    final hint = TextStyle(fontSize: NymType.sm, color: theme.hintColor);
     final exp = a['expiresAt'];
     final hours = exp is num
         ? ((exp - DateTime.now().millisecondsSinceEpoch) / 3600000).ceil().clamp(0, 24)
@@ -185,7 +186,7 @@ class _AskCardState extends State<AskCard> {
         decoration: BoxDecoration(
           color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
           border: Border.all(color: open ? theme.colorScheme.secondary : theme.dividerColor),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(NymRadius.md),
         ),
         child: Opacity(
           opacity: state == 'expired' ? 0.75 : 1,
@@ -198,7 +199,7 @@ class _AskCardState extends State<AskCard> {
                 children: [
                   Text(
                     qs.length > 1 ? t('Nymbot has {n} questions', {'n': qs.length}) : t('Nymbot has a question'),
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    style: const TextStyle(fontSize: NymType.md, fontWeight: FontWeight.w600),
                   ),
                   if (open)
                     Text(
@@ -218,12 +219,12 @@ class _AskCardState extends State<AskCard> {
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                       decoration: BoxDecoration(
                         border: Border.all(color: theme.dividerColor),
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(NymRadius.pill),
                       ),
                       child: Text('${qs[i]['header']}', style: hint),
                     ),
                   ),
-                Semantics(header: true, child: Text('${qs[i]['question']}', style: const TextStyle(fontSize: 14))),
+                Semantics(header: true, child: Text('${qs[i]['question']}', style: const TextStyle(fontSize: NymType.base))),
                 if (qs[i]['multi'] == true) Text(t('Pick any that apply.'), style: hint),
                 for (var j = 0; j < Ask.optionsOf(qs[i]).length; j++)
                   _option(context,

@@ -53,7 +53,7 @@ class MentionSuggestions extends StatelessWidget {
       constraints: const BoxConstraints(maxHeight: 280),
       decoration: BoxDecoration(
         border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(NymRadius.lg),
       ),
       child: ListView.builder(
         shrinkWrap: true,
@@ -74,7 +74,7 @@ class MentionSuggestions extends StatelessWidget {
                     style: TextStyle(
                       fontFamily: kMonoFamily,
                       fontFamilyFallback: kMonoFallback,
-                      fontSize: 13,
+                      fontSize: NymType.md,
                       color: theme.colorScheme.primary,
                     ),
                   ),
@@ -84,7 +84,7 @@ class MentionSuggestions extends StatelessWidget {
                       (m['label'] as String?) ?? '',
                       textAlign: TextAlign.right,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: theme.hintColor),
+                      style: TextStyle(fontSize: NymType.xs, color: theme.hintColor),
                     ),
                   ),
                 ],

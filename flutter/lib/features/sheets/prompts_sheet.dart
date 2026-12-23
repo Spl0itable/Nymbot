@@ -6,6 +6,7 @@ import '../../models/workspace.dart';
 import '../i18n/i18n.dart';
 import 'sheet.dart';
 import '../nym_glyph.dart';
+import '../../core/theme/theme.dart';
 
 Future<String?> showPromptsSheet(BuildContext context, {String filter = ''}) =>
     showNymSheet<String>(
@@ -136,7 +137,7 @@ class _PromptsSheetState extends State<_PromptsSheet> {
                     p.body.replaceAll(RegExp(r'\s+'), ' '),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11),
+                    style: const TextStyle(fontSize: NymType.xs),
                   ),
                   onTap: () => _use(p),
                   trailing: Row(

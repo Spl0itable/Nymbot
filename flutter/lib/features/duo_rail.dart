@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'i18n/i18n.dart';
 import 'nym_glyph.dart';
+import '../core/theme/theme.dart';
 
 const double kDuoRailWidth = 56;
 const double kDuoRailItemHeight = 44;
@@ -409,12 +410,12 @@ class DuoRailButton extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.primary,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(NymRadius.md),
                   ),
                   child: Text(
                     badge!,
                     style: TextStyle(
-                        fontSize: 10,
+                        fontSize: NymType.xxs,
                         height: 1.4,
                         color: theme.colorScheme.onPrimary),
                   ),
@@ -430,7 +431,7 @@ class DuoRailButton extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.fade,
               softWrap: false,
-              style: TextStyle(fontSize: 10, color: theme.hintColor),
+              style: TextStyle(fontSize: NymType.xxs, color: theme.hintColor),
             ),
           ),
       ],
@@ -446,14 +447,14 @@ class DuoRailButton extends StatelessWidget {
         onTap: onTap,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(NymRadius.lg),
           child: Container(
             width: 48,
             constraints: const BoxConstraints(minHeight: kDuoRailItemHeight),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: on ? accent.withValues(alpha: 0.16) : null,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(NymRadius.lg),
               border: toggled == null
                   ? null
                   : Border.all(

@@ -11,6 +11,7 @@ import '../../state/app_controller.dart';
 import '../i18n/i18n.dart';
 import 'sheet.dart';
 import '../nym_glyph.dart';
+import '../../core/theme/theme.dart';
 
 Future<void> showReposSheet(BuildContext context) => showNymSheet<void>(
       context,
@@ -282,7 +283,7 @@ class _ReposSheetState extends State<_ReposSheet> {
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(NymRadius.lg),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -303,7 +304,7 @@ class _ReposSheetState extends State<_ReposSheet> {
                 ? Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Text(t('Nothing matches that.'),
-                        style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                        style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
                   )
                 : ListView(
                     shrinkWrap: true,
@@ -326,7 +327,7 @@ class _ReposSheetState extends State<_ReposSheet> {
                                   }),
                           title: Text(r.repo,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 13)),
+                              style: const TextStyle(fontSize: NymType.md)),
                           subtitle: Text(
                             [
                               if (r.branch.isNotEmpty) r.branch,
@@ -336,7 +337,7 @@ class _ReposSheetState extends State<_ReposSheet> {
                               if (r.description.isNotEmpty) r.description,
                             ].join(' · '),
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11, color: theme.hintColor),
+                            style: TextStyle(fontSize: NymType.xs, color: theme.hintColor),
                           ),
                         ),
                     ],
@@ -419,7 +420,7 @@ class _ReposSheetState extends State<_ReposSheet> {
                   'worker per request and never stored server-side or published to '
                   'relays. With sync on they travel to your other devices sealed to your '
                   'own key, and disconnecting one on any device disconnects it everywhere.'),
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: NymType.sm),
             ),
             const SizedBox(height: 12),
             if (app.repos.isEmpty)
@@ -428,7 +429,7 @@ class _ReposSheetState extends State<_ReposSheet> {
                 child: Text(
                   t('No repositories yet. Add one below and it becomes available to '
                       'every chat.'),
-                  style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor),
+                  style: TextStyle(fontSize: NymType.sm, color: Theme.of(context).hintColor),
                 ),
               ),
             for (final r in app.repos)
@@ -454,7 +455,7 @@ class _ReposSheetState extends State<_ReposSheet> {
                       if (r.token.isEmpty)
                         t('No access token on this device. Edit it to add one.'),
                     ].join('\n'),
-                    style: const TextStyle(fontSize: 11),
+                    style: const TextStyle(fontSize: NymType.xs),
                     overflow: TextOverflow.ellipsis,
                     maxLines: 4,
                   ),
@@ -598,7 +599,7 @@ class _ReposSheetState extends State<_ReposSheet> {
               contentPadding: EdgeInsets.zero,
               value: _writes,
               title: Text(t('Allow commits, branches and pull requests'),
-                  style: const TextStyle(fontSize: 13)),
+                  style: const TextStyle(fontSize: NymType.md)),
               onChanged: (v) => setState(() => _writes = v),
             ),
             SwitchListTile(
@@ -606,7 +607,7 @@ class _ReposSheetState extends State<_ReposSheet> {
               contentPadding: EdgeInsets.zero,
               value: _approve,
               title: Text(t('Ask before committing: show the changes for review first'),
-                  style: const TextStyle(fontSize: 13)),
+                  style: const TextStyle(fontSize: NymType.md)),
               onChanged: (v) => setState(() => _approve = v),
             ),
             SwitchListTile(
@@ -614,10 +615,10 @@ class _ReposSheetState extends State<_ReposSheet> {
               contentPadding: EdgeInsets.zero,
               value: _jobBranches,
               title: Text(t('Each job gets its own branch'),
-                  style: const TextStyle(fontSize: 13)),
+                  style: const TextStyle(fontSize: NymType.md)),
               subtitle: Text(
                   t('Off commits straight to the working branch, for example main, one job at a time.'),
-                  style: const TextStyle(fontSize: 11)),
+                  style: const TextStyle(fontSize: NymType.xs)),
               onChanged: (v) => setState(() => _jobBranches = v),
             ),
             if (_jobBranches)

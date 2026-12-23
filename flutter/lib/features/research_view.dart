@@ -7,6 +7,7 @@ import 'i18n/i18n.dart';
 import 'nym_avatar.dart';
 import 'nym_glyph.dart';
 import 'sheets/models_sheet.dart';
+import '../core/theme/theme.dart';
 
 Future<void> toggleResearchChip(BuildContext context, AppController app) async {
   final messenger = ScaffoldMessenger.of(context);
@@ -48,7 +49,7 @@ class ResearchProgress extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
         decoration: BoxDecoration(
           color: theme.dividerColor,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(NymRadius.xl),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -64,7 +65,7 @@ class ResearchProgress extends StatelessWidget {
                 Flexible(
                   child: Text(label,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12.5, color: theme.hintColor)),
+                      style: TextStyle(fontSize: NymType.md, color: theme.hintColor)),
                 ),
               ],
             ),
@@ -109,7 +110,7 @@ class ResearchSteps extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: NymType.sm,
                       color: line.current
                           ? theme.hintColor
                           : theme.hintColor.withValues(alpha: 0.75),

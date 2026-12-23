@@ -7,6 +7,7 @@ import '../../state/app_controller.dart';
 import '../i18n/i18n.dart';
 import 'sheet.dart';
 import '../nym_glyph.dart';
+import '../../core/theme/theme.dart';
 
 Future<void> showMemorySheet(BuildContext context) =>
     showNymSheet<void>(
@@ -118,7 +119,7 @@ class _MemorySheetState extends State<_MemorySheet> {
                   'question travel inside that message, encrypted like '
                   'everything else you send. A ghost chat neither reads them '
                   'nor adds to them.'),
-              style: TextStyle(fontSize: 12, color: theme.hintColor),
+              style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
             ),
             const SizedBox(height: 10),
             if (app.memories.length > 4)
@@ -140,7 +141,7 @@ class _MemorySheetState extends State<_MemorySheet> {
                       ? t('Nothing remembered yet. Tell Nymbot something about '
                           'how you work, or write one in below.')
                       : t('Nothing remembered matches that.'),
-                  style: TextStyle(fontSize: 12, color: theme.hintColor),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
                 ),
               ),
             for (final entry in rows) _row(app, theme, entry),
@@ -188,7 +189,7 @@ class _MemorySheetState extends State<_MemorySheet> {
               contentPadding: EdgeInsets.zero,
               value: app.settings.memoryCapture,
               title: Text(t('Notice things worth remembering as I chat'),
-                  style: const TextStyle(fontSize: 13)),
+                  style: const TextStyle(fontSize: NymType.md)),
               onChanged: (v) {
                 final s = app.settings;
                 s.memoryCapture = v;
@@ -224,7 +225,7 @@ class _MemorySheetState extends State<_MemorySheet> {
       padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
       decoration: BoxDecoration(
         border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(NymRadius.md),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -238,7 +239,7 @@ class _MemorySheetState extends State<_MemorySheet> {
                     Text(
                       entry.topic.isEmpty ? t('Note') : entry.topic.toUpperCase(),
                       style: TextStyle(
-                          fontSize: 10,
+                          fontSize: NymType.xxs,
                           letterSpacing: 0.8,
                           color: theme.hintColor),
                     ),
@@ -253,7 +254,7 @@ class _MemorySheetState extends State<_MemorySheet> {
                   ],
                 ),
                 const SizedBox(height: 2),
-                Text(entry.text, style: const TextStyle(fontSize: 13)),
+                Text(entry.text, style: const TextStyle(fontSize: NymType.md)),
               ],
             ),
           ),
@@ -283,10 +284,10 @@ class _MemorySheetState extends State<_MemorySheet> {
         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
         decoration: BoxDecoration(
           border: Border.all(color: theme.dividerColor),
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(NymRadius.pill),
         ),
         child: Text(label,
-            style: TextStyle(fontSize: 9.5, color: theme.hintColor)),
+            style: TextStyle(fontSize: NymType.xxs, color: theme.hintColor)),
       );
 }
 

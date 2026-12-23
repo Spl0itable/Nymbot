@@ -231,27 +231,16 @@ class _CodePalette {
   final Color meta;
 
   static _CodePalette of(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return dark
-        ? const _CodePalette(
-            keyword: Color(0xFFFF79C6),
-            string: Color(0xFF9AE86B),
-            number: Color(0xFFFFB86C),
-            type: Color(0xFFFFD866),
-            comment: Color(0x99E8EDF4),
-            ins: Color(0xFF4ADE80),
-            del: Color(0xFFFF6B81),
-            meta: Color(0xFF6ECBFF),
-          )
-        : const _CodePalette(
-            keyword: Color(0xFF9A2398),
-            string: Color(0xFF236729),
-            number: Color(0xFF854C00),
-            type: Color(0xFF6F5800),
-            comment: Color(0x9910151C),
-            ins: Color(0xFF126831),
-            del: Color(0xFFAF1F2E),
-            meta: Color(0xFF095D9B),
-          );
+    final p = Theme.of(context).nym;
+    return _CodePalette(
+      keyword: p.tokKey,
+      string: p.tokStr,
+      number: p.tokNum,
+      type: p.tokType,
+      comment: p.tokComment,
+      ins: p.tokIns,
+      del: p.tokDel,
+      meta: p.tokMeta,
+    );
   }
 }

@@ -5,6 +5,7 @@ import '../core/utils/safe_url.dart';
 import 'i18n/i18n.dart';
 import 'nym_glyph.dart';
 import '../services/media_cache.dart';
+import '../core/theme/theme.dart';
 
 /// One source a reply cites.
 class Citation {
@@ -115,7 +116,7 @@ class _CitationCardsState extends State<CitationCards> {
           children: [
             Text(
               label,
-              style: TextStyle(fontSize: 10.5, color: theme.hintColor),
+              style: TextStyle(fontSize: NymType.xs, color: theme.hintColor),
             ),
             const SizedBox(height: 4),
             for (var i = 0; i < cards.length; i++)
@@ -138,14 +139,14 @@ class _CitationCardsState extends State<CitationCards> {
             excludeSemantics: true,
             onTap: _toggle,
             child: InkWell(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(NymRadius.xl),
               onTap: _toggle,
               child: Container(
                 constraints: const BoxConstraints(minHeight: 40),
                 padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 10, 4),
                 decoration: BoxDecoration(
                   border: Border.all(color: theme.dividerColor),
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(NymRadius.xl),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -162,7 +163,7 @@ class _CitationCardsState extends State<CitationCards> {
                     const SizedBox(width: 6),
                     Text(
                       label,
-                      style: TextStyle(fontSize: 10.5, color: theme.hintColor),
+                      style: TextStyle(fontSize: NymType.xs, color: theme.hintColor),
                     ),
                     NymGlyph('chevron',
                         size: 16,
@@ -198,14 +199,14 @@ class _Card extends StatelessWidget {
         : () => launchSafeUrl(citation.url);
 
     return InkWell(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(NymRadius.md),
       onTap: open,
       child: Container(
         margin: const EdgeInsets.only(bottom: 4),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
           border: Border.all(color: theme.dividerColor),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(NymRadius.md),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -221,14 +222,14 @@ class _Card extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w600),
+                        fontSize: NymType.sm, fontWeight: FontWeight.w600),
                   ),
                   if (citation.host.isNotEmpty)
                     Text(citation.host,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            fontSize: 10.5, color: theme.hintColor)),
+                            fontSize: NymType.xs, color: theme.hintColor)),
                   if (citation.snippet.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 3),
@@ -237,7 +238,7 @@ class _Card extends StatelessWidget {
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            fontSize: 11, color: theme.hintColor),
+                            fontSize: NymType.xs, color: theme.hintColor),
                       ),
                     ),
                 ],
@@ -266,11 +267,11 @@ class _Mark extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: theme.colorScheme.primary.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(NymRadius.sm),
       ),
       child: Text(citation.initial,
           style: TextStyle(
-            fontSize: 11,
+            fontSize: NymType.xs,
             fontWeight: FontWeight.w700,
             color: theme.colorScheme.primary,
           )),
@@ -281,7 +282,7 @@ class _Mark extends StatelessWidget {
       width: 20,
       height: 20,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(NymRadius.sm),
         child: Image(
           image: CachedMediaImage(src),
           width: 20,

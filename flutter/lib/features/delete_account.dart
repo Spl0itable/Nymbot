@@ -42,7 +42,7 @@ Future<void> confirmDeleteAccount(BuildContext context, AppController app) async
             child: Text(t('Cancel'))),
         FilledButton(
           key: const ValueKey('delete-account-confirm'),
-          style: FilledButton.styleFrom(backgroundColor: NymbotColors.danger),
+          style: FilledButton.styleFrom(backgroundColor: Theme.of(context).danger),
           onPressed: () => Navigator.pop(context, true),
           child: Text(t('Delete')),
         ),

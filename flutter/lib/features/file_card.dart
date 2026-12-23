@@ -70,7 +70,7 @@ class _FileCardState extends State<FileCard> {
       decoration: BoxDecoration(
         color: theme.tint(0.5),
         border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(NymRadius.lg),
       ),
       child: Row(
         children: [
@@ -80,12 +80,12 @@ class _FileCardState extends State<FileCard> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: tint.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(NymRadius.md),
             ),
             child: Text(
               f.ext.isEmpty ? '?' : f.ext.toUpperCase(),
               key: const ValueKey('file-card-ext'),
-              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: tint, letterSpacing: 0.4),
+              style: TextStyle(fontSize: NymType.xxs, fontWeight: FontWeight.w700, color: tint, letterSpacing: 0.4),
             ),
           ),
           const SizedBox(width: 10),
@@ -97,7 +97,7 @@ class _FileCardState extends State<FileCard> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600)),
-                Text(f.subtitle, style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                Text(f.subtitle, style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
               ],
             ),
           ),
@@ -141,7 +141,7 @@ class PendingFileCard extends StatelessWidget {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(NymRadius.lg),
       ),
       child: Row(
         children: [
@@ -152,7 +152,7 @@ class PendingFileCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-                Text(t('Making the file…'), style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                Text(t('Making the file…'), style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
               ],
             ),
           ),

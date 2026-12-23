@@ -40,7 +40,7 @@ Widget mediaWaiting(BuildContext context, ImageChunkEvent? progress,
     decoration: BoxDecoration(
       color: theme.tint(0.5),
       border: Border.all(color: theme.dividerColor),
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(NymRadius.md),
     ),
     child: SizedBox(
       width: 26,
@@ -504,7 +504,7 @@ class MarkdownBody extends StatefulWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 240),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(NymRadius.md),
                   child: Image(image: CachedMediaImage(imageSource(href)!),
                       loadingBuilder: (c, child, p) => p == null
                           ? child
@@ -526,7 +526,7 @@ class MarkdownBody extends StatefulWidget {
       }
       if (s.bold) style = style.copyWith(fontWeight: FontWeight.bold);
       if (s.italic) style = style.copyWith(fontStyle: FontStyle.italic);
-      if (s.mark) style = style.copyWith(backgroundColor: const Color(0x66F7931A));
+      if (s.mark) style = style.copyWith(backgroundColor: Theme.of(context).nym.markBg);
       final lines = <TextDecoration>[
         if (s.strike) TextDecoration.lineThrough,
         if (href != null) TextDecoration.underline,
@@ -661,7 +661,7 @@ class _Table extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           child: DefaultTextStyle.merge(
             style: TextStyle(
-              fontSize: 13,
+              fontSize: NymType.md,
               fontWeight: header ? FontWeight.w600 : FontWeight.normal,
             ),
             textAlign: i < align.length ? align[i] : TextAlign.left,
@@ -674,7 +674,7 @@ class _Table extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           border: Border.all(color: theme.dividerColor),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(NymRadius.md),
         ),
         child: Table(
           defaultColumnWidth: _OnceColumnWidth(_memo),
@@ -711,7 +711,7 @@ class _Callout extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final accent = switch (kind) {
-      'warning' => const Color(0xFFF7931A),
+      'warning' => theme.lightning,
       'danger' || 'caution' => theme.colorScheme.error,
       'tip' || 'success' => theme.colorScheme.primary,
       _ => theme.colorScheme.secondary,
@@ -722,7 +722,7 @@ class _Callout extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(left: BorderSide(color: accent, width: 3)),
         color: theme.tint(0.35),
-        borderRadius: const BorderRadius.horizontal(right: Radius.circular(8)),
+        borderRadius: const BorderRadius.horizontal(right: Radius.circular(NymRadius.md)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -730,7 +730,7 @@ class _Callout extends StatelessWidget {
           Text(
             kind.toUpperCase(),
             style: TextStyle(
-              fontSize: 10,
+              fontSize: NymType.xxs,
               letterSpacing: 1.2,
               fontWeight: FontWeight.w700,
               color: accent,
@@ -852,7 +852,7 @@ class _CodeBlockState extends State<CodeBlock> {
                 style: TextStyle(
                   fontFamily: kMonoFamily,
                   fontFamilyFallback: kMonoFallback,
-                  fontSize: 12.5,
+                  fontSize: NymType.md,
                   height: 1.45,
                   color: theme.hintColor,
                 ),
@@ -868,7 +868,7 @@ class _CodeBlockState extends State<CodeBlock> {
       decoration: BoxDecoration(
         color: theme.tint(0.5),
         border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(NymRadius.md),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -889,7 +889,7 @@ class _CodeBlockState extends State<CodeBlock> {
                           maxLines: 1,
                           softWrap: false,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: 11),
+                          style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: NymType.xs),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -899,7 +899,7 @@ class _CodeBlockState extends State<CodeBlock> {
                           maxLines: 1,
                           softWrap: false,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11, color: theme.hintColor),
+                          style: TextStyle(fontSize: NymType.xs, color: theme.hintColor),
                         ),
                       ),
                     ],
@@ -1027,7 +1027,7 @@ class _MediaBlockState extends State<MediaBlock> {
     final theme = Theme.of(context);
     final save = Material(
       color: Colors.black54,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(NymRadius.md),
       child: IconButton(
         iconSize: 18,
         visualDensity: VisualDensity.compact,
@@ -1046,13 +1046,13 @@ class _MediaBlockState extends State<MediaBlock> {
         padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
         decoration: BoxDecoration(
           border: Border.all(color: theme.dividerColor),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(NymRadius.lg),
         ),
         child: Row(children: [
           NymGlyph('film', size: 18, color: theme.hintColor),
           const SizedBox(width: 8),
           Expanded(child: Text(t('Tap to save what this made'),
-              style: TextStyle(fontSize: 12, color: theme.hintColor))),
+              style: TextStyle(fontSize: NymType.sm, color: theme.hintColor))),
           IconButton(
             iconSize: 18,
             tooltip: t('Open'),
@@ -1074,7 +1074,7 @@ class _MediaBlockState extends State<MediaBlock> {
     }
     final src = MarkdownBody.imageSource(widget.url);
     if (src == null) {
-      return Text(widget.url, style: TextStyle(fontSize: 12, color: theme.hintColor));
+      return Text(widget.url, style: TextStyle(fontSize: NymType.sm, color: theme.hintColor));
     }
     return MediaGate(
       url: widget.url,
@@ -1082,11 +1082,11 @@ class _MediaBlockState extends State<MediaBlock> {
         ViewableImage(
           item: ViewerItem.network(widget.url),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(NymRadius.md),
             child: Image(image: CachedMediaImage(src),
                 loadingBuilder: (c, child, p) => p == null ? child : mediaWaiting(c, p),
                 errorBuilder: (c, e, s) => Text(widget.url,
-                    style: TextStyle(fontSize: 12, color: theme.hintColor))),
+                    style: TextStyle(fontSize: NymType.sm, color: theme.hintColor))),
           ),
         ),
         Positioned(top: 6, right: 6, child: save),
@@ -1132,7 +1132,7 @@ class _MediaGateState extends State<MediaGate> {
           if (host.isNotEmpty)
             TextSpan(
               text: '  $host',
-              style: TextStyle(fontSize: 12, color: theme.hintColor),
+              style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
             ),
         ]),
         maxLines: 1,

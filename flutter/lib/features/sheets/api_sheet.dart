@@ -496,7 +496,7 @@ final _nwcUrl =
 
 Color? _statusColor(BuildContext context, String? kind) => switch (kind) {
       'ok' => Theme.of(context).colorScheme.primary,
-      'warn' => NymbotColors.danger,
+      'warn' => Theme.of(context).danger,
       _ => Theme.of(context).hintColor,
     };
 
@@ -720,7 +720,7 @@ class _ApiSheetState extends State<_ApiSheet> {
           ),
           FilledButton(
             key: const ValueKey('api-revoke-confirm'),
-            style: FilledButton.styleFrom(backgroundColor: NymbotColors.danger),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).danger),
             onPressed: () => Navigator.pop(context, true),
             child: Text(t('Revoke')),
           ),
@@ -794,7 +794,7 @@ class _ApiSheetState extends State<_ApiSheet> {
           ),
           FilledButton(
             key: const ValueKey('api-topup-disconnect-confirm'),
-            style: FilledButton.styleFrom(backgroundColor: NymbotColors.danger),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).danger),
             onPressed: () => Navigator.pop(context, true),
             child: Text(t('Disconnect')),
           ),
@@ -827,7 +827,7 @@ class _ApiSheetState extends State<_ApiSheet> {
         padding: const EdgeInsets.only(top: 2),
         child: Text(text,
             style: TextStyle(
-                fontSize: 12,
+                fontSize: NymType.sm,
                 height: 1.4,
                 color: color ?? Theme.of(context).hintColor)),
       );
@@ -837,7 +837,7 @@ class _ApiSheetState extends State<_ApiSheet> {
         padding: const EdgeInsets.only(top: 4),
         child: Text(text,
             style: TextStyle(
-                fontSize: 12, height: 1.4, color: _statusColor(context, kind))),
+                fontSize: NymType.sm, height: 1.4, color: _statusColor(context, kind))),
       );
 
   Widget _freeNote() => Container(
@@ -846,7 +846,7 @@ class _ApiSheetState extends State<_ApiSheet> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           border: Border.all(
-              color: NymbotColors.lightning.withValues(alpha: 0.45)),
+              color: Theme.of(context).lightning.withValues(alpha: 0.45)),
           borderRadius: BorderRadius.circular(NymbotColors.buttonRadius),
         ),
         child: Text(
@@ -854,7 +854,7 @@ class _ApiSheetState extends State<_ApiSheet> {
               ? t('API calls need credits. You can make keys now, but every call is refused while your balance is empty.')
               : t('API calls need credits. You can make keys now, but every call is refused until you buy some.'),
           style: TextStyle(
-              fontSize: 12.5, height: 1.4, color: Theme.of(context).lightning),
+              fontSize: NymType.md, height: 1.4, color: Theme.of(context).lightning),
         ),
       );
 
@@ -867,7 +867,7 @@ class _ApiSheetState extends State<_ApiSheet> {
           spacing: 8,
           children: [
             Text(text,
-                style: const TextStyle(fontSize: 12, color: NymbotColors.danger)),
+                style: TextStyle(fontSize: NymType.sm, color: Theme.of(context).danger)),
             if (retry != null)
               TextButton(key: retryKey, onPressed: retry, child: Text(t('Retry'))),
           ],
@@ -881,7 +881,7 @@ class _ApiSheetState extends State<_ApiSheet> {
 
   Widget _baseUrl() {
     const mono = TextStyle(
-        fontSize: 13, fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback);
+        fontSize: NymType.md, fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback);
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
       decoration: _box(),
@@ -911,7 +911,7 @@ class _ApiSheetState extends State<_ApiSheet> {
           padding: const EdgeInsets.only(bottom: 4),
           child: Text(t('Model'),
               style: TextStyle(
-                  fontSize: 12, color: Theme.of(context).hintColor)),
+                  fontSize: NymType.sm, color: Theme.of(context).hintColor)),
         ),
         ModelSlot(
           key: const ValueKey('api-model'),
@@ -926,7 +926,7 @@ class _ApiSheetState extends State<_ApiSheet> {
             apiModelHint(_model, failed: _modelsFailed),
             key: const ValueKey('api-model-hint'),
             style: TextStyle(
-                fontSize: 12,
+                fontSize: NymType.sm,
                 height: 1.4,
                 color: Theme.of(context).hintColor),
           ),
@@ -962,7 +962,7 @@ class _ApiSheetState extends State<_ApiSheet> {
                   code,
                   key: const ValueKey('api-snippet'),
                   style: const TextStyle(
-                      fontSize: 11.5,
+                      fontSize: NymType.sm,
                       height: 1.45,
                       fontFamily: kMonoFamily,
                       fontFamilyFallback: kMonoFallback),
@@ -1012,9 +1012,9 @@ class _ApiSheetState extends State<_ApiSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(_tierName(tier),
-                style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
             Text(value,
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                style: const TextStyle(fontSize: NymType.base, fontWeight: FontWeight.w600)),
           ],
         ),
       ),
@@ -1089,14 +1089,14 @@ class _ApiSheetState extends State<_ApiSheet> {
                   child: Text(key.name.isEmpty ? t('Untitled') : key.name,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w600)),
+                          fontSize: NymType.base, fontWeight: FontWeight.w600)),
                 ),
                 if (key.revoked)
                   Padding(
                     padding: const EdgeInsetsDirectional.only(end: 8),
                     child: Text(t('Revoked'),
-                        style: const TextStyle(
-                            fontSize: 12, color: NymbotColors.danger)),
+                        style: TextStyle(
+                            fontSize: NymType.sm, color: Theme.of(context).danger)),
                   )
                 else ...[
                   if (expired)
@@ -1104,7 +1104,7 @@ class _ApiSheetState extends State<_ApiSheet> {
                       padding: const EdgeInsetsDirectional.only(end: 4),
                       child: Text(t('Expired'),
                           style: TextStyle(
-                              fontSize: 12, color: Theme.of(context).lightning)),
+                              fontSize: NymType.sm, color: Theme.of(context).lightning)),
                     ),
                   IconButton(
                     key: ValueKey('api-key-edit-${key.id}'),
@@ -1126,14 +1126,14 @@ class _ApiSheetState extends State<_ApiSheet> {
             if (key.hint.isNotEmpty)
               Text(key.hint,
                   style: TextStyle(
-                      fontSize: 12,
+                      fontSize: NymType.sm,
                       fontFamily: kMonoFamily,
                       fontFamilyFallback: kMonoFallback,
                       color: theme.hintColor)),
             for (final line in lines)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: Text(line, style: const TextStyle(fontSize: 12)),
+                child: Text(line, style: const TextStyle(fontSize: NymType.sm)),
               ),
           ],
         ),
@@ -1203,14 +1203,14 @@ class _ApiSheetState extends State<_ApiSheet> {
           Text(q.model,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                  fontSize: 12,
+                  fontSize: NymType.sm,
                   fontFamily: kMonoFamily,
                   fontFamilyFallback: kMonoFallback)),
           Text(parts.join(' · '),
               style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: NymType.sm,
                   color: q.status != 'ok'
-                      ? NymbotColors.danger
+                      ? Theme.of(context).danger
                       : theme.hintColor)),
         ],
       ),
@@ -1232,7 +1232,7 @@ class _ApiSheetState extends State<_ApiSheet> {
 
   Widget _topupSection() {
     final topup = _topup;
-    final label = TextStyle(fontSize: 12, color: Theme.of(context).hintColor);
+    final label = TextStyle(fontSize: NymType.sm, color: Theme.of(context).hintColor);
     final children = <Widget>[
       _hint(t('Connect a Nostr Wallet Connect wallet and Nymbot pays an invoice from it whenever a balance drops below the threshold. The connection is stored encrypted on the server.')),
     ];
@@ -1254,14 +1254,14 @@ class _ApiSheetState extends State<_ApiSheet> {
                 'threshold': figure(topup.thresholdSats ?? 0),
                 'topup': figure(topup.topupSats ?? 0),
               }),
-          style: const TextStyle(fontSize: 13),
+          style: const TextStyle(fontSize: NymType.md),
         ),
         if (topup.wallet.isNotEmpty) _hint(topup.wallet),
         if (topup.lastTopupAt != null)
           _hint(t('Last top-up {when}.', {'when': _moment(topup.lastTopupAt!)})),
         if (topup.lastError != null)
           _hint(t('Last error: {error}', {'error': topup.lastError}),
-              color: NymbotColors.danger),
+              color: Theme.of(context).danger),
         ?status,
         const SizedBox(height: 6),
         Align(
@@ -1269,7 +1269,7 @@ class _ApiSheetState extends State<_ApiSheet> {
           child: OutlinedButton(
             key: const ValueKey('api-topup-disconnect'),
             style: OutlinedButton.styleFrom(
-                foregroundColor: NymbotColors.danger),
+                foregroundColor: Theme.of(context).danger),
             onPressed: _topupBusy ? null : _disconnectTopup,
             child: Text(t('Disconnect')),
           ),
@@ -1278,7 +1278,7 @@ class _ApiSheetState extends State<_ApiSheet> {
     } else {
       children.addAll([
         const SizedBox(height: 6),
-        Text(t('Not connected.'), style: const TextStyle(fontSize: 13)),
+        Text(t('Not connected.'), style: const TextStyle(fontSize: NymType.md)),
         const SizedBox(height: 8),
         TextField(
           key: const ValueKey('api-topup-url'),
@@ -1362,7 +1362,7 @@ class _ApiSheetState extends State<_ApiSheet> {
           const SizedBox(height: 4),
           Text(
             t('Call Nymbot\'s models from your own code with an OpenAI-compatible API. Requests spend the same balances as the app: Nymbot Auto uses the Standard balance, any other model the Pro balance. Unlike chats in the app, API requests are not end-to-end encrypted.'),
-            style: TextStyle(fontSize: 12, height: 1.45, color: theme.hintColor),
+            style: TextStyle(fontSize: NymType.sm, height: 1.45, color: theme.hintColor),
           ),
           if (_free) _freeNote(),
           _heading(t('Base URL')),
@@ -1515,7 +1515,7 @@ class _KeyEditorState extends State<_KeyEditor> {
       if (existing?.expireAt != null) 'keep',
       ..._expiryChoices,
     ];
-    final label = TextStyle(fontSize: 12, color: Theme.of(context).hintColor);
+    final label = TextStyle(fontSize: NymType.sm, color: Theme.of(context).hintColor);
     return AlertDialog(
       title: Text(existing == null
           ? t('New key')
@@ -1579,7 +1579,7 @@ class _KeyEditorState extends State<_KeyEditor> {
               padding: const EdgeInsets.only(top: 10),
               child: UiText(_status!,
                   style: TextStyle(
-                      fontSize: 12,
+                      fontSize: NymType.sm,
                       color: _statusColor(context, _warn ? 'warn' : null))),
             ),
         ],
@@ -1629,7 +1629,7 @@ class _NewKeyDialogState extends State<_NewKeyDialog> {
             Text(
               t('Copy this key now. You will not see it again: Nymbot keeps only a hash of it.'),
               style: TextStyle(
-                  fontSize: 12, height: 1.4, color: Theme.of(context).lightning),
+                  fontSize: NymType.sm, height: 1.4, color: Theme.of(context).lightning),
             ),
             const SizedBox(height: 10),
             Container(
@@ -1642,7 +1642,7 @@ class _NewKeyDialogState extends State<_NewKeyDialog> {
                 widget.secret,
                 key: const ValueKey('api-new-key'),
                 style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: NymType.md,
                     fontFamily: kMonoFamily,
                     fontFamilyFallback: kMonoFallback),
               ),
