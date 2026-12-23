@@ -24,6 +24,7 @@ import {
 import { bytesToHex, hexToBytes, randomBytes, sha256, utf8ToBytes, concatBytes, getEventHash, getPublicKey } from "./_shared.js";
 import { b64uDecode, b64uEncode, wrapDMTo } from "./_pq.js";
 import { ASK_WAIT_MS } from "./_ask.js";
+import { stagedStash, stagedStashed } from "./_stash.js";
 
 var CHAN_MAX_PER_SOCKET = 8;
 var CHAN_OPEN_PER_MIN = 30;
@@ -168,6 +169,69 @@ function finishTags(obj, meta, more) {
   return more ? tags.concat(more) : tags;
 }
 
+var FIT_DIFF_CHARS = 8000;
+var FIT_TEXT_CHARS = 12000;
+var FIT_DROP = ["sources", "actions", "followUps", "serverRuns", "team", "steerOffer", "steerMissed"];
+var FIT_CUT_TEXT = "\n\n[The rest of this reply was too long to send.]";
+
+function sealTooBig(e) {
+  return !!(e && typeof e.message === "string" && /invalid plaintext length/.test(e.message));
+}
+
+function cutDiffs(staged) {
+  var cut = function (one) {
+    var c = Object.assign({}, one);
+    if (typeof c.diff === "string" && c.diff.length > FIT_DIFF_CHARS) c.diff = c.diff.slice(0, FIT_DIFF_CHARS) + "\n\\ diff cut short";
+    delete c.also;
+    return c;
+  };
+  var out = cut(staged);
+  if (Array.isArray(staged.also)) out.also = staged.also.map(cut);
+  return out;
+}
+
+async function sealFitting(o) {
+  var meta = Object.assign({}, o.meta);
+  var text = o.text;
+  var more = o.more || null;
+  var done = [];
+  var last = null;
+  for (var level = 0; level < 5; level++) {
+    if (level === 1) {
+      if (!meta.staged || stagedStashed(meta.staged)) continue;
+      var slim = null;
+      try { slim = await stagedStash(o.env, o.u, meta.staged); } catch (e) { slim = null; }
+      if (slim) { meta.staged = slim; done.push("staged files held on the server"); }
+      else { delete meta.staged; done.push("staged files left out"); }
+    } else if (level === 2) {
+      if (!meta.staged) continue;
+      meta.staged = cutDiffs(meta.staged);
+      done.push("diff cut");
+    } else if (level === 3) {
+      FIT_DROP.forEach(function (k) { delete meta[k]; });
+      more = null;
+      done.push("extras dropped");
+    } else if (level === 4) {
+      if (text.length <= FIT_TEXT_CHARS) continue;
+      text = text.slice(0, FIT_TEXT_CHARS) + FIT_CUT_TEXT;
+      done.push("text cut");
+    }
+    try {
+      var wrap = await o.sealer.wrap(o.run, o.phase, Object.assign({}, o.base, {
+        content: o.parks ? JSON.stringify({ text: text, pending: o.pending }) : text,
+        extra: finishTags(o.obj, meta, more)
+      }));
+      if (done.length) console.warn("channel reply was too large to seal, so a smaller one was sent: " + done.join(", "));
+      return wrap;
+    } catch (e) {
+      if (!sealTooBig(e)) throw e;
+      last = e;
+    }
+  }
+  console.warn("channel reply was too large to seal even after: " + done.join(", "));
+  throw last;
+}
+
 function bgInfo(bg) {
   return { runId: bg.runId, until: bg.until, waiting: bg.waiting, state: bg.state, reason: bg.reason };
 }
@@ -276,11 +340,9 @@ function chanLegHooks(env, botSk, u, run, pq, ctl) {
       if (obj && obj.event && botSk) {
         var sealer = await legSealer(botSk, u, pq);
         var phase = parks ? "park" : "done";
-        wrap = await sealer.wrap(run, phase, {
-          resume: st.k ? bytesToHex(st.k) : undefined,
-          ask: parks ? askOf(pending) : undefined,
-          content: parks ? JSON.stringify({ text: text, pending: pending }) : text,
-          extra: finishTags(obj, meta)
+        wrap = await sealFitting({
+          env: env, u: u, sealer: sealer, run: run, phase: phase, obj: obj, meta: meta, text: text, pending: pending, parks: parks,
+          base: { resume: st.k ? bytesToHex(st.k) : undefined, ask: parks ? askOf(pending) : undefined }
         });
         sealer.drop();
         if (st.k) { st.sent = resumeId(st.k); carried = true; st.k.fill(0); st.k = null; }
@@ -455,17 +517,14 @@ function legHooksOf(x) {
       var pending = obj ? obj.pendingTool : null;
       var parks = !!(pending && ref.k);
       var meta = pick(obj, META_FIELDS);
-      var tags = finishTags(obj, meta, typeof ref.summaryOut === "string" && ref.summaryOut ? [["nymbot-summary", ref.summaryOut, String(ref.summaryUpto || 0)]] : null);
+      var more = typeof ref.summaryOut === "string" && ref.summaryOut ? [["nymbot-summary", ref.summaryOut, String(ref.summaryUpto || 0)]] : null;
       var phase = parks ? "park" : "done";
       var wrap = null;
       var carried = false;
       if (obj && obj.event) {
-        wrap = await sealer.wrap(ref.run, phase, {
-          resume: ref.k ? bytesToHex(ref.k) : undefined,
-          ask: parks ? askOf(pending) : undefined,
-          content: parks ? JSON.stringify({ text: text, pending: pending }) : text,
-          extra: tags,
-          pq: ref.pq
+        wrap = await sealFitting({
+          env: env, u: ref.u, sealer: sealer, run: ref.run, phase: phase, obj: obj, meta: meta, text: text, pending: pending, parks: parks, more: more,
+          base: { resume: ref.k ? bytesToHex(ref.k) : undefined, ask: parks ? askOf(pending) : undefined, pq: ref.pq }
         });
         sealer.drop();
         if (ref.k) { carried = true; ref.k.fill(0); ref.k = null; }

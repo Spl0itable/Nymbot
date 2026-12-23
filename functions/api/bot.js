@@ -130,6 +130,7 @@ import {
 } from "./_sitecheck.js";
 import { giftCode, giftAmount, giftTier, GIFT_MIN, GIFT_TTL_MS, GIFT_MAX_OPEN } from "./_gift.js";
 import { l402RefundToken, l402RefundPeek, l402RefundRedeem } from "./_l402refund.js";
+import { stagedFill } from "./_stash.js";
 import { runMaxRuns, runLabel, runProgressLine, runHistoryPlan, runBatched, runRepoLockKey, runLockTake, runLockBeat, runLockDrop,
   runTurnsRecent, runTurnsThread, runThreadHolders, runTurnsCopy, runTurnAdd, runSummaryGet, runSummaryPut, runWrapsPrune, runResultPut, runResultGet, runResultDrop, runGet, runByResume, runCountLive, runStart, runContinue,
   runBeat, runEnd, runCancelFlag, runCanceled, runLive, runThreadPast, runListRecent, runListSince, runSteerAdd, runSteerList, runSteerMark, runSteerMiss, runSteerStatus, runForget, runSweep, runSweepClaim, runSweepRounds,
@@ -4005,7 +4006,7 @@ function botLogWhere(e) {
   var stack = e && typeof e === "object" && typeof e.stack === "string" ? e.stack : "";
   var out = [];
   var lines = stack.split("\n");
-  for (var i = 1; i < lines.length && out.length < 4; i++) {
+  for (var i = 1; i < lines.length && out.length < 8; i++) {
     var m = /^\s*at (?:async )?([\w$.<>]+) \(.*?([\w.-]+\.m?js):(\d+):\d+\)\s*$/.exec(lines[i]) || /^\s*at (?:async )?.*?([\w.-]+\.m?js):(\d+):\d+\s*$/.exec(lines[i]);
     if (!m) continue;
     out.push(m.length === 4 ? m[1].slice(0, 60) + "@" + m[2] + ":" + m[3] : m[1] + ":" + m[2]);
@@ -11179,7 +11180,9 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     var applyCfg = parseGitConfig(body.git);
     if (!applyCfg) return json({ error: gitConfigRefused(body) || "That repository is not connected." }, 400);
     if (!applyCfg.allowWrites) return json({ error: "Writes are off for that repository." }, 400);
-    var applied = await gitApplyStaged(applyCfg, body.staged);
+    var applyFill = await stagedFill(env, userPubkey, body.staged);
+    if (applyFill.error) return json({ error: applyFill.error, gone: applyFill.status === 410 || undefined }, applyFill.status);
+    var applied = await gitApplyStaged(applyCfg, applyFill.staged);
     return json(applied.body, applied.status);
   }
 
