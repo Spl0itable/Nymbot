@@ -3880,6 +3880,11 @@ async function runProGatewayModel(env, proModel, messages, maxTokens, progress, 
 
 // Git repo mode: a per-request token (GitHub, GitLab, Gitea/Forgejo) lets Pro read/write a repo; never persisted.
 var BOT_GIT_MAX_TURNS = 6;
+var BOT_AGENT_MAX_TURNS = 40;
+
+function botLegTurns(env) {
+  return env && env.NYM_IN_AGENT ? BOT_AGENT_MAX_TURNS : BOT_GIT_MAX_TURNS;
+}
 // A continued run already has every tool result it paid for, so this only says "carry on".
 var BOT_GIT_CONTINUE_PROMPT =
   "Continue the task from exactly where you stopped. Do not repeat work already "
@@ -7351,7 +7356,7 @@ async function runPmConnectors(context, proModel, messages, ghConfig, runOpts) {
     git: git,
     progress: runOpts.progress,
     priorCalls: prior,
-    maxCalls: BOT_GIT_MAX_TURNS,
+    maxCalls: botLegTurns(context.env),
     maxToolsPerTurn: BOT_GIT_MAX_TOOLS_PER_TURN,
     queue: waiting ? resume.mcpQueue : null,
     approve: typeof runOpts.runApprove === "string" && runOpts.runApprove ? runOpts.runApprove
@@ -10306,6 +10311,7 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
         },
         progress: runOpts.progress,
         priorCalls: runOpts.resume ? (runOpts.resume.calls || 0) : 0,
+        maxCalls: botLegTurns(context.env),
         handOff: runOpts.handOff === true,
         capGuard: runOpts.capGuard || null,
         stage: runOpts.resume ? runOpts.resume.stage : null,
@@ -12979,7 +12985,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         ask: askOn,
         pendingReply: pendingReply,
         planFirst: runPolicy.planFirst,
-        handOff: !!(bgProof && proModel && bgAsk.follow === true && !(resumeState && resumeState.handedBack === true))
+        handOff: !!(bgProof && proModel && bgAsk.follow === true && !env.NYM_IN_AGENT && !(resumeState && resumeState.handedBack === true))
       });
     } catch (e) {
       if (!(e && e.botStopped) && !(runCtl && runCtl.cancel)) {
