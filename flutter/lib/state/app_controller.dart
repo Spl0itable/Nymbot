@@ -1953,6 +1953,11 @@ class AppController extends ChangeNotifier {
             });
         final steps = ChatEngine.steps(raw);
         if (!turn.watching || turn.watchGen != gen) return;
+        final taken = turn.onResumed;
+        if (taken != null && raw.any((s) => s['kind'] == 'routing' && s['resumed'] == true)) {
+          turn.onResumed = null;
+          await taken();
+        }
         transcripts.steps(turn, raw);
         await noteBranchSteps(turn, raw);
         after = ChatEngine.stepCursor(raw, after);
@@ -2839,6 +2844,9 @@ class AppController extends ChangeNotifier {
     turn.kind = 'chat';
     turns[turn.key] = turn;
     turn.status = t('Carrying on with your decision');
+    turn.onResumed = () async {
+      if (!turn.stopped) held = await _putPlan(conv, held, kept);
+    };
     turn.control.onStatus = (s) {
       turn.status = s;
       notifyListeners();
@@ -10524,6 +10532,7 @@ class ChatTurn {
   bool watching = false;
   int watchGen = 0;
   bool stopped = false;
+  Future<void> Function()? onResumed;
   String? outcome;
   String? lastReplyId;
   bool manual = false;

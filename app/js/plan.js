@@ -536,6 +536,9 @@
             const p = m.proposal;
             const turn = ui.beginTurn(conv, t('Carrying on with your decision'), { asked: m.askedBy || null, runId: m.replyTo || null, resumed: true });
             turn.answering = m.id;
+            turn.onResumed = () => {
+                if (!turn.stopped) this.patch(ui, conv.id, m, kept);
+            };
             const staged = Object.assign({}, m, { proposal: Object.assign({}, p, kept) });
             const stage = stageOf(staged.proposal);
             if (stage && window.NymbotTranscripts) window.NymbotTranscripts.planned(ui, turn, stage, staged);

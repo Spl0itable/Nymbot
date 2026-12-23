@@ -414,6 +414,7 @@ export function prwPaths(st) {
 
 async function read(ctx, key, path) {
   if (ctx.halt || !path) return null;
+  if (key !== "pull" && ctx.st.hidden && ctx.st.hidden[key]) return null;
   var held = ctx.st.etag[key];
   var tag = held && held.p === path ? held.e : "";
   var res;
@@ -430,6 +431,12 @@ async function read(ctx, key, path) {
     ctx.halt = true;
   }
   if (rate.limited) return null;
+  if (res.status === 403 && key !== "pull") {
+    ctx.st.hidden = Object.assign({}, ctx.st.hidden);
+    ctx.st.hidden[key] = true;
+    ctx.changed = true;
+    return null;
+  }
   if (res.status === 401 || res.status === 403) {
     ctx.auth = res.status;
     ctx.halt = true;

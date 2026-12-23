@@ -2173,6 +2173,11 @@
                                     continue;
                                 }
                                 turn.steps.push(s && !(Number(s.at) > 0) ? Object.assign({ at: Date.now() }, s) : s);
+                                if (s && s.kind === 'routing' && s.resumed && typeof turn.onResumed === 'function') {
+                                    const taken = turn.onResumed;
+                                    turn.onResumed = null;
+                                    try { taken(); } catch (_) { }
+                                }
                             }
                             if (window.NymbotTasks) window.NymbotTasks.seen(this, turn, steps);
                             if (window.NymbotTranscripts) window.NymbotTranscripts.steps(this, turn, steps);
