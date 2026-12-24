@@ -42,7 +42,7 @@ import {
   cacheRateTake,
   cacheRateTakeAll,
   parseNwcUri,
-  invoicePaymentConfirmed,
+  invoicePaymentStatus,
   sanitizeInput,
   bytesToHex,
   hexToBytes,
@@ -432,7 +432,9 @@ async function handleShopAction(context, body, botPrivkey, botPubkey) {
     var scRec = await invoiceGet(env.DB_INVOICES, "shop", "pending", scId);
     if (!scRec) return json({ error: "Unknown or expired invoice." }, 404);
     if (scRec.pubkey !== userPubkey) return json({ error: "This invoice belongs to a different user." }, 403);
-    return json({ paid: await invoicePaymentConfirmed(env, scRec, body.receipt) });
+    var scPaid = await invoicePaymentStatus(env, scRec, body.receipt);
+    if (scPaid === null) return json({ error: "Could not check the payment yet." }, 503);
+    return json({ paid: scPaid });
   }
 
   if (body.action === "shop-claim") {
@@ -446,9 +448,9 @@ async function handleShopAction(context, body, botPrivkey, botPubkey) {
     var pending = await invoiceGet(env.DB_INVOICES, "shop", "pending", invoiceId);
     if (!pending) return json({ error: "Unknown or expired invoice." }, 404);
     if (pending.pubkey !== userPubkey) return json({ error: "This invoice belongs to a different user." }, 403);
-    if (!await invoicePaymentConfirmed(env, pending, body.receipt)) {
-      return json({ error: "Payment not confirmed yet." }, 402);
-    }
+    var shopPaid = await invoicePaymentStatus(env, pending, body.receipt);
+    if (shopPaid === null) return json({ error: "Could not check the payment yet." }, 503);
+    if (!shopPaid) return json({ error: "Payment not confirmed yet." }, 402);
     if (!shopKnown(pending.itemId)) return json({ error: "Unknown shop item." }, 400);
     var claimCat = SHOP_CATALOG[pending.itemId];
     var recipient = userPubkey;
