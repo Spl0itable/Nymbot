@@ -7816,6 +7816,7 @@ async function botCreditInvoice(env, payerPubkey, reqSats, ciTier, opts) {
   var hasNwc = !!(env.BOT_NWC_URI && parseNwcUri(env.BOT_NWC_URI));
   var milli = reqSats * 1000;
   var ciLastError = { error: "Bot Lightning address misconfigured.", status: 500 };
+  var best = null;
   for (var ci = 0; ci < ciAddresses.length; ci++) {
     var lnAddr = ciAddresses[ci].split("@");
     var ld = null;
@@ -7866,13 +7867,15 @@ async function botCreditInvoice(env, payerPubkey, reqSats, ciTier, opts) {
     var hv = idata.verify && /^https:\/\//i.test(idata.verify);
     var cn = o.zapRequest && ld.allowsNostr &&
       typeof ld.nostrPubkey === "string" && /^[0-9a-f]{64}$/i.test(ld.nostrPubkey);
-    if (!hv && !cn && !hasNwc && o.store !== false) {
+    var rank = hv ? 0 : (cn ? 1 : ((hasNwc || o.store === false) ? 2 : -1));
+    if (rank < 0) {
       ciLastError = { error: "Bot Lightning wallet supports neither LUD-21 verification nor NIP-57 zap receipts.", status: 502 };
       continue;
     }
-    lnurlData = ld; invData = idata; hasVerify = hv; canNip57 = cn;
-    break;
+    if (!best || rank < best.rank) best = { rank: rank, ld: ld, idata: idata, hv: hv, cn: cn };
+    if (rank === 0) break;
   }
+  if (best) { lnurlData = best.ld; invData = best.idata; hasVerify = best.hv; canNip57 = best.cn; }
   if (!invData) return { error: ciLastError.error, status: ciLastError.status || 502 };
   var invoiceId = bytesToHex(sha256(utf8ToBytes(invData.pr)));
   if (o.store !== false) await invoicePut(env.DB_INVOICES, "credits", "pending", invoiceId, {
