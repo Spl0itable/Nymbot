@@ -43,10 +43,12 @@ let done = 0;
 
 async function runLang(lang) {
   try {
-    const { translated } = await translateMissing(lang.code, sources, { contexts, redo: redoLabels ? isShortLabel : null });
+    const { translated, pieced = 0 } = await translateMissing(lang.code, sources, { contexts, redo: redoLabels ? isShortLabel : null });
     done++;
     process.stdout.write(`  ${lang.code.padEnd(7)} ${translated === 0 ? 'cached' : `+${translated}`}`.padEnd(28)
-      + `${lang.name}  (${done}/${targets.length})\n`);
+      + `${lang.name}  (${done}/${targets.length})`
+      + (pieced ? `  ${pieced} sentence(s) still shown from their older pieces` : '')
+      + '\n');
   } catch (err) {
     failed++;
     done++;

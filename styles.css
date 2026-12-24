@@ -4597,6 +4597,85 @@ footer {
     overflow-wrap: anywhere;
 }
 
+/* Courier advances 0.6em, so the 48-column window is 28.8em wide; sized so the widget inside still gets 300px. */
+.nf-window {
+    --nf-window-size: min(calc((100vw - 3rem) / 28.8), 13px);
+    width: max-content;
+    max-width: 100%;
+    margin: 0 auto 2rem;
+    direction: ltr;
+    text-align: start;
+}
+
+.nf-window .nf-art-window {
+    margin: 0;
+    font-size: var(--nf-window-size);
+}
+
+.nf-window-body {
+    position: relative;
+    width: 47ch;
+    margin-left: 1ch;
+    padding: 0.2em 2ch 1.35em;
+    font-family: var(--font-mono);
+    font-size: var(--nf-window-size);
+    line-height: 1.35;
+}
+
+.nf-window-body::before,
+.nf-window-body::after {
+    content: '|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|\A|';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1ch;
+    overflow: hidden;
+    white-space: pre;
+    color: var(--primary);
+    opacity: 0.5;
+    pointer-events: none;
+}
+
+.nf-window-body::before {
+    left: 0;
+}
+
+.nf-window-body::after {
+    right: 0;
+}
+
+.nf .nf-window-body .nf-box {
+    margin: 0;
+    max-width: none;
+}
+
+[dir='rtl'] .nf-window-body .nf-box {
+    direction: rtl;
+}
+
+.nf-window-body:has(> .nf-box:empty) {
+    display: none;
+}
+
+@media (max-width: 420px) {
+    .nf-window {
+        --nf-window-size: min(calc((100vw - 1.5rem) / 28.8), 13px);
+        max-width: calc(100vw - 1.5rem);
+        margin-left: 50%;
+        transform: translateX(-50%);
+    }
+
+    .nf-window-body {
+        padding-left: 1ch;
+        padding-right: 1ch;
+    }
+
+    .nf .nf-window-body .nf-box {
+        padding-left: 0.4rem;
+        padding-right: 0.4rem;
+    }
+}
+
 /* Collapses while empty so a page Cloudflare never filled shows no stray box. */
 .nf .nf-box:empty {
     display: none;

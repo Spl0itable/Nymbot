@@ -3,7 +3,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { contextFor, glossaryText, protect, restore, validateEntry } from './guard.mjs';
+import { unitParts } from './extract.mjs';
+import { contextFor, glossaryText, isUnit, protect, restore, TOKEN, validateEntry } from './guard.mjs';
 
 const PROXY = process.env.NYM_TRANSLATE_PROXY || 'https://nymbot.ai/api/proxy';
 const BUILD_TOKEN = (process.env.NYM_BUILD_TOKEN || '').trim();
@@ -171,9 +172,10 @@ async function translateGroup(texts, target, reasons, contexts = []) {
 
 export const activeRoute = () => (route ? PROXY : 'unknown');
 
-/// Drops entries whose English source is gone so the committed cache tracks the copy.
+/// Drops entries whose English source is gone so the committed cache tracks the copy; a sentence's older pieces stay while it is live, since they render it until it is translated whole.
 function prune(cache, sources) {
   const live = new Set(sources);
+  for (const source of sources) if (isUnit(source)) for (const part of unitParts(source)) live.add(part);
   const out = {};
   for (const [key, value] of Object.entries(cache)) {
     if (live.has(key)) out[key] = value;
@@ -181,15 +183,60 @@ function prune(cache, sources) {
   return out;
 }
 
-export function prepare(source, contexts = new Map()) {
+/// A sentence's markers go out as tags, which a model keeps far more reliably than bare paired tokens.
+function asTags(masked, tokens) {
+  const closeOf = new Map();
+  tokens.forEach((t, i) => {
+    const m = /^\{\/(\d+)\}$/.exec(t);
+    if (m) closeOf.set(m[1], i);
+  });
+  const tags = new Map();
+  let text = masked;
+  tokens.forEach((t, i) => {
+    const m = /^\{(\d+)\}$/.exec(t);
+    if (!m) return;
+    const close = closeOf.get(m[1]);
+    if (close === undefined) {
+      text = text.replace(TOKEN(i), `<t${i}/>`);
+      tags.set(`self:${i}`, i);
+    } else {
+      text = text.replace(TOKEN(i), `<t${i}>`).replace(TOKEN(close), `</t${i}>`);
+      tags.set(`open:${i}`, i);
+      tags.set(`close:${i}`, close);
+    }
+  });
+  return { text, tags };
+}
+
+/// Back to tokens; a tag the source never had is left in place and rejected.
+function fromTags(translated, tags) {
+  const swap = (kind) => (whole, n) => (tags.has(`${kind}:${n}`) ? TOKEN(tags.get(`${kind}:${n}`)) : whole);
+  const out = String(translated)
+    .replace(/<\s*t(\d+)\s*\/\s*>/g, swap('self'))
+    .replace(/<\s*\/\s*t(\d+)\s*>/g, swap('close'))
+    .replace(/<\s*t(\d+)\s*>/g, swap('open'));
+  return /<\s*\/?\s*t\d+\s*\/?\s*>/.test(out) ? null : out;
+}
+
+export function prepare(source, contexts = new Map(), { retry = false } = {}) {
   const { masked, tokens } = protect(source);
-  const keep = tokens.map((t, i) => `\u27e6${i}\u27e7 = ${t}`).join(', ');
-  return { source, masked, tokens, context: contextFor(contexts, source) + (keep ? `; keep tokens exactly: ${keep}` : '') };
+  const unit = isUnit(source);
+  const { text, tags } = unit ? asTags(masked, tokens) : { text: masked, tags: new Map() };
+  const tagged = new Set(tags.values());
+  const keep = tokens.map((t, i) => (tagged.has(i) ? null : `\u27e6${i}\u27e7 = ${t}`)).filter(Boolean).join(', ');
+  let context = contextFor(contexts, source) + (keep ? `; keep tokens exactly: ${keep}` : '');
+  if (retry) {
+    const count = (text.match(/<\/?t\d+\/?>/g) || []).length + (text.match(/\u27e6\d+\u27e7/g) || []).length;
+    context += `; check the answer before replying: it must contain all ${count} tags and tokens, each once`;
+  }
+  return { source, masked: text, tokens, tags, context };
 }
 
 export function accept(source, prepared, translated) {
   if (typeof translated !== 'string') return { error: null };
-  const restored = restore(translated, prepared.tokens);
+  const untagged = prepared.tags && prepared.tags.size ? fromTags(translated, prepared.tags) : translated;
+  if (untagged === null) return { error: 'rejected: tags lost' };
+  const restored = restore(untagged, prepared.tokens);
   if (restored === null) return { error: 'rejected: protected tokens lost' };
   const problems = validateEntry(source, restored);
   return problems.length ? { error: `rejected: ${problems.join(', ')}` } : { value: restored };
@@ -235,15 +282,42 @@ export async function translateMissing(lang, sources, { onProgress, contexts = n
 
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
 
+  // A sentence that came back broken gets one more try, worded differently so a cached answer is not replayed.
+  const again = failures.filter((f) => isUnit(f.source));
+  if (again.length > 0) {
+    const kept = failures.filter((f) => !isUnit(f.source));
+    failures.length = 0;
+    failures.push(...kept);
+    for (const group of batches(again.map((f) => f.source))) {
+      const prepared = group.map((source) => prepare(source, contexts, { retry: true }));
+      let translated;
+      try {
+        translated = await translateGroup(prepared.map((p) => p.masked), lang, reasons, prepared.map((p) => p.context));
+      } catch (err) {
+        translated = group.map(() => null);
+      }
+      group.forEach((source, i) => {
+        const { value, error } = accept(source, prepared[i], translated[i]);
+        if (value !== undefined) cache[source] = value;
+        else failures.push({ source, error: error || reasons.get(prepared[i].masked) || 'no translation returned' });
+      });
+    }
+  }
+
   // Progress is saved even on failure; build.mjs withholds any language whose cache is incomplete.
   await saveCache(lang, prune(cache, sources));
 
-  if (failures.length > 0) {
-    const sample = failures.slice(0, 3).map((f) => `${JSON.stringify(f.source.slice(0, 40))}: ${f.error}`);
+  // A sentence whose older pieces are all translated still renders from them, so it is reported, not fatal.
+  const fallback = (f) => isUnit(f.source) && unitParts(f.source).every((p) => typeof cache[p] === 'string');
+  const soft = failures.filter(fallback);
+  const hard = failures.filter((f) => !fallback(f));
+
+  if (hard.length > 0) {
+    const sample = hard.slice(0, 3).map((f) => `${JSON.stringify(f.source.slice(0, 40))}: ${f.error}`);
     throw new Error(
-      `${lang}: ${failures.length}/${missing.length} strings failed to translate`
+      `${lang}: ${hard.length}/${missing.length} strings failed to translate`
       + ` (${missing.length - failures.length} kept; re-run to finish)\n  ${sample.join('\n  ')}`);
   }
 
-  return { cache, translated: missing.length };
+  return { cache, translated: missing.length - soft.length, pieced: soft.length };
 }

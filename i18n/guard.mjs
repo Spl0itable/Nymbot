@@ -292,7 +292,7 @@ export function buildContexts(files) {
 export function contextFor(map, source) {
   const hit = map.get(source) || map.get(collapse(source));
   if (!hit && isUnit(source)) {
-    return 'a sentence from the nymbot.ai website; each numbered token stands for a link, a piece of code or emphasis, so keep every token exactly once, keep a closing token after its opening one, and move each with the words it belongs to';
+    return 'a whole sentence from the nymbot.ai website. <t0>…</t0> wraps words shown as a link or in bold, and <t1/> stands for a piece of code: keep every tag exactly once and unchanged, and put each pair around the translated words it belongs to';
   }
   return hit ? `${hit.file}, ${hit.role}` : `app interface, ${shapeRole(source)}`;
 }

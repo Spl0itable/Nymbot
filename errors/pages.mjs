@@ -181,6 +181,8 @@ export const ERROR_PAGES = [
     slot:
       "Error Pages → Managed Challenge, Interactive Challenge, Basic security challenge, Country challenge",
     token: "::CAPTCHA_BOX::",
+    // A challenge widget belongs in the #gate channel it is answering.
+    boxInWindow: true,
     title: "One moment, checking your browser",
     // A challenge has no status code, so show whose site is holding the visitor up.
     hero: "logo",
@@ -207,6 +209,8 @@ export const ERROR_PAGES = [
     file: "under-attack.html",
     slot: "Error Pages → I'm Under Attack Mode",
     token: "::IM_UNDER_ATTACK_BOX::",
+    // A challenge widget belongs in the #gate channel it is answering.
+    boxInWindow: true,
     title: "Checking your connection",
     hero: "logo",
     window: {
@@ -291,22 +295,6 @@ const brand = (id) => `<a href="${SITE}/" class="site-brand"><svg class="site-br
 const githubLink = (markAttr) => `<a href="https://github.com/Spl0itable/nymbot" class="site-icon-link" target="_blank" rel="noopener" aria-label="View on GitHub"${markAttr("View on GitHub", "aria-label")}><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg></a>`;
 
 const link = (href, text, mark) => `<a href="${attr(href)}"${mark(text)}>${esc(text)}</a>`;
-
-// An outage page offers no way into the app, which is down with the site.
-const header = (page, mark, markAttr) => `    <header class="site-header">
-        <nav class="site-nav" aria-label="Nymbot">
-            ${brand("siteMarkGradient")}
-            <div class="site-links">
-                ${link(`${SITE}/#features`, "Features", mark)}
-                ${link(`${SITE}/docs/credits/`, "Credits and pricing", mark)}
-                ${link(`${SITE}/docs/`, "Knowledge Base", mark)}
-            </div>
-            <div class="site-actions">
-                ${githubLink(markAttr)}${page.cards === OUTAGE_CARDS ? "" : `
-                <a href="${SITE}/app" class="btn btn-primary btn-sm"${mark("Open Nymbot")}>Open Nymbot</a>`}
-            </div>
-        </nav>
-    </header>`;
 
 const FOOTER_COLUMNS = [
   ["Documentation", [
@@ -395,14 +383,24 @@ export function renderErrorPage(page, assets = {}, translate = () => ({})) {
 
   parts.push(`        <h1 class="nf-title"${mark(page.title)}>${esc(page.title)}</h1>`);
 
-  parts.push(
-    `        <pre class="nf-art nf-art-window" role="img" aria-label="${attr(page.label)}"`
-    + `${markAttr(page.label, "aria-label")}>${windowArt(page.window)}</pre>`
-  );
+  const chat = windowArt(page.window);
+  const windowOpen = `<pre class="nf-art nf-art-window" role="img" aria-label="${attr(page.label)}"`
+    + `${markAttr(page.label, "aria-label")}>`;
 
   // The token sits alone in a box that hides when empty; `data-i18n-skip` keeps translators from mangling it.
-  if (page.token) {
-    parts.push(`        <div class="nf-box" data-i18n-skip>${page.token}</div>`);
+  const box = page.token ? `<div class="nf-box" data-i18n-skip>${page.token}</div>` : "";
+
+  if (page.boxInWindow && box) {
+    // The window's bottom edge is drawn after the box, and its sides are continued in CSS around it.
+    const cut = chat.lastIndexOf("\n");
+    parts.push(`        <div class="nf-window">
+            ${windowOpen}${chat.slice(0, cut)}</pre>
+            <div class="nf-window-body">${box}</div>
+            <pre class="nf-art nf-art-window" aria-hidden="true">${chat.slice(cut)}</pre>
+        </div>`);
+  } else {
+    parts.push(`        ${windowOpen}${chat}</pre>`);
+    if (box) parts.push(`        ${box}`);
   }
 
   parts.push(`        <p class="nf-quip"${mark(page.quip)}>${esc(page.quip)}</p>`);
@@ -428,7 +426,6 @@ ${page.cards.map((key) => card(key, mark)).join("\n")}
 
   // Written before the table is requested so every slot is numbered first.
   const titleTag = `<title${mark(title)}>${esc(title)}</title>`;
-  const headerHtml = header(page, mark, markAttr);
   const footerHtml = footer(mark, markAttr);
 
   // Parsed, never executed, so it costs the script policy nothing.
@@ -460,7 +457,6 @@ ${page.cards.map((key) => card(key, mark)).join("\n")}
 
 <body>
     <div class="grid-bg"></div>
-${headerHtml}
     <main class="legal-page nf">
 ${parts.join("\n\n")}
     </main>

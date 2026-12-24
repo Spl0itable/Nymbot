@@ -19,26 +19,33 @@ let calls = 0;          // requests, batched or not
 let translated = 0;     // strings actually translated
 let failuresLeft = 0;
 let emptyFor = null;
-const render = (text, target, source) => `${target}:${source}:${text}`;
+// 'once' drops a closing tag unless the context asks for a recount, as a retry's does; 'always' drops it regardless.
+let dropTags = null;
+const render = (text, target, source, context = '') => {
+  const out = `${target}:${source}:${text}`;
+  if (!dropTags || !/<\/t\d+>/.test(text)) return out;
+  if (dropTags === 'once' && /check the answer/.test(context)) return out;
+  return out.replace(/<\/t\d+>/, '');
+};
 const server = createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
   req.on('end', () => {
     calls++;
-    const { text, texts, target, source } = JSON.parse(body);
+    const { text, texts, target, source, context, contexts = [] } = JSON.parse(body);
     if (failuresLeft > 0) { failuresLeft--; res.writeHead(502).end('{"error":"upstream"}'); return; }
     res.writeHead(200, { 'content-type': 'application/json' });
     if (Array.isArray(texts)) {
       // A string the backend could not do comes back as null, which is what
       // makes the client retry that one on its own.
-      const out = texts.map((t) => (emptyFor && t === emptyFor ? null : render(t, target, source)));
+      const out = texts.map((t, i) => (emptyFor && t === emptyFor ? null : render(t, target, source, contexts[i])));
       translated += out.filter((v) => v !== null).length;
       res.end(JSON.stringify({ translations: out, failed: out.filter((v) => v === null).length }));
       return;
     }
     if (emptyFor && text === emptyFor) { res.end('{"translatedText":""}'); return; }
     translated++;
-    res.end(JSON.stringify({ translatedText: render(text, target, source), detectedLanguage: 'en' }));
+    res.end(JSON.stringify({ translatedText: render(text, target, source, context), detectedLanguage: 'en' }));
   });
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -128,6 +135,44 @@ try {
   const finished = await translateMissing(LANG, sources);
   ok(calls === 1, 'the retry costs one request, not a full re-run', calls);
   ok(Object.keys(finished.cache).length === sources.length, 'and completes the language');
+
+  // --- a website sentence is sent whole, its markers as tags ----------------
+  const unit = 'Read the {0}full guide{/0} before you {1}.';
+  await cleanup();
+  const whole = await translateMissing(LANG, [unit]);
+  ok(whole.cache[unit] === `${LANG}:en:Read the {0}full guide{/0} before you {1}.`,
+     'its markers go out as tags and come back as markers', whole.cache[unit]);
+
+  // --- a sentence that loses a tag is retried, worded differently -----------
+  await cleanup();
+  dropTags = 'once';
+  const again = await translateMissing(LANG, [unit]);
+  ok(again.translated === 1 && typeof again.cache[unit] === 'string',
+     'the retry asks for a recount and the sentence is kept');
+
+  // --- one that keeps losing it falls back to its older pieces --------------
+  await cleanup();
+  dropTags = 'always';
+  const pieces = ['Read the', 'full guide', 'before you'];
+  threw = false;
+  try { await translateMissing(LANG, [unit]); } catch { threw = true; }
+  ok(threw, 'with no older pieces to fall back on, it still fails the language');
+
+  await cleanup();
+  dropTags = null;
+  await translateMissing(LANG, pieces);
+  dropTags = 'always';
+  threw = false;
+  let soft;
+  try { soft = await translateMissing(LANG, [unit]); } catch { threw = true; }
+  ok(!threw && soft.pieced === 1, 'with them, it is reported rather than fatal', soft);
+  {
+    const kept = await loadCache(LANG);
+    ok(pieces.every((p) => typeof kept[p] === 'string'),
+       'and the pieces it renders from are not pruned while the sentence is live');
+    ok(kept[unit] === undefined, 'the broken whole-sentence answer is not cached');
+  }
+  dropTags = null;
 } finally {
   await cleanup();
   server.close();
