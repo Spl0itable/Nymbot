@@ -434,6 +434,7 @@ export const CHROME = {
   previous: 'Previous',
   next: 'Next',
   skip: 'Skip to the content',
+  open: 'Open Nymbot',
 };
 
 export function docsStrings() {
@@ -450,16 +451,22 @@ export function docsStrings() {
 
 const href = (pathFor, lang, slug) => pathFor(lang, slug);
 
-export function renderTopbar(t) {
+const MARK_PATHS = '<path d="M7.96 1.37 9.57 5.07"></path><path d="M15.98 1.37 14.40 5.07"></path><path d="M3.87 5.98H20.09"></path><path d="M2.76 6.41v1.99"></path><path d="M2.76 9.57v4.69"></path><path d="M2.76 15.40v4.62"></path><path d="M21.20 6.41v1.99"></path><path d="M21.20 9.57v4.69"></path><path d="M21.20 15.40v4.62"></path><path d="M6.79 9.32H5.85v3.85h0.94"></path><path d="M17.18 9.32h0.94v3.85h-0.94"></path><path d="m8.16 11.31 0.94-2.05 0.95 2.05"></path><path d="m13.92 11.31 1.01-2.05 1.01 2.05"></path><path d="M8.33 16.05h2.06"></path><path d="M10.94 16.05h2.09"></path><path d="M13.58 16.05h2.06"></path><path d="M8.33 17.01h2.06"></path><path d="M10.94 17.01h2.09"></path><path d="M13.58 17.01h2.06"></path><path d="M3.87 20.47H20.09"></path>';
+
+export function renderTopbar(t, pathFor = (_lang, slug) => `/${slug}/`, lang = 'en') {
   return `        <a class="docs-skip" href="#docs-main">${escapeHtml(t(CHROME.skip))}</a>
         <header class="docs-topbar">
-            <a href="/" class="docs-home"><span class="docs-home-mark" aria-hidden="true">&larr;</span> <span class="docs-home-full">${escapeHtml(t(CHROME.home))}</span></a>
+            <a href="/" class="docs-home" title="${escapeHtml(t(CHROME.home))}"><svg class="site-brand-mark" viewBox="0 0 24 24" fill="none" stroke="url(#docsMarkGradient)" stroke-width="1.6" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true" focusable="false"><defs><linearGradient id="docsMarkGradient" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0" class="hero-mark-stop-a"/><stop offset="1" class="hero-mark-stop-b"/></linearGradient></defs>${MARK_PATHS}</svg><span class="docs-home-full">Nymbot</span></a>
+            <span class="docs-home-sep" aria-hidden="true">/</span>
+            <a href="${href(pathFor, lang, 'docs')}" class="docs-home-kb">${escapeHtml(t(CHROME.title))}</a>
             <button type="button" class="docs-nav-toggle" aria-expanded="false" aria-controls="docs-nav">
-                <span aria-hidden="true">&#9776;</span> ${escapeHtml(t(CHROME.menu))}
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"></line><line x1="4" y1="12" x2="20" y2="12"></line><line x1="4" y1="17" x2="20" y2="17"></line></svg> ${escapeHtml(t(CHROME.menu))}
             </button>
             <div class="docs-search-wrap">
+                <svg class="docs-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                 <input type="search" id="docs-search" class="docs-search" autocomplete="off" placeholder="${escapeHtml(t(CHROME.search))}" aria-label="${escapeHtml(t(CHROME.search))}">
             </div>
+            <a href="/app" class="btn btn-primary btn-sm docs-open">${escapeHtml(t(CHROME.open))}</a>
         </header>`;
 }
 

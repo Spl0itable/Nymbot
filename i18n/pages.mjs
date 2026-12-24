@@ -56,7 +56,7 @@ export async function loadSite() {
     slugs: documents.map((d) => d.slug).filter(Boolean),
     runtime,
     sources: [...new Set([
-      ...documents.flatMap((d) => sourceStrings(d.html)),
+      ...documents.flatMap((d) => sourceStrings(d.html, { units: true })),
       ...runtime,
       ...docsStrings(),
     ])],

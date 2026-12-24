@@ -1,19 +1,20 @@
 .models-band {
-    padding: 5rem 0 4rem;
+    position: relative;
+    padding: clamp(3.5rem, 7vw, 5.5rem) 0 clamp(4rem, 8vw, 6rem);
     overflow: hidden;
 }
 
-.models-band .section-title {
-    padding: 0 1rem;
+.models-band .section-head {
+    margin-bottom: clamp(2rem, 4vw, 3rem);
+    padding: 0 1.5rem;
 }
 
 .models-band-names {
     max-width: 900px;
-    margin: 0 auto 2.5rem;
-    padding: 0 1rem;
+    margin: 1.1rem auto 0;
     text-align: center;
-    color: var(--secondary);
-    font-size: 1.1rem;
+    color: var(--ink-2);
+    font-size: clamp(1rem, 1.4vw, 1.15rem);
     line-height: 1.6;
 }
 
@@ -43,18 +44,18 @@
     top: 0;
     bottom: 0;
     z-index: 1;
-    width: 12%;
+    width: 18%;
     pointer-events: none;
 }
 
 .models-band-row::before {
     left: 0;
-    background: linear-gradient(to right, var(--darker), transparent);
+    background: linear-gradient(to right, var(--bg), transparent);
 }
 
 .models-band-row::after {
     right: 0;
-    background: linear-gradient(to left, var(--darker), transparent);
+    background: linear-gradient(to left, var(--bg), transparent);
 }
 
 .models-band-track {
@@ -77,7 +78,7 @@
     display: flex;
     gap: 0.75rem;
     margin: 0;
-    padding: 0.2rem 0.75rem 0.2rem 0;
+    padding: 0.4rem 0.75rem 0.8rem 0;
     list-style: none;
 }
 
@@ -85,18 +86,19 @@
     display: inline-flex;
     align-items: center;
     gap: 0.6rem;
-    padding: 0.4rem 1.1rem 0.4rem 0.4rem;
-    border: 1px solid var(--glass-border);
-    border-radius: 999px;
-    background: var(--card-bg);
-    color: var(--text-white);
+    padding: 0.45rem 1.15rem 0.45rem 0.45rem;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--panel), var(--bg-raise);
+    box-shadow: var(--shadow-card);
+    color: var(--ink);
     white-space: nowrap;
-    transition: border-color 0.2s ease, background 0.2s ease;
+    transition: border-color 0.2s ease, transform 0.2s ease;
 }
 
 .models-band-pill:hover {
-    border-color: var(--primary);
-    background: var(--card-bg-hover);
+    border-color: var(--line-3);
+    transform: translateY(-1px);
 }
 
 .models-band-tile {
@@ -104,7 +106,7 @@
     flex: 0 0 auto;
     width: 32px;
     height: 32px;
-    border-radius: 8px;
+    border-radius: 9px;
     overflow: hidden;
 }
 
@@ -116,11 +118,12 @@
 .models-band-label {
     font-size: 0.95rem;
     font-weight: 600;
+    letter-spacing: -0.01em;
 }
 
 .models-band .section-cta {
-    margin-top: 2.5rem;
-    padding: 0 1rem;
+    margin-top: 2.75rem;
+    padding: 0 1.5rem;
 }
 
 @keyframes models-band-scroll {
@@ -129,13 +132,8 @@
 }
 
 @media (max-width: 768px) {
-    .models-band {
-        padding: 3.5rem 0 3rem;
-    }
-
     .models-band-names {
         font-size: 1rem;
-        margin-bottom: 1.75rem;
     }
 
     .models-band-row::before,

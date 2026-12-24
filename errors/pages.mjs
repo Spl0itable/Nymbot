@@ -12,7 +12,7 @@ const CARDS = {
   },
   docs: {
     href: `${SITE}/docs/`,
-    title: "Knowledge base",
+    title: "Knowledge Base",
     desc: "Credits, models, the repo mode and anonymous mode.",
   },
   app: {
@@ -264,10 +264,17 @@ const attr = (text) => esc(text).replace(/"/g, "&quot;");
 
 // Inline favicon, since /images/ is unreachable when these pages show.
 const FAVICON =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E" +
-  "%3Crect width='32' height='32' rx='6' fill='%23050810'/%3E" +
-  "%3Ctext x='16' y='23' font-family='monospace' font-size='20' fill='%2300ff00' text-anchor='middle'%3EN%3C/text%3E" +
-  "%3C/svg%3E";
+  "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='" +
+  "0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2300ff00'/%3E%3Cstop offset='1' stop-color='%2300d4ff'/%3E%" +
+  "3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='7' fill='%2305070c'/%3E%3Cg transform='trans" +
+  "late(4 4) scale(1)' fill='none' stroke='url(%23g)' stroke-width='1.7'%3E%3Cpath d='M7.96 1.37 9.57 5.07'/%3E%3" +
+  "Cpath d='M15.98 1.37 14.40 5.07'/%3E%3Cpath d='M3.87 5.98H20.09'/%3E%3Cpath d='M2.76 6.41v1.99'/%3E%3Cpath d='" +
+  "M2.76 9.57v4.69'/%3E%3Cpath d='M2.76 15.40v4.62'/%3E%3Cpath d='M21.20 6.41v1.99'/%3E%3Cpath d='M21.20 9.57v4.6" +
+  "9'/%3E%3Cpath d='M21.20 15.40v4.62'/%3E%3Cpath d='M6.79 9.32H5.85v3.85h0.94'/%3E%3Cpath d='M17.18 9.32h0.94v3." +
+  "85h-0.94'/%3E%3Cpath d='m8.16 11.31 0.94-2.05 0.95 2.05'/%3E%3Cpath d='m13.92 11.31 1.01-2.05 1.01 2.05'/%3E%3" +
+  "Cpath d='M8.33 16.05h2.06'/%3E%3Cpath d='M10.94 16.05h2.09'/%3E%3Cpath d='M13.58 16.05h2.06'/%3E%3Cpath d='M8." +
+  "33 17.01h2.06'/%3E%3Cpath d='M10.94 17.01h2.09'/%3E%3Cpath d='M13.58 17.01h2.06'/%3E%3Cpath d='M3.87 20.47H20." +
+  "09'/%3E%3C/g%3E%3C/svg%3E";
 
 const card = (key, mark) => {
   const { href, title, desc, fixed } = CARDS[key];
@@ -277,20 +284,78 @@ const card = (key, mark) => {
             </a></li>`;
 };
 
+const MARK_PATHS = '<path d="M7.96 1.37 9.57 5.07"></path><path d="M15.98 1.37 14.40 5.07"></path><path d="M3.87 5.98H20.09"></path><path d="M2.76 6.41v1.99"></path><path d="M2.76 9.57v4.69"></path><path d="M2.76 15.40v4.62"></path><path d="M21.20 6.41v1.99"></path><path d="M21.20 9.57v4.69"></path><path d="M21.20 15.40v4.62"></path><path d="M6.79 9.32H5.85v3.85h0.94"></path><path d="M17.18 9.32h0.94v3.85h-0.94"></path><path d="m8.16 11.31 0.94-2.05 0.95 2.05"></path><path d="m13.92 11.31 1.01-2.05 1.01 2.05"></path><path d="M8.33 16.05h2.06"></path><path d="M10.94 16.05h2.09"></path><path d="M13.58 16.05h2.06"></path><path d="M8.33 17.01h2.06"></path><path d="M10.94 17.01h2.09"></path><path d="M13.58 17.01h2.06"></path><path d="M3.87 20.47H20.09"></path>';
+
+const brand = (id) => `<a href="${SITE}/" class="site-brand"><svg class="site-brand-mark" viewBox="0 0 24 24" fill="none" stroke="url(#${id})" stroke-width="1.6" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true" focusable="false"><defs><linearGradient id="${id}" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0" class="hero-mark-stop-a"/><stop offset="1" class="hero-mark-stop-b"/></linearGradient></defs>${MARK_PATHS}</svg><span class="site-brand-name">Nymbot</span></a>`;
+
+const githubLink = (markAttr) => `<a href="https://github.com/Spl0itable/nymbot" class="site-icon-link" target="_blank" rel="noopener" aria-label="View on GitHub"${markAttr("View on GitHub", "aria-label")}><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg></a>`;
+
+const link = (href, text, mark) => `<a href="${attr(href)}"${mark(text)}>${esc(text)}</a>`;
+
+// An outage page offers no way into the app, which is down with the site.
+const header = (page, mark, markAttr) => `    <header class="site-header">
+        <nav class="site-nav" aria-label="Nymbot">
+            ${brand("siteMarkGradient")}
+            <div class="site-links">
+                ${link(`${SITE}/#features`, "Features", mark)}
+                ${link(`${SITE}/docs/credits/`, "Credits and pricing", mark)}
+                ${link(`${SITE}/docs/`, "Knowledge Base", mark)}
+            </div>
+            <div class="site-actions">
+                ${githubLink(markAttr)}${page.cards === OUTAGE_CARDS ? "" : `
+                <a href="${SITE}/app" class="btn btn-primary btn-sm"${mark("Open Nymbot")}>Open Nymbot</a>`}
+            </div>
+        </nav>
+    </header>`;
+
+const FOOTER_COLUMNS = [
+  ["Documentation", [
+    [`${SITE}/docs/getting-started/`, "Getting started"],
+    [`${SITE}/docs/credits/`, "Credits and pricing"],
+    [`${SITE}/docs/encryption/`, "Encryption"],
+    [`${SITE}/docs/api/`, "API overview"],
+    [`${SITE}/docs/`, "Knowledge Base"],
+  ]],
+  ["Company", [
+    [`${SITE}/contact/`, "Contact"],
+    [`${SITE}/brand/`, "Brand"],
+    [`${SITE}/press-release/`, "Press release"],
+    ["https://nymchat.app", "Nymchat"],
+  ]],
+  ["Legal", [
+    [`${SITE}/terms/`, "Terms of Service"],
+    [`${SITE}/privacy/`, "Privacy Policy"],
+    [`${SITE}/dmca/`, "DMCA"],
+  ]],
+];
+
 // Kept in step with the 404.html footer by hand.
-const footer = (mark) => `    <footer>
-        <div style="margin-top: 1rem;">
-            <p${mark("Nymbot - your AI, on your key")}>Nymbot - your AI, on your key</p>
-            <p style="font-size: 0.8rem; margin-top: 0.5rem;">&copy; <a href="https://nostrservices.com" target="_blank"
-                    rel="noopener" style="color: var(--secondary)">21 Million LLC</a> &bull; <a href="${SITE}/terms/"
-                    style="color: var(--secondary)"${mark("Terms of Service")}>Terms of Service</a> &bull; <a href="${SITE}/privacy/"
-                    style="color: var(--secondary)"${mark("Privacy Policy")}>Privacy Policy</a> &bull; <a href="${SITE}/dmca/"
-                    style="color: var(--secondary)"${mark("DMCA")}>DMCA</a> &bull; <a href="${SITE}/contact/"
-                    style="color: var(--secondary)"${mark("Contact")}>Contact</a> &bull; <a href="${SITE}/brand/"
-                    style="color: var(--secondary)"${mark("Brand")}>Brand</a> &bull; <a href="${SITE}/docs/"
-                    style="color: var(--secondary)"${mark("Knowledge Base")}>Knowledge Base</a></p>
+const footer = (mark, markAttr) => {
+  const columns = FOOTER_COLUMNS.map(([title, links]) => `                    <div class="footer-col">
+                        <p class="footer-col-title"${mark(title)}>${esc(title)}</p>
+                        <ul>
+${links.map(([href, text]) => `                            <li>${text === "Nymchat" ? `<a href="${attr(href)}">Nymchat</a>` : link(href, text, mark)}</li>`).join("\n")}
+                        </ul>
+                    </div>`).join("\n");
+  return `    <footer class="site-footer">
+        <div class="footer-inner">
+            <div class="footer-top">
+                <div class="footer-brand">
+                    ${brand("footMarkGradient")}
+                    <p class="footer-tagline"${mark("Nymbot - your AI, on your key")}>Nymbot - your AI, on your key</p>
+                    ${githubLink(markAttr)}
+                </div>
+                <div class="footer-cols">
+${columns}
+                </div>
+            </div>
+            <div class="footer-bottom">
+                <p class="footer-legal">&copy; <a href="https://nostrservices.com" target="_blank"
+                        rel="noopener">21 Million LLC</a></p>
+            </div>
         </div>
     </footer>`;
+};
 
 // `data-i18n="N"` numbering is the whole contract with errors/runtime.js.
 function slots() {
@@ -363,7 +428,8 @@ ${page.cards.map((key) => card(key, mark)).join("\n")}
 
   // Written before the table is requested so every slot is numbered first.
   const titleTag = `<title${mark(title)}>${esc(title)}</title>`;
-  const footerHtml = footer(mark);
+  const headerHtml = header(page, mark, markAttr);
+  const footerHtml = footer(mark, markAttr);
 
   // Parsed, never executed, so it costs the script policy nothing.
   seal();
@@ -387,13 +453,14 @@ ${page.cards.map((key) => card(key, mark)).join("\n")}
     ${titleTag}
     <meta name="robots" content="noindex">
     <link rel="icon" type="image/svg+xml" href="${FAVICON}">
-    <meta name="theme-color" content="#050810" media="(prefers-color-scheme: dark)">
-    <meta name="theme-color" content="#f2f4f7" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#05070c" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)">
     <style>${css}${sizing}</style>
 </head>
 
 <body>
     <div class="grid-bg"></div>
+${headerHtml}
     <main class="legal-page nf">
 ${parts.join("\n\n")}
     </main>

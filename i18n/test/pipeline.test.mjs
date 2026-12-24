@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { sourceStrings, scriptStrings, applyTranslations } from '../extract.mjs';
+import { sourceStrings, scriptStrings, applyTranslations, isCovered } from '../extract.mjs';
 import { loadSite } from '../pages.mjs';
 import { renderPage, renderSitemap, SITE } from '../render.mjs';
 import { LANGUAGES, displayName, isRtl, pathFor } from '../languages.mjs';
@@ -28,7 +28,7 @@ const site = await loadSite();
 const { slugs, runtime: runtimeStrings, sources } = site;
 const html = site.documents.find((d) => d.slug === null).html;
 const terms = site.documents.find((d) => d.slug === 'terms').html;
-const pageSources = sourceStrings(html);
+const pageSources = sourceStrings(html, { units: true });
 
 // Read out of the page rather than written down twice. The four assertions
 // below are about what the pipeline does to body copy, not about what the copy
@@ -101,6 +101,40 @@ ok(pathFor('en', 'terms') === '/terms/' && pathFor('es', 'terms') === '/es/terms
   // An author-written entity must survive untouched when nothing replaces it.
   ok(applyTranslations(html, () => undefined).includes('&copy;'),
      'an untranslated slot keeps its original bytes, entities and all');
+}
+
+// --- a sentence with a link in it is translated whole ------------------------
+{
+  const doc = '<p>Read the <a href="/docs/x/" title="The docs">full guide</a> before you <code>?buy</code>.</p>';
+  const unit = 'Read the {0}full guide{/0} before you {1}.';
+  ok(sourceStrings(doc, { units: true }).includes(unit),
+     'a sentence keeps its link and its code as numbered markers', sourceStrings(doc, { units: true }));
+  ok(!sourceStrings(doc, { units: true }).includes('Read the'),
+     'its pieces are not sent on their own');
+  ok(sourceStrings(doc, { units: true }).includes('The docs'),
+     'an attribute inside the sentence is still its own string');
+  ok(sourceStrings(doc).includes('Read the'),
+     'without units the app keeps translating text nodes one by one');
+
+  const moved = applyTranslations(doc, (v) => ({
+    [unit]: 'Avant {1}, lisez {0}le guide complet{/0}.',
+    'The docs': 'La doc',
+  })[v], { units: true });
+  ok(moved === '<p>Avant <code>?buy</code>, lisez <a href="/docs/x/" title="La doc">le guide complet</a>.</p>',
+     'a translation can move the link and the code, which keep their own markup', moved);
+
+  const legacy = { 'Read the': 'Lisez le', 'full guide': 'guide complet', 'before you': 'avant de' };
+  const fallback = applyTranslations(doc, (v) => legacy[v], { units: true });
+  ok(fallback === applyTranslations(doc, (v) => legacy[v]),
+     'with only the older piece-by-piece cache, the page renders as it did before');
+  ok(isCovered(legacy, unit) && !isCovered({ 'Read the': 'x' }, unit),
+     'and that cache counts as covering the sentence only when every piece is there');
+
+  const broken = applyTranslations(doc, (v) => (v === unit ? 'Lisez {0}le guide.' : legacy[v]), { units: true });
+  ok(broken === fallback, 'a translation that loses a marker falls back instead of breaking the markup', broken);
+
+  const hostile = applyTranslations(doc, (v) => (v === unit ? '<img src=x onerror=alert(1)> {0}x{/0} {1}' : undefined), { units: true });
+  ok(!hostile.includes('<img'), 'markup in a whole-sentence translation is escaped', hostile);
 }
 
 // --- render ----------------------------------------------------------------
@@ -492,7 +526,7 @@ ok(!es.includes(JSON.stringify('[es]Private. Paid in sats. Yours alone.')),
       // does not, so what matters is that these come OUT of the page.
       const faq = home.find((n) => n['@type'] === 'FAQPage');
       const faqOnPage = [...(await built('index.html'))
-        .matchAll(/<div class="faq-question-text">([\s\S]*?)<\/div>/g)].map((m) => m[1]);
+        .matchAll(/<(div|span) class="faq-question-text">([\s\S]*?)<\/\1>/g)].map((m) => m[2]);
       ok(faq && faq.mainEntity.length === faqOnPage.length && faqOnPage.length >= 8,
          'every FAQ on the page is in the structured data', `${faq?.mainEntity.length} vs ${faqOnPage.length}`);
       ok(faq.mainEntity.every((q, i) => q.name === faqOnPage[i]),

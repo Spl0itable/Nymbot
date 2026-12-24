@@ -28,6 +28,9 @@
 /images/*
   Cache-Control: public, max-age=86400, must-revalidate
 
+/fonts/*
+  Cache-Control: public, max-age=2592000
+
 /app/*
   Cross-Origin-Resource-Policy: same-origin
   Cache-Control: public, max-age=0, must-revalidate

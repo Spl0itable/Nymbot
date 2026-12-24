@@ -1,5 +1,7 @@
 // Document copy is found by walking the markup; runtime copy in script.js is marked with `t()`.
 
+import { isUnit, UNIT_MARKER } from './guard.mjs';
+
 const SKIP_ELEMENTS = new Set(['script', 'style', 'svg', 'pre', 'code']);
 
 /// Marks an element whose subtree must never be translated (the ASCII logo).
@@ -87,9 +89,192 @@ function* walkText(html) {
   }
 }
 
-/// `{ start, end, value }`, where `value` is the English source.
-export function extractHtml(html) {
+/// Elements that sit inside a sentence; anything else ends one.
+const INLINE = new Set([
+  'a', 'abbr', 'b', 'bdi', 'bdo', 'br', 'cite', 'code', 'data', 'dfn', 'em', 'i', 'img', 'kbd',
+  'mark', 'q', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'wbr',
+]);
+
+const VOID = /^(br|img|input|meta|link|hr|source|path|circle|line|rect|polygon|use|wbr|area|base|col|embed|param|track)$/;
+
+/// A tree just deep enough to see which text and inline elements share a sentence.
+function parseTree(html) {
+  const tagOrText = /<!--[\s\S]*?-->|<![^>]*>|<\/?([a-zA-Z][\w-]*)\b[^>]*>|[^<]+/g;
+  const root = { tag: '#root', children: [] };
+  const stack = [root];
+  let m;
+  while ((m = tagOrText.exec(html)) !== null) {
+    const chunk = m[0];
+    const start = m.index;
+    const end = start + chunk.length;
+    const top = stack[stack.length - 1];
+    if (chunk.startsWith('<!')) {
+      top.children.push({ tag: '#comment', start, end });
+      continue;
+    }
+    if (!chunk.startsWith('<')) {
+      top.children.push({ tag: '#text', start, end, text: chunk });
+      continue;
+    }
+    const tag = (m[1] || '').toLowerCase();
+    if (chunk.startsWith('</')) {
+      const at = stack.map((n) => n.tag).lastIndexOf(tag);
+      if (at <= 0) continue;
+      // Elements left open inside this one end where it closes.
+      while (stack.length > at + 1) {
+        const open = stack.pop();
+        open.closeStart = start;
+        open.end = start;
+      }
+      const node = stack.pop();
+      node.closeStart = start;
+      node.end = end;
+      continue;
+    }
+    const node = { tag, start, openEnd: end, end, children: [], skip: chunk.includes(SKIP_ATTRIBUTE) };
+    top.children.push(node);
+    if (chunk.endsWith('/>') || VOID.test(tag)) {
+      node.void = true;
+      node.closeStart = end;
+      continue;
+    }
+    // Raw-text elements hold no markup worth parsing.
+    if (tag === 'script' || tag === 'style') {
+      const close = html.toLowerCase().indexOf(`</${tag}`, end);
+      const stop = close === -1 ? html.length : close;
+      node.closeStart = stop;
+      const gt = html.indexOf('>', stop);
+      node.end = gt === -1 ? html.length : gt + 1;
+      tagOrText.lastIndex = node.end;
+      continue;
+    }
+    stack.push(node);
+  }
+  while (stack.length > 1) {
+    const node = stack.pop();
+    node.closeStart = node.closeStart ?? html.length;
+    node.end = html.length;
+  }
+  return root;
+}
+
+const isText = (node) => node.tag === '#text';
+const opaque = (node) => SKIP_ELEMENTS.has(node.tag) || node.skip;
+
+/// Whether an inline element's own words are prose, and so travel inside the sentence.
+function hasProse(node) {
+  if (isText(node)) return isTranslatable(decodeEntities(node.text));
+  if (!node.children || opaque(node)) return false;
+  return node.children.some(hasProse);
+}
+
+/// Everything below is text or inline, so the element can be carried whole.
+function inlineOnly(node) {
+  if (isText(node) || node.tag === '#comment') return true;
+  if (!INLINE.has(node.tag)) return false;
+  if (opaque(node) || node.void) return true;
+  return node.children.every(inlineOnly);
+}
+
+/// Builds a unit's source text: prose decoded, every tag a numbered marker.
+function unitOf(html, nodes) {
+  const tags = [];
+  let value = '';
+  const walk = (list) => {
+    for (const node of list) {
+      if (node.tag === '#comment') continue;
+      if (isText(node)) {
+        value += decodeEntities(node.text);
+        continue;
+      }
+      const n = tags.length;
+      if (opaque(node) || node.void || !hasProse(node)) {
+        tags.push({ n, start: node.start, end: node.end, atomic: true });
+        value += `{${n}}`;
+        continue;
+      }
+      tags.push({ n, start: node.start, end: node.openEnd, closeStart: node.closeStart, closeEnd: node.end });
+      value += `{${n}}`;
+      walk(node.children);
+      value += `{/${n}}`;
+    }
+  };
+  walk(nodes);
+  return { value, tags };
+}
+
+/// The old per-text-node slots inside a range, kept as the fallback rendering.
+function textSlots(html, start, end) {
   const slots = [];
+  for (const run of walkText(html.slice(start, end))) {
+    const lead = run.text.length - run.text.trimStart().length;
+    const trail = run.text.length - run.text.trimEnd().length;
+    const core = decodeEntities(run.text.slice(lead, run.text.length - trail));
+    if (!isTranslatable(core)) continue;
+    slots.push({ start: start + run.start + lead, end: start + run.end - trail, value: core, kind: 'text' });
+  }
+  return slots;
+}
+
+/// Sentences that hold a link, code or emphasis, found as runs of text and inline siblings.
+function findUnits(html) {
+  const units = [];
+  const visit = (node) => {
+    if (!node.children || opaque(node)) return;
+    let run = [];
+    const flush = () => {
+      let list = run;
+      run = [];
+      const blank = (n) => n.tag === '#comment' || (isText(n) && !n.text.trim())
+        || (!isText(n) && !hasProse(n));
+      while (list.length && blank(list[0])) list = list.slice(1);
+      while (list.length && blank(list[list.length - 1])) list = list.slice(0, -1);
+      const prose = list.some((n) => isText(n) && isTranslatable(decodeEntities(n.text)));
+      const elements = list.some((n) => !isText(n) && n.tag !== '#comment');
+      if (!prose || !elements) {
+        for (const n of list) if (!isText(n)) visit(n);
+        return;
+      }
+      const textual = list.filter(isText).map((n) => n.text).join('');
+      if (/[{}]/.test(textual)) {
+        for (const n of list) if (!isText(n)) visit(n);
+        return;
+      }
+      const start = list[0].start;
+      const end = list[list.length - 1].end;
+      const lead = isText(list[0]) ? list[0].text.length - list[0].text.trimStart().length : 0;
+      const last = list[list.length - 1];
+      const trail = isText(last) ? last.text.length - last.text.trimEnd().length : 0;
+      const { value, tags } = unitOf(html, list);
+      units.push({
+        start: start + lead,
+        end: end - trail,
+        value: value.trim(),
+        kind: 'unit',
+        tags,
+        parts: textSlots(html, start + lead, end - trail),
+      });
+    };
+    for (const child of node.children) {
+      if (isText(child) || child.tag === '#comment' || inlineOnly(child)) run.push(child);
+      else {
+        flush();
+        visit(child);
+      }
+    }
+    flush();
+  };
+  visit(parseTree(html));
+  return units;
+}
+
+/// `{ start, end, value }`, where `value` is the English source; with `units`, a sentence carrying inline markup is one slot.
+export function extractHtml(html, { units = false } = {}) {
+  const slots = [];
+
+  const found = units ? findUnits(html) : [];
+  const inUnit = (at) => found.some((u) => at >= u.start && at < u.end);
+  slots.push(...found);
 
   for (const run of walkText(html)) {
     // Preserve the surrounding whitespace; only the trimmed core is prose.
@@ -97,6 +282,7 @@ export function extractHtml(html) {
     const trail = run.text.length - run.text.trimEnd().length;
     const core = decodeEntities(run.text.slice(lead, run.text.length - trail));
     if (!isTranslatable(core)) continue;
+    if (found.length && inUnit(run.start + lead)) continue;
     slots.push({ start: run.start + lead, end: run.end - trail, value: core, kind: 'text' });
   }
 
@@ -105,6 +291,7 @@ export function extractHtml(html) {
   const tagRe = /<[a-zA-Z][^>]*>/g;
   let m;
   let tag;
+  const attrs = [];
   while ((tag = tagRe.exec(html)) !== null) {
     if (tag[0].includes(SKIP_ATTRIBUTE)) continue;
     attrRe.lastIndex = 0;
@@ -112,7 +299,7 @@ export function extractHtml(html) {
       const value = decodeEntities(m[2]);
       if (!isTranslatable(value)) continue;
       const valueStart = tag.index + m.index + m[0].indexOf('="') + 2;
-      slots.push({ start: valueStart, end: valueStart + m[2].length, value, kind: 'attr' });
+      attrs.push({ start: valueStart, end: valueStart + m[2].length, value, kind: 'attr' });
     }
   }
 
@@ -154,11 +341,26 @@ export function extractHtml(html) {
     merged.push(slot);
     lastEnd = slot.end;
   }
-  return merged;
+  // An attribute inside a unit's tags is still its own slot.
+  const covered = (a) => merged.some((s) => s.kind !== 'unit' && a.start >= s.start && a.start < s.end);
+  const all = [...merged, ...attrs.filter((a) => !covered(a))];
+  all.sort((a, b) => a.start - b.start || b.end - a.end);
+  return all;
 }
 
-export function sourceStrings(html) {
-  return [...new Set(extractHtml(html).map((s) => s.value))];
+export function sourceStrings(html, options) {
+  return [...new Set(extractHtml(html, options).map((s) => s.value))];
+}
+
+/// The text pieces a unit used to be translated as, so an older cache still renders it.
+export function unitParts(value) {
+  return String(value).split(UNIT_MARKER).map((p) => p.trim()).filter(isTranslatable);
+}
+
+/// Covered when the whole sentence is translated, or every piece it was translated as before.
+export function isCovered(cache, source) {
+  if (typeof cache[source] === 'string') return true;
+  return isUnit(source) && unitParts(source).every((p) => typeof cache[p] === 'string');
 }
 
 /// Translations are third-party data, escaped for their slot, including quotes in attributes.
@@ -167,17 +369,86 @@ function escapeFor(kind, text) {
   return kind === 'attr' ? base.replace(/"/g, '&quot;') : base;
 }
 
-/// Unchanged slots keep their original bytes, so author entities survive and an identity pass is a no-op.
-export function applyTranslations(html, lookup) {
-  const slots = extractHtml(html);
+/// Rebuilds a unit from a translation, or returns null when its markers do not pair up as the source's do.
+function renderUnit(html, slot, translated, attrsIn) {
+  const want = slot.value.match(UNIT_MARKER) || [];
+  const got = String(translated).match(UNIT_MARKER) || [];
+  if (want.length !== got.length || [...want].sort().join() !== [...got].sort().join()) return null;
+  const byN = new Map(slot.tags.map((t) => [String(t.n), t]));
+  const stack = [];
   let out = '';
   let cursor = 0;
-  for (const slot of slots) {
-    out += html.slice(cursor, slot.start);
+  const re = new RegExp(UNIT_MARKER.source, 'g');
+  let m;
+  while ((m = re.exec(translated)) !== null) {
+    out += escapeFor('text', translated.slice(cursor, m.index));
+    cursor = m.index + m[0].length;
+    const closing = m[0][1] === '/';
+    const n = m[0].replace(/[{}/]/g, '');
+    const tag = byN.get(n);
+    if (!tag) return null;
+    if (closing) {
+      if (tag.atomic || stack.pop() !== n) return null;
+      out += html.slice(tag.closeStart, tag.closeEnd);
+    } else if (tag.atomic) {
+      out += attrsIn(tag.start, tag.end);
+    } else {
+      stack.push(n);
+      out += attrsIn(tag.start, tag.end);
+    }
+  }
+  if (stack.length) return null;
+  out += escapeFor('text', translated.slice(cursor));
+  return out;
+}
+
+/// Unchanged slots keep their original bytes, so author entities survive and an identity pass is a no-op.
+export function applyTranslations(html, lookup, options) {
+  const slots = extractHtml(html, options);
+  const attrSlots = slots.filter((s) => s.kind === 'attr');
+
+  const replaceSlot = (slot) => {
     const replacement = lookup(slot.value);
-    out += (replacement === undefined || replacement === null || replacement === slot.value)
+    return (replacement === undefined || replacement === null || replacement === slot.value)
       ? html.slice(slot.start, slot.end)
       : escapeFor(slot.kind, replacement);
+  };
+
+  // A range of the document with the given slots replaced.
+  const splice = (start, end, inside) => {
+    let out = '';
+    let cursor = start;
+    for (const slot of inside) {
+      out += html.slice(cursor, slot.start);
+      out += replaceSlot(slot);
+      cursor = slot.end;
+    }
+    return out + html.slice(cursor, end);
+  };
+  const attrsIn = (start, end) => splice(start, end, attrSlots.filter((a) => a.start >= start && a.end <= end));
+
+  let out = '';
+  let cursor = 0;
+  for (let i = 0; i < slots.length; i++) {
+    const slot = slots[i];
+    if (slot.start < cursor) continue;
+    out += html.slice(cursor, slot.start);
+    if (slot.kind !== 'unit') {
+      out += replaceSlot(slot);
+      cursor = slot.end;
+      continue;
+    }
+    const translated = lookup(slot.value);
+    const whole = (typeof translated === 'string' && translated !== slot.value)
+      ? renderUnit(html, slot, translated, attrsIn)
+      : null;
+    if (whole !== null) {
+      out += whole;
+    } else {
+      const inside = [...slot.parts, ...attrSlots.filter((a) => a.start >= slot.start && a.end <= slot.end)]
+        .sort((a, b) => a.start - b.start);
+      out += splice(slot.start, slot.end, inside);
+    }
     cursor = slot.end;
   }
   return out + html.slice(cursor);

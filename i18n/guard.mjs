@@ -9,7 +9,7 @@ export const GLOSSARY = [
   { term: 'flair', note: 'a cosmetic badge or effect shown next to a nym; keep "flair" untranslated' },
 ];
 
-const PLACEHOLDER_SRC = String.raw`\{[A-Za-z0-9_.]+\}|%(?:\d+\$)?[sdif@]|PLH\d+PLH|\$\{[^{}]*\}`;
+const PLACEHOLDER_SRC = String.raw`\{[A-Za-z0-9_.]+\}|\{\/\d+\}|%(?:\d+\$)?[sdif@]|PLH\d+PLH|\$\{[^{}]*\}`;
 const PUNCT_END = String.raw`[^\s<>"'()\[\].,;:!?]`;
 const PROTECTED_SRC = [
   '`[^`\\n]+`',
@@ -28,6 +28,11 @@ const PROTECTED_SRC = [
 const placeholderRe = () => new RegExp(PLACEHOLDER_SRC, 'g');
 const protectedRe = () => new RegExp(PROTECTED_SRC, 'giu');
 const BRAND_ONLY = new RegExp(String.raw`^(?:${BRANDS.join('|')})$`, 'i');
+
+/// A website sentence carried whole: `{n}` stands for a tag or a piece of code, `{n}…{/n}` for words inside one.
+export const UNIT_MARKER = /\{\/?\d+\}/g;
+
+export const isUnit = (text) => /\{\/?\d+\}/.test(String(text));
 
 export const TOKEN = (i) => `⟦${i}⟧`;
 
@@ -286,6 +291,9 @@ export function buildContexts(files) {
 
 export function contextFor(map, source) {
   const hit = map.get(source) || map.get(collapse(source));
+  if (!hit && isUnit(source)) {
+    return 'a sentence from the nymbot.ai website; each numbered token stands for a link, a piece of code or emphasis, so keep every token exactly once, keep a closing token after its opening one, and move each with the words it belongs to';
+  }
   return hit ? `${hit.file}, ${hit.role}` : `app interface, ${shapeRole(source)}`;
 }
 

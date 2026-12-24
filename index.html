@@ -27,22 +27,48 @@
     <meta name="twitter:description" content="Private AI chat with no account and no subscription. End-to-end encrypted, every frontier model, and replies paid for in Bitcoin over Lightning.">
     <link rel="canonical" href="https://nymbot.ai/">
     <!--HREFLANG-->
-    <meta name="theme-color" content="#050810" media="(prefers-color-scheme: dark)">
-    <meta name="theme-color" content="#f2f4f7" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#05070c" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Nymbot">
+    <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="models-band.css">
     <!--I18N-RUNTIME-->
     <script src="boot.js"></script>
 </head>
 
-<body>
+<body class="home">
     <div class="grid-bg"></div>
+    <header class="site-header">
+        <nav class="site-nav" aria-label="Nymbot">
+            <a href="/" class="site-brand"><svg class="site-brand-mark" viewBox="0 0 24 24" fill="none" stroke="url(#siteMarkGradient)" stroke-width="1.6" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true" focusable="false"><defs><linearGradient id="siteMarkGradient" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0" class="hero-mark-stop-a"/><stop offset="1" class="hero-mark-stop-b"/></linearGradient></defs><path d="M7.96 1.37 9.57 5.07"></path><path d="M15.98 1.37 14.40 5.07"></path><path d="M3.87 5.98H20.09"></path><path d="M2.76 6.41v1.99"></path><path d="M2.76 9.57v4.69"></path><path d="M2.76 15.40v4.62"></path><path d="M21.20 6.41v1.99"></path><path d="M21.20 9.57v4.69"></path><path d="M21.20 15.40v4.62"></path><path d="M6.79 9.32H5.85v3.85h0.94"></path><path d="M17.18 9.32h0.94v3.85h-0.94"></path><path d="m8.16 11.31 0.94-2.05 0.95 2.05"></path><path d="m13.92 11.31 1.01-2.05 1.01 2.05"></path><path d="M8.33 16.05h2.06"></path><path d="M10.94 16.05h2.09"></path><path d="M13.58 16.05h2.06"></path><path d="M8.33 17.01h2.06"></path><path d="M10.94 17.01h2.09"></path><path d="M13.58 17.01h2.06"></path><path d="M3.87 20.47H20.09"></path></svg><span class="site-brand-name">Nymbot</span></a>
+            <div class="site-links">
+                <a href="/#features">Features</a>
+                <a href="/docs/credits/">Credits and pricing</a>
+                <a href="/docs/">Knowledge Base</a>
+            </div>
+            <div class="site-actions">
+                <a href="https://github.com/Spl0itable/nymbot" class="site-icon-link" target="_blank" rel="noopener" aria-label="View on GitHub" title="View on GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg></a>
+                <a href="/app" class="btn btn-primary btn-sm">Open Nymbot</a>
+            </div>
+        </nav>
+    </header>
+    <main id="top">
     <section class="hero">
+        <div class="hero-aurora" aria-hidden="true">
+            <span class="aurora aurora-a"></span>
+            <span class="aurora aurora-b"></span>
+            <span class="aurora aurora-c"></span>
+        </div>
         <div class="hero-content">
             <div class="hero-text">
+                <a class="hero-pill" href="/docs/encryption/#post-quantum">
+                    <span class="hero-pill-tag">ML-KEM</span>
+                    <span class="hero-pill-text">Post-quantum hybrid</span>
+                    <svg class="hero-pill-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg>
+                </a>
                 <h1 class="glitch ascii-art hero-wordmark"><svg class="hero-mark" viewBox="0 0 24 24" fill="none" stroke="url(#heroMarkGradient)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true" focusable="false"><defs><linearGradient id="heroMarkGradient" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0" class="hero-mark-stop-a"/><stop offset="1" class="hero-mark-stop-b"/></linearGradient></defs><path d="M7.96 1.37 9.57 5.07"></path><path d="M15.98 1.37 14.40 5.07"></path><path d="M3.87 5.98H20.09"></path><path d="M2.76 6.41v1.99"></path><path d="M2.76 9.57v4.69"></path><path d="M2.76 15.40v4.62"></path><path d="M21.20 6.41v1.99"></path><path d="M21.20 9.57v4.69"></path><path d="M21.20 15.40v4.62"></path><path d="M6.79 9.32H5.85v3.85h0.94"></path><path d="M17.18 9.32h0.94v3.85h-0.94"></path><path d="m8.16 11.31 0.94-2.05 0.95 2.05"></path><path d="m13.92 11.31 1.01-2.05 1.01 2.05"></path><path d="M8.33 16.05h2.06"></path><path d="M10.94 16.05h2.09"></path><path d="M13.58 16.05h2.06"></path><path d="M8.33 17.01h2.06"></path><path d="M10.94 17.01h2.09"></path><path d="M13.58 17.01h2.06"></path><path d="M3.87 20.47H20.09"></path></svg><span class="visually-hidden">Nymbot - private AI chat, no account, paid in Bitcoin</span><span class="hero-ascii" aria-hidden="true" data-i18n-skip>
                                   ##\                  ##\
                                   ## |                 ## |
@@ -57,6 +83,13 @@
            \______/
 </span></h1>
                 <p class="tagline">Private AI chat. No account, no email, no subscription.</p>
+                <div class="terminal-text">
+                    A key on your device is the whole of it. Ask anything, pin any frontier model, put it to work in your repository &mdash; and when you would rather it did not know who is asking, turn on anonymous mode and it will bill a message it cannot attribute to you.
+                </div>
+                <div class="cta-buttons">
+                    <a href="/app" class="btn btn-primary">Open Nymbot<svg class="btn-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg></a>
+                    <a href="/docs/" class="btn btn-ghost">Knowledge Base</a>
+                </div>
                 <div class="store-buttons">
                     <a href="https://apps.apple.com/app/nymbot-private-ai-chat/id6811539453" class="store-badge" target="_blank" rel="noopener">
                         <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/></svg>
@@ -79,13 +112,6 @@
                             <span class="store-badge-store">Zapstore</span>
                         </span>
                     </a>
-                </div>
-                <div class="terminal-text">
-                    A key on your device is the whole of it. Ask anything, pin any frontier model, put it to work in your repository &mdash; and when you would rather it did not know who is asking, turn on anonymous mode and it will bill a message it cannot attribute to you.
-                </div>
-                <div class="cta-buttons">
-                    <a href="/app" class="btn">Open Nymbot</a>
-                    <a href="/docs/" class="btn btn-docs">Knowledge Base</a>
                 </div>
             </div>
             <div class="phone-mockup">
@@ -149,11 +175,20 @@
                 </div>
             </div>
         </div>
+        <ul class="hero-trust">
+            <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>End-to-end encrypted</li>
+            <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 6v6c0 5 3.4 9.4 8 10 4.6-.6 8-5 8-10V6l-8-4z"></path><path d="m9 12 2 2 4-4"></path></svg>Quantum-resistant</li>
+            <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>No account, ever</li>
+            <li><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>Paid in Bitcoin</li>
+        </ul>
     </section>
 
     <section class="models-band" id="modelsBand" data-models-fallback="">
-        <h2 class="section-title glitch">Every Model, One Chat</h2>
-        <p class="models-band-names" id="modelsBandNames" data-i18n-skip></p>
+        <div class="section-head">
+            <p class="eyebrow">Models</p>
+            <h2 class="section-title">Every model, one chat</h2>
+            <p class="models-band-names" id="modelsBandNames" data-i18n-skip></p>
+        </div>
         <div class="models-band-rows">
             <div class="models-band-row"><div class="models-band-track"></div></div>
             <div class="models-band-row models-band-row-reverse"><div class="models-band-track"></div></div>
@@ -163,11 +198,13 @@
         </div>
     </section>
 
-    <section class="features">
-        <h2 class="section-title glitch">Features</h2>
-        <p class="section-subtitle">An assistant that answers to you and to nobody else</p>
+    <section class="features" id="features">
+        <div class="section-head" data-reveal>
+            <h2 class="eyebrow">Features</h2>
+            <p class="section-title">An assistant that answers to you and to nobody else</p>
+        </div>
         <div class="features-grid">
-            <div class="feature-card">
+            <div class="feature-card is-lg" data-reveal>
                 <div class="feature-icon">
                     <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                         <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
@@ -175,20 +212,38 @@
                         <circle cx="12" cy="16" r="1" />
                     </svg>
                 </div>
-                <h3 class="feature-title">End-to-End Encrypted</h3>
+                <h3 class="feature-title">End-to-end encrypted</h3>
                 <p class="feature-desc">Every question and every answer travels as a <a href="/docs/encryption/#gift-wraps">gift-wrapped</a> Nostr event, sealed to keys only the two ends hold. Relays carry ciphertext and a single-use sender key &mdash; nothing they can correlate.</p>
+                <div class="feature-visual fv-layers" aria-hidden="true">
+                    <div class="fv-layer is-wrap">
+                        <span class="fv-layer-head"><code>wrap</code><code class="fv-kind">kind 1059</code></span>
+                        <div class="fv-layer is-seal">
+                            <span class="fv-layer-head"><code>seal</code><code class="fv-kind">kind 13</code></span>
+                            <div class="fv-layer is-rumor">
+                                <span class="fv-layer-head"><code>rumor</code><code class="fv-kind">kind 14</code></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
-            <div class="feature-card">
+            <div class="feature-card is-lg" data-reveal>
                 <div class="feature-icon">
                     <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                         <path d="M12 2 4 6v6c0 5 3.4 9.4 8 10 4.6-.6 8-5 8-10V6l-8-4z" />
                         <path d="m9 12 2 2 4-4" />
                     </svg>
                 </div>
-                <h3 class="feature-title">Quantum-Resistant</h3>
+                <h3 class="feature-title">Quantum-resistant</h3>
                 <p class="feature-desc">ML-KEM key encapsulation is combined with the classical exchange rather than replacing it, so an attacker has to break both. Traffic captured today does not become readable later. <a href="/docs/encryption/#post-quantum">How the hybrid works</a>.</p>
+                <div class="feature-visual fv-hybrid" aria-hidden="true">
+                    <span class="fv-node"><code class="fv-chip">ECDH</code><code class="fv-cap">classical</code></span>
+                    <span class="fv-op">+</span>
+                    <span class="fv-node"><code class="fv-chip is-pq">ML-KEM</code><code class="fv-cap">lattice</code></span>
+                    <span class="fv-op">=</span>
+                    <span class="fv-node"><code class="fv-chip is-out">hybrid</code><code class="fv-cap">break both</code></span>
+                </div>
             </div>
-            <div class="feature-card">
+            <div class="feature-card" data-reveal>
                 <div class="feature-icon">
                     <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                         <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
@@ -196,11 +251,11 @@
                         <line x1="3" y1="21" x2="21" y2="3" />
                     </svg>
                 </div>
-                <h3 class="feature-title">Anonymous Mode</h3>
+                <h3 class="feature-title">Anonymous mode</h3>
                 <p class="feature-desc">Move the whole conversation onto a throwaway key and your credits across as blind vouchers Nymbot signs without seeing. It bills a message it cannot attribute to you. <a href="/docs/anonymous/">The full mechanism</a>.</p>
             </div>
-            <div class="feature-card">
-                <div class="feature-icon">
+            <div class="feature-card" data-reveal>
+                <div class="feature-icon is-lightning">
                     <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                         <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
                     </svg>
@@ -208,28 +263,39 @@
                 <h3 class="feature-title">Paid in Bitcoin</h3>
                 <p class="feature-desc">No subscription, no card, no invoice with your name on it. Buy credits over Lightning and spend them a reply at a time &mdash; 10 sats for a standard reply, 100 for a frontier model. <a href="/docs/credits/">Pricing in full</a>.</p>
             </div>
-            <div class="feature-card">
+            <div class="feature-card" data-reveal>
                 <div class="feature-icon">
                     <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                         <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z" />
                     </svg>
                 </div>
-                <h3 class="feature-title">Every Frontier Model</h3>
-                <p class="feature-desc">Claude, GPT, Gemini, Grok, Kimi, Qwen and MiniMax, pinned per conversation &mdash; or let Nymbot route each message to whichever model suits the task. <a href="/docs/models/">Models and routing</a>.</p>
+                <h3 class="feature-title">Every frontier model</h3>
+                <p class="feature-desc">Claude, GPT, Gemini, Grok, Kimi, Qwen, MiniMax and DeepSeek, pinned per conversation &mdash; or let Nymbot route each message to whichever model suits the task. <a href="/docs/models/">Models and routing</a>.</p>
             </div>
-            <div class="feature-card">
-                <div class="feature-icon">
-                    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                        <line x1="6" y1="3" x2="6" y2="15" />
-                        <circle cx="18" cy="6" r="3" />
-                        <circle cx="6" cy="18" r="3" />
-                        <path d="M18 9a9 9 0 0 1-9 9" />
-                    </svg>
+            <div class="feature-card is-wide" data-reveal>
+                <div class="feature-body">
+                    <div class="feature-icon">
+                        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                            <line x1="6" y1="3" x2="6" y2="15" />
+                            <circle cx="18" cy="6" r="3" />
+                            <circle cx="6" cy="18" r="3" />
+                            <path d="M18 9a9 9 0 0 1-9 9" />
+                        </svg>
+                    </div>
+                    <h3 class="feature-title">Works in your repo</h3>
+                    <p class="feature-desc">Connect GitHub, GitLab or Gitea and Pro replies read your actual files, search the tree and answer from what is there. Turn writes on and it commits, branches and opens pull requests, and it can <a href="/docs/server-runs/">run your tests on a server</a>, asking you first each time. <a href="/docs/git/">Repository mode</a>.</p>
                 </div>
-                <h3 class="feature-title">Works In Your Repo</h3>
-                <p class="feature-desc">Connect GitHub, GitLab or Gitea and Pro replies read your actual files, search the tree and answer from what is there. Turn writes on and it commits, branches and opens pull requests, and it can <a href="/docs/server-runs/">run your tests on a server</a>, asking you first each time. <a href="/docs/git/">Repository mode</a>.</p>
+                <div class="feature-terminal" aria-hidden="true">
+                    <div class="window-bar"><span class="window-dots"><i></i><i></i><i></i></span></div>
+<pre class="ft-body"><span class="ft-prompt">&rsaquo;</span> ?git writes on
+<span class="ft-branch">&#9095;</span> nymbot/fix-login <span class="ft-dim">&larr; main</span>
+<span class="ft-mod">~</span> src/auth.js         <span class="ft-add">+12</span> <span class="ft-del">&minus;3</span>
+<span class="ft-add">+</span> test/auth.test.js   <span class="ft-add">+41</span>
+<span class="ft-ok">&#10003;</span> tests passed on a server
+<span class="ft-ok">&#8599;</span> pull request opened<span class="ft-cursor"></span></pre>
+                </div>
             </div>
-            <div class="feature-card">
+            <div class="feature-card" data-reveal>
                 <div class="feature-icon">
                     <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                         <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
@@ -237,140 +303,147 @@
                         <polyline points="21 15 16 10 5 21" />
                     </svg>
                 </div>
-                <h3 class="feature-title">Image and Video</h3>
+                <h3 class="feature-title">Image and video</h3>
                 <p class="feature-desc">Make a picture with <code>?image</code> or a short clip with <code>?video</code>, from more than twenty frontier generators &mdash; or attach a photo and describe what to change. Send it a photograph and it will tell you what is in it. <a href="/docs/media/">Making things</a>.</p>
             </div>
-            <div class="feature-card">
+            <div class="feature-card" data-reveal>
                 <div class="feature-icon">
                     <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                     </svg>
                 </div>
-                <h3 class="feature-title">Many Conversations</h3>
+                <h3 class="feature-title">Many conversations</h3>
                 <p class="feature-desc">Keep as many separate chats as you like. Each is its own thread with its own context, named after the first thing you asked &mdash; and the title is written on your device, never by the model. <a href="/docs/chats/">How chats work</a>.</p>
             </div>
-            <div class="feature-card">
+            <div class="feature-card" data-reveal>
                 <div class="feature-icon">
                     <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                         <circle cx="12" cy="12" r="10" />
                         <path d="M12 6v6l4 2" />
                     </svg>
                 </div>
-                <h3 class="feature-title">No Account, Ever</h3>
+                <h3 class="feature-title">No account, ever</h3>
                 <p class="feature-desc">No email, no phone number, no password. A key generated on your device is your identity, your history and your balance. Bring one you already have from any Nostr app. <a href="/docs/identity/">Identity and login</a>.</p>
             </div>
         </div>
     </section>
 
-    <section class="protocol">
-        <h2 class="section-title glitch">How A Turn Actually Works</h2>
-        <p class="section-subtitle">Five steps, and none of them involve an account</p>
-        <div class="protocol-content">
-            <div class="protocol-box">
+    <section class="protocol" id="protocol">
+        <div class="protocol-layout">
+            <div class="protocol-intro" data-reveal>
+                <p class="eyebrow">Under the hood</p>
+                <h2 class="section-title">How a turn actually works</h2>
+                <p class="section-subtitle">Five steps, and none of them involve an account</p>
                 <p class="protocol-lede">Nymbot is built on <a href="https://nostr.com" target="_blank" rel="noopener">Nostr</a>. Messages are events, identities are keypairs, and everything is sealed on your device before it leaves it &mdash; which is why an identity from any other Nostr app works here unchanged.</p>
+                <div class="protocol-outro">
+                    <p class="section-cta-text">
+                        No user table. No password to leak. No transcript anyone can be compelled to hand over.<br>
+                        <a href="/docs/protocol/">The whole protocol, written down</a>.
+                    </p>
+                </div>
+            </div>
 
-                <div class="protocol-item">
+            <ol class="protocol-steps">
+                <li class="protocol-item" data-reveal>
                     <div class="protocol-label">1 &mdash; Sealed on your device</div>
                     <p class="protocol-text">
                         <strong>Kinds 14, 13 and 1059:</strong> an unsigned rumor, a seal you sign and encrypt to the recipient, and a wrap under a single-use key.<br>
                         A relay sees an event from a key that exists for one message only, with a randomized timestamp &mdash; it can tell the message is for Nymbot, not who sent it.
                     </p>
-                </div>
+                </li>
 
-                <div class="protocol-item">
+                <li class="protocol-item" data-reveal>
                     <div class="protocol-label">2 &mdash; Authenticated, not identified</div>
                     <p class="protocol-text">
                         <strong>Kind 27235:</strong> a short-lived auth event, signed for one action and one endpoint.<br>
                         A captured signature cannot be replayed against a different request. Your message never travels as plaintext.
                     </p>
-                </div>
+                </li>
 
-                <div class="protocol-item">
+                <li class="protocol-item" data-reveal>
                     <div class="protocol-label">3 &mdash; The turn is claimed before it is charged</div>
                     <p class="protocol-text">
                         Nothing is fetched, generated or billed until the turn is claimed.<br>
                         Resend the same message and you collect the answer you already bought, rather than paying for a second one.
                     </p>
-                </div>
+                </li>
 
-                <div class="protocol-item">
+                <li class="protocol-item" data-reveal>
                     <div class="protocol-label">4 &mdash; Opened, threaded, answered</div>
                     <p class="protocol-text">
                         The wrap is opened, the seal's signer is checked against the authenticated key, and the thread is rebuilt from the previous wraps.<br>
                         Classification, routing, web search and repository tool calls all happen here.
                     </p>
-                </div>
+                </li>
 
-                <div class="protocol-item">
+                <li class="protocol-item" data-reveal>
                     <div class="protocol-label">5 &mdash; Sealed back to you</div>
                     <p class="protocol-text">
                         <strong>Kind 30078:</strong> the post-quantum announcement carrying each side's ML-KEM key.<br>
                         Both directions are sealed hybrid &mdash; classical and lattice &mdash; whenever your key has announced one, so capturing them today buys nothing later.
                     </p>
-                </div>
-
-            </div>
-
-            <div class="section-cta">
-                <p class="section-cta-text">
-                    No user table. No password to leak. No transcript anyone can be compelled to hand over.<br>
-                    <a href="/docs/protocol/">The whole protocol, written down</a>.
-                </p>
-            </div>
+                </li>
+            </ol>
         </div>
     </section>
 
-    <section class="commands">
-        <h2 class="section-title glitch">Available Commands</h2>
-        <p class="section-subtitle">Anything beginning with <code>?</code> is a command</p>
-        <div class="commands-grid">
-            <div class="command-item">
-                <div class="command-name">?buy</div>
-                <div>Top up over Lightning</div>
-            </div>
-            <div class="command-item">
-                <div class="command-name">?balance</div>
-                <div>Standard and Pro credits</div>
-            </div>
-            <div class="command-item">
-                <div class="command-name">?model</div>
-                <div>Pin a frontier model</div>
-            </div>
-            <div class="command-item">
-                <div class="command-name">?git</div>
-                <div>Connect a repository</div>
-            </div>
-            <div class="command-item">
-                <div class="command-name">?anon</div>
-                <div>Chat from a throwaway key</div>
-            </div>
-            <div class="command-item">
-                <div class="command-name">?image</div>
-                <div>Generate a picture</div>
-            </div>
-            <div class="command-item">
-                <div class="command-name">?speak</div>
-                <div>Generate a voice clip</div>
-            </div>
-            <div class="command-item">
-                <div class="command-name">?translate</div>
-                <div>Translate anything</div>
-            </div>
-            <div class="command-item">
-                <div class="command-name">?define</div>
-                <div>Definition and usage</div>
-            </div>
-            <div class="command-item">
-                <div class="command-name">?news</div>
-                <div>Breaking headlines</div>
-            </div>
-            <div class="command-item">
-                <div class="command-name">?clear</div>
-                <div>Reset this conversation</div>
-            </div>
-            <div class="command-item">
-                <div class="command-name">?help</div>
-                <div>Everything, free</div>
+    <section class="commands" id="commands">
+        <div class="section-head" data-reveal>
+            <p class="eyebrow">Command reference</p>
+            <h2 class="section-title">Available commands</h2>
+            <p class="section-subtitle">Anything beginning with <code>?</code> is a command</p>
+        </div>
+        <div class="commands-window" data-reveal>
+            <div class="window-bar" aria-hidden="true"><span class="window-dots"><i></i><i></i><i></i></span><code class="window-title">nymbot &mdash; ?help</code></div>
+            <div class="commands-grid">
+                <div class="command-item">
+                    <div class="command-name">?buy</div>
+                    <div>Top up over Lightning</div>
+                </div>
+                <div class="command-item">
+                    <div class="command-name">?balance</div>
+                    <div>Standard and Pro credits</div>
+                </div>
+                <div class="command-item">
+                    <div class="command-name">?model</div>
+                    <div>Pin a frontier model</div>
+                </div>
+                <div class="command-item">
+                    <div class="command-name">?git</div>
+                    <div>Connect a repository</div>
+                </div>
+                <div class="command-item">
+                    <div class="command-name">?anon</div>
+                    <div>Chat from a throwaway key</div>
+                </div>
+                <div class="command-item">
+                    <div class="command-name">?image</div>
+                    <div>Generate a picture</div>
+                </div>
+                <div class="command-item">
+                    <div class="command-name">?speak</div>
+                    <div>Generate a voice clip</div>
+                </div>
+                <div class="command-item">
+                    <div class="command-name">?translate</div>
+                    <div>Translate anything</div>
+                </div>
+                <div class="command-item">
+                    <div class="command-name">?define</div>
+                    <div>Definition and usage</div>
+                </div>
+                <div class="command-item">
+                    <div class="command-name">?news</div>
+                    <div>Breaking headlines</div>
+                </div>
+                <div class="command-item">
+                    <div class="command-name">?clear</div>
+                    <div>Reset this conversation</div>
+                </div>
+                <div class="command-item">
+                    <div class="command-name">?help</div>
+                    <div>Everything, free</div>
+                </div>
             </div>
         </div>
         <div class="section-cta">
@@ -381,16 +454,20 @@
         </div>
     </section>
 
-    <section class="faq">
-        <h2 class="section-title glitch">Frequently Asked Questions</h2>
-        <p class="section-subtitle">Everything you need to know about Nymbot</p>
-        <div class="faq-content">
+    <section class="faq" id="faq">
+        <div class="faq-layout">
+            <div class="faq-intro" data-reveal>
+                <h2 class="section-title">Frequently asked questions</h2>
+                <p class="section-subtitle">Everything you need to know about Nymbot</p>
+                <div class="cta-buttons">
+                    <a href="/docs/" class="btn btn-ghost">Knowledge Base</a>
+                    <a href="/contact/" class="btn btn-ghost">Contact</a>
+                </div>
+            </div>
+            <div class="faq-content">
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">What is Nymbot?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">What is Nymbot?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>A private AI assistant. You talk to it the way you would talk to anyone in a messenger, and it answers using whichever frontier model suits the question.</p>
@@ -400,10 +477,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">Is it really private, if the AI reads my messages?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">Is it really private, if the AI reads my messages?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>Being precise about this is worth more than being reassuring about it. Your messages are end-to-end encrypted, which means nobody in between &mdash; relays, networks, anyone holding the traffic &mdash; can read them. The Nymbot service does open them, because it has to in order to answer.</p>
@@ -413,10 +487,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">How does anonymous mode work?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">How does anonymous mode work?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>The chat is encrypted, but normally the service still knows which public key is talking to it &mdash; that key is what the credit balance and the conversation thread hang off. Encryption was never the gap. Attribution was.</p>
@@ -427,10 +498,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">What does it cost?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">What does it cost?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>Credits, bought over the Lightning Network. Standard credits are 10 sats each and buy an auto-routed reply; Pro credits are 100 sats each and buy a reply from a specific frontier model you have pinned.</p>
@@ -440,10 +508,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">Do I need an account?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">Do I need an account?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>No. Open it and a keypair is generated on your device. That key is the account: it signs your messages, your balance is filed under its public half, and your history is encrypted to it.</p>
@@ -453,10 +518,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">Can I use it with Nymchat?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">Can I use it with Nymchat?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>Yes, and it is the same account. <a href="https://nymchat.app">Nymchat</a> is a full messenger with Nymbot built into it; this is Nymbot on its own. Sign in to either with the same key and you get the same credits and the same Nymbot conversation.</p>
@@ -466,10 +528,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">Which models can I use?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">Which models can I use?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>Claude Fable 5, Claude Opus 5, Claude Sonnet 5, Claude Haiku 4.5, GPT-5.6 Sol, GPT-5.4 mini, Gemini 3.1 Pro, Gemini 3.6 Flash, Grok 4.6, Kimi K3, Qwen 3.5, MiniMax M3, DeepSeek V4 and more from the live catalog &mdash; pinned per conversation with <code>?model</code>.</p>
@@ -479,10 +538,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">Can it work on my code?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">Can it work on my code?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>Yes. <code>?git</code> connects GitHub, GitLab or Gitea/Forgejo with a scoped access token, a repository and a branch. After that, Pro replies run as a small agent: listing directories, reading files and searching the tree, then answering from what is actually there.</p>
@@ -492,10 +548,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">Where do long answers and files go?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">Where do long answers and files go?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>Into an artifact. When a reply contains a whole file &mdash; a page, a script, a document &mdash; it opens beside the conversation instead of scrolling away inside it. HTML, SVG and Markdown preview as themselves, in a sandboxed frame that cannot reach the app around it.</p>
@@ -505,10 +558,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">Can I ask two models the same thing?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">Can I ask two models the same thing?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>Yes. Compare sends one prompt to two models at once, each on a thread of its own, so neither sees the other's answer. Keep the one you prefer and the conversation carries on from it; the other is discarded and never becomes context.</p>
@@ -518,10 +568,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">Can I make a bot and give it to someone?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">Can I make a bot and give it to someone?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>A bot is a name, standing instructions, a model and a few openers. Share one as a link or a QR code, or publish it under your own npub as a replaceable Nostr event and share the address.</p>
@@ -531,10 +578,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">Can a chat leave no trace at all?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">Can a chat leave no trace at all?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>A ghost chat is never written down. Its messages and anything it produced are held in memory and nowhere else, and no archived copy is published &mdash; so there is nothing to restore on another device, and nothing left when you close the app.</p>
@@ -544,10 +588,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">What happens on a task too big for one reply?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">What happens on a task too big for one reply?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>A repository task is a loop &mdash; list, read, search, write &mdash; and that loop has an allowance, because an unbounded agent is an unbounded bill. When a task uses its allowance with work still to do, Nymbot stops, hands you what it has, and says so. Nothing further is charged.</p>
@@ -557,10 +598,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">Can I see what it is doing while it thinks?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">Can I see what it is doing while it thinks?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>Yes. Under the spinner Nymbot reports what it routed to, what it searched for, which files it is reading in a connected repository, which model call it is on, and the model's own reasoning as each call returns.</p>
@@ -570,10 +608,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">What happens if I lose my key?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">What happens if I lose my key?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>If you never backed it up, you lose the account. Your history is encrypted to that key and your balance is filed under it, and there is no user table to recover you from &mdash; the same property that means nobody can hand your conversations to anyone else either.</p>
@@ -583,10 +618,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">Does it remember me between chats?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">Does it remember me between chats?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>If you let it. Standing facts &mdash; what to call you, what you work on, how you want answers written &mdash; are kept as separate entries you can read line by line, correct and delete. Not a rolling summary, because a summary cannot be argued with.</p>
@@ -596,10 +628,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">Does a reply get more expensive the longer the chat gets?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">Does a reply get more expensive the longer the chat gets?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>No. A reply is given the most recent stretch of the conversation, and what that costs does not grow with how long you have been talking. Sending the whole history every time would raise the price of every reply for ever &mdash; which is the pricing that makes people start a new chat to save money and throw away the context they were paying for.</p>
@@ -609,10 +638,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">What if it changes something in my repo that I did not want?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">What if it changes something in my repo that I did not want?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>Every reply that wrote to your repository says what it touched, and offers to put it back. Undo reads each of those files at the commit your branch stood on before the run and commits them as they were &mdash; a revert, not a rewrite, so nothing is erased and anyone who pulled in between keeps a checkout that works.</p>
@@ -622,10 +648,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">Do I have to type my repository names in by hand?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">Do I have to type my repository names in by hand?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>No. Paste an access token and Nymbot asks the forge what that token can reach, then shows the answer as a list you tick &mdash; each one connected with its default branch already filled in. GitHub, GitLab and Gitea/Forgejo &mdash; Codeberg included &mdash; all answer.</p>
@@ -635,10 +658,7 @@
             </div>
 
             <div class="faq-item">
-                <div class="faq-question">
-                    <div class="faq-question-text">Is it open source?</div>
-                    <div class="faq-icon">+</div>
-                </div>
+                <button type="button" class="faq-question" aria-expanded="false"><span class="faq-question-text">Is it open source?</span><span class="faq-icon" aria-hidden="true"></span></button>
                 <div class="faq-answer">
                     <div class="faq-answer-content">
                         <p>Yes &mdash; the web app, the mobile apps and this site are all in the <a href="https://github.com/Spl0itable/nymbot">public repository</a>. Read what the client does with your key rather than taking our word for it.</p>
@@ -646,57 +666,100 @@
                     </div>
                 </div>
             </div>
-
+            </div>
         </div>
     </section>
 
-    <section class="protocol cta-section">
-        <div class="cta-section-inner">
-            <h2 class="section-title glitch">Start Talking</h2>
+    <section class="cta-section">
+        <div class="cta-card" data-reveal>
+            <div class="cta-glow" aria-hidden="true"></div>
+            <svg class="cta-mark" viewBox="0 0 24 24" fill="none" stroke="url(#ctaMarkGradient)" stroke-width="1" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true" focusable="false"><defs><linearGradient id="ctaMarkGradient" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0" class="hero-mark-stop-a"/><stop offset="1" class="hero-mark-stop-b"/></linearGradient></defs><path d="M7.96 1.37 9.57 5.07"></path><path d="M15.98 1.37 14.40 5.07"></path><path d="M3.87 5.98H20.09"></path><path d="M2.76 6.41v1.99"></path><path d="M2.76 9.57v4.69"></path><path d="M2.76 15.40v4.62"></path><path d="M21.20 6.41v1.99"></path><path d="M21.20 9.57v4.69"></path><path d="M21.20 15.40v4.62"></path><path d="M6.79 9.32H5.85v3.85h0.94"></path><path d="M17.18 9.32h0.94v3.85h-0.94"></path><path d="m8.16 11.31 0.94-2.05 0.95 2.05"></path><path d="m13.92 11.31 1.01-2.05 1.01 2.05"></path><path d="M8.33 16.05h2.06"></path><path d="M10.94 16.05h2.09"></path><path d="M13.58 16.05h2.06"></path><path d="M8.33 17.01h2.06"></path><path d="M10.94 17.01h2.09"></path><path d="M13.58 17.01h2.06"></path><path d="M3.87 20.47H20.09"></path>
+</svg>
+            <h2 class="section-title">Start talking</h2>
             <p class="cta-section-lede">
                 No registration. No subscription. No name on the bill.<br>
                 A key on your device, and an assistant that answers to it.
             </p>
             <div class="cta-buttons is-centered">
-                <a href="/app" class="btn">Open Nymbot</a>
-                <a href="https://github.com/Spl0itable/nymbot" class="btn btn-secondary" target="_blank"
-                    rel="noopener">View on GitHub</a>
-                <a href="/docs/" class="btn btn-docs">Knowledge Base</a>
+                <a href="/app" class="btn btn-primary">Open Nymbot<svg class="btn-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg></a>
+                <a href="https://github.com/Spl0itable/nymbot" class="btn btn-ghost" target="_blank"
+                    rel="noopener"><svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>View on GitHub</a>
+                <a href="/docs/" class="btn btn-ghost">Knowledge Base</a>
             </div>
             <div class="store-buttons is-centered">
-                <a href="https://apps.apple.com/app/nymbot-private-ai-chat/id6811539453" class="store-badge" target="_blank" rel="noopener">
-                    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/></svg>
-                    <span class="store-badge-text">
-                        <span class="store-badge-label">Download on the</span>
-                        <span class="store-badge-store">App Store</span>
-                    </span>
-                </a>
-                <a href="https://play.google.com/store/apps/details?id=ai.nymbot" class="store-badge" target="_blank" rel="noopener">
-                    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M22.018 13.298l-3.919 2.218-3.515-3.493 3.543-3.521 3.891 2.202a1.49 1.49 0 0 1 0 2.594zM1.337.924a1.486 1.486 0 0 0-.112.568v21.017c0 .217.045.419.124.6l11.155-11.087L1.337.924zm12.207 10.065l3.258-3.238L3.45.195a1.466 1.466 0 0 0-.946-.179l11.04 10.973zm0 2.067l-11 10.933c.298.036.612-.016.906-.183l13.324-7.54-3.23-3.21z"/></svg>
-                    <span class="store-badge-text">
-                        <span class="store-badge-label">Get it on</span>
-                        <span class="store-badge-store">Google Play</span>
-                    </span>
-                </a>
-                <a href="https://zapstore.dev/apps/ai.nymbot" class="store-badge" target="_blank" rel="noopener">
-                    <svg viewBox="0 0 19 32" xmlns="http://www.w3.org/2000/svg"><path d="M18.8379 13.9711L8.84956 0.356086C8.30464 -0.386684 7.10438 0.128479 7.30103 1.02073L9.04686 8.94232C9.16268 9.46783 8.74887 9.96266 8.19641 9.9593L0.871032 9.91477C0.194934 9.91066 -0.223975 10.6293 0.126748 11.1916L7.69743 23.3297C7.99957 23.8141 7.73264 24.4447 7.16744 24.5816L5.40958 25.0076C4.70199 25.179 4.51727 26.0734 5.10186 26.4974L12.4572 31.8326C12.9554 32.194 13.6711 31.9411 13.8147 31.3529L15.8505 23.0152C16.0137 22.3465 15.3281 21.7801 14.6762 22.0452L13.0661 22.7001C12.5619 22.9052 11.991 22.6092 11.8849 22.0877L10.7521 16.5224C10.6486 16.014 11.038 15.5365 11.5704 15.5188L18.1639 15.2998C18.8529 15.2769 19.2383 14.517 18.8379 13.9711Z"/></svg>
-                    <span class="store-badge-text">
-                        <span class="store-badge-label">Get it on</span>
-                        <span class="store-badge-store">Zapstore</span>
-                    </span>
-                </a>
+                    <a href="https://apps.apple.com/app/nymbot-private-ai-chat/id6811539453" class="store-badge" target="_blank" rel="noopener">
+                        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/></svg>
+                        <span class="store-badge-text">
+                            <span class="store-badge-label">Download on the</span>
+                            <span class="store-badge-store">App Store</span>
+                        </span>
+                    </a>
+                    <a href="https://play.google.com/store/apps/details?id=ai.nymbot" class="store-badge" target="_blank" rel="noopener">
+                        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M22.018 13.298l-3.919 2.218-3.515-3.493 3.543-3.521 3.891 2.202a1.49 1.49 0 0 1 0 2.594zM1.337.924a1.486 1.486 0 0 0-.112.568v21.017c0 .217.045.419.124.6l11.155-11.087L1.337.924zm12.207 10.065l3.258-3.238L3.45.195a1.466 1.466 0 0 0-.946-.179l11.04 10.973zm0 2.067l-11 10.933c.298.036.612-.016.906-.183l13.324-7.54-3.23-3.21z"/></svg>
+                        <span class="store-badge-text">
+                            <span class="store-badge-label">Get it on</span>
+                            <span class="store-badge-store">Google Play</span>
+                        </span>
+                    </a>
+                    <a href="https://zapstore.dev/apps/ai.nymbot" class="store-badge" target="_blank" rel="noopener">
+                        <svg viewBox="0 0 19 32" xmlns="http://www.w3.org/2000/svg"><path d="M18.8379 13.9711L8.84956 0.356086C8.30464 -0.386684 7.10438 0.128479 7.30103 1.02073L9.04686 8.94232C9.16268 9.46783 8.74887 9.96266 8.19641 9.9593L0.871032 9.91477C0.194934 9.91066 -0.223975 10.6293 0.126748 11.1916L7.69743 23.3297C7.99957 23.8141 7.73264 24.4447 7.16744 24.5816L5.40958 25.0076C4.70199 25.179 4.51727 26.0734 5.10186 26.4974L12.4572 31.8326C12.9554 32.194 13.6711 31.9411 13.8147 31.3529L15.8505 23.0152C16.0137 22.3465 15.3281 21.7801 14.6762 22.0452L13.0661 22.7001C12.5619 22.9052 11.991 22.6092 11.8849 22.0877L10.7521 16.5224C10.6486 16.014 11.038 15.5365 11.5704 15.5188L18.1639 15.2998C18.8529 15.2769 19.2383 14.517 18.8379 13.9711Z"/></svg>
+                        <span class="store-badge-text">
+                            <span class="store-badge-label">Get it on</span>
+                            <span class="store-badge-store">Zapstore</span>
+                        </span>
+                    </a>
             </div>
         </div>
     </section>
+    </main>
 
-    <footer>
-        <div class="footer-brand">
-            <p>Nymbot - your AI, on your key</p>
-            <p class="footer-legal">&copy; <a href="https://nostrservices.com" target="_blank"
-                    rel="noopener">21 Million LLC</a> &bull; <a href="/terms/">Terms of Service</a> &bull; <a href="/privacy/">Privacy Policy</a> &bull; <a href="/dmca/">DMCA</a> &bull; <a href="/contact/">Contact</a> &bull; <a href="/brand/">Brand</a> &bull; <a href="/docs/">Knowledge Base</a> &bull; <a href="https://nymchat.app">Nymchat</a></p>
-        </div>
-        <p class="lang-picker-label">Language</p>
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <div class="footer-top">
+                <div class="footer-brand">
+                    <a href="/" class="site-brand"><svg class="site-brand-mark" viewBox="0 0 24 24" fill="none" stroke="url(#footMarkGradient)" stroke-width="1.6" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true" focusable="false"><defs><linearGradient id="footMarkGradient" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0" class="hero-mark-stop-a"/><stop offset="1" class="hero-mark-stop-b"/></linearGradient></defs><path d="M7.96 1.37 9.57 5.07"></path><path d="M15.98 1.37 14.40 5.07"></path><path d="M3.87 5.98H20.09"></path><path d="M2.76 6.41v1.99"></path><path d="M2.76 9.57v4.69"></path><path d="M2.76 15.40v4.62"></path><path d="M21.20 6.41v1.99"></path><path d="M21.20 9.57v4.69"></path><path d="M21.20 15.40v4.62"></path><path d="M6.79 9.32H5.85v3.85h0.94"></path><path d="M17.18 9.32h0.94v3.85h-0.94"></path><path d="m8.16 11.31 0.94-2.05 0.95 2.05"></path><path d="m13.92 11.31 1.01-2.05 1.01 2.05"></path><path d="M8.33 16.05h2.06"></path><path d="M10.94 16.05h2.09"></path><path d="M13.58 16.05h2.06"></path><path d="M8.33 17.01h2.06"></path><path d="M10.94 17.01h2.09"></path><path d="M13.58 17.01h2.06"></path><path d="M3.87 20.47H20.09"></path></svg><span class="site-brand-name">Nymbot</span></a>
+                    <p class="footer-tagline">Nymbot - your AI, on your key</p>
+                    <a href="https://github.com/Spl0itable/nymbot" class="site-icon-link" target="_blank" rel="noopener" aria-label="View on GitHub" title="View on GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg></a>
+                </div>
+                <div class="footer-cols">
+                    <div class="footer-col">
+                        <p class="footer-col-title">Documentation</p>
+                        <ul>
+                            <li><a href="/docs/getting-started/">Getting started</a></li>
+                            <li><a href="/docs/credits/">Credits and pricing</a></li>
+                            <li><a href="/docs/encryption/">Encryption</a></li>
+                            <li><a href="/docs/api/">API overview</a></li>
+                            <li><a href="/docs/">Knowledge Base</a></li>
+                        </ul>
+                    </div>
+                    <div class="footer-col">
+                        <p class="footer-col-title">Company</p>
+                        <ul>
+                            <li><a href="/contact/">Contact</a></li>
+                            <li><a href="/brand/">Brand</a></li>
+                            <li><a href="/press-release/">Press release</a></li>
+                            <li><a href="https://nymchat.app">Nymchat</a></li>
+                        </ul>
+                    </div>
+                    <div class="footer-col">
+                        <p class="footer-col-title">Legal</p>
+                        <ul>
+                            <li><a href="/terms/">Terms of Service</a></li>
+                            <li><a href="/privacy/">Privacy Policy</a></li>
+                            <li><a href="/dmca/">DMCA</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="footer-bottom">
+                <p class="footer-legal">&copy; <a href="https://nostrservices.com" target="_blank"
+                        rel="noopener">21 Million LLC</a></p>
+                <div class="footer-lang">
+                    <p class="lang-picker-label">Language</p>
         <!--LANG-SELECTOR-->
+                </div>
+            </div>
+        </div>
     </footer>
 
     <script src="script.js"></script>

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { isCovered } from "./i18n/extract.mjs";
 import { isRtl, TRANSLATED_LANGUAGES } from "./i18n/languages.mjs";
 import { MIN_COVERAGE, buildPacks, writePacks } from "./i18n/packs.mjs";
 import { appSources, flutterSources } from "./i18n/surfaces.mjs";
@@ -18,7 +19,7 @@ import { errorStyles } from "./errors/style.mjs";
 const outDir = "dist";
 
 // `media` is served from this origin because `_headers` sets `default-src 'self'`.
-const staticAssets = ["images", "app", "media", "robots.txt", "_redirects", "_headers", "_routes.json", ".well-known"];
+const staticAssets = ["images", "fonts", "app", "media", "robots.txt", "_redirects", "_headers", "_routes.json", ".well-known"];
 
 const hashedAssets = [
   { src: "styles.css", ref: "styles.css" },
@@ -95,7 +96,7 @@ const everyCache = new Map();
 for (const lang of TRANSLATED_LANGUAGES) {
   const cache = await loadCache(lang.code);
   everyCache.set(lang.code, cache);
-  const have = sources.filter((s) => typeof cache[s] === "string").length;
+  const have = sources.filter((s) => isCovered(cache, s)).length;
   if (have === 0) continue;
   if (have < sources.length * MIN_COVERAGE) {
     partial.push(`${lang.code} (${have}/${sources.length})`);

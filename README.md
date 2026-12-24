@@ -27,7 +27,7 @@ either with the same key and your credits and Nymbot conversation follow you.
 
 ### Models and tools
 
-- Claude, GPT, Gemini, Grok, Kimi, Qwen and MiniMax. Pin one per chat or let it route ([models](https://nymbot.ai/docs/models/)).
+- Claude, GPT, Gemini, Grok, Kimi, Qwen, MiniMax and DeepSeek. Pin one per chat or let it route ([models](https://nymbot.ai/docs/models/)).
 - Ask two models the same question side by side.
 - GitHub, GitLab and Gitea repos. With writes on it can commit, branch and open PRs, and it asks first ([git](https://nymbot.ai/docs/git/)).
 - Run Python and JavaScript on your device for free, or on a server for bigger jobs ([sandbox](https://nymbot.ai/docs/sandbox/), [server runs](https://nymbot.ai/docs/server-runs/)).

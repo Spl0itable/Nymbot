@@ -60,9 +60,9 @@ function runtimeData(lang, available, strings, slug) {
 function faqPairs(html) {
   const items = [];
   // The answer holds only paragraphs, so it ends at the first `</div>` starting a line.
-  const block = /<div class="faq-question-text">([\s\S]*?)<\/div>[\s\S]*?<div class="faq-answer">([\s\S]*?)\n\s*<\/div>/g;
+  const block = /<(div|span) class="faq-question-text">([\s\S]*?)<\/\1>[\s\S]*?<div class="faq-answer">([\s\S]*?)\n\s*<\/div>/g;
   let m;
-  while ((m = block.exec(html))) items.push({ question: m[1], answer: m[2] });
+  while ((m = block.exec(html))) items.push({ question: m[2], answer: m[3] });
   return items;
 }
 
@@ -115,9 +115,9 @@ function structuredData(html, lang, slug) {
         'End-to-end encrypted messages, hybridized post-quantum with ML-KEM',
         'No account, no email, no password — a keypair on your device',
         'Pay per reply in Bitcoin over the Lightning Network',
-        'Claude, GPT, Gemini, Grok, Kimi, Qwen and MiniMax models',
+        'Claude, GPT, Gemini, Grok, Kimi, Qwen, MiniMax and DeepSeek models',
         'Reads and edits a connected GitHub, GitLab or Gitea repository',
-        'Generates images and speech',
+        'Generates images, video and speech',
         'Many separate conversations, titled on the device',
       ],
       publisher,
@@ -203,7 +203,7 @@ const TRANSLATED_ONLY = /[^\S\n]*<p\b[^>]*\bdata-i18n-translated-only\b[^>]*>[\s
 export function renderPage(html, lang, strings, available, options = {}) {
   const { slug = null, slugs = [], runtime: runtimeKeys } = options;
   const lookup = lang === 'en' ? (v) => v : (v) => strings[v];
-  let out = lang === 'en' ? html : applyTranslations(html, lookup);
+  let out = lang === 'en' ? html : applyTranslations(html, lookup, { units: true });
   out = localizeLinks(out, lang, slugs);
   out = lang === 'en' ? out.replace(TRANSLATED_ONLY, '') : out;
 
@@ -232,7 +232,7 @@ export function renderPage(html, lang, strings, available, options = {}) {
   // Docs chrome is filled from the one outline in docs.mjs so pages cannot drift apart.
   if (isDocsPage(slug)) {
     const t = (v) => lookup(v) || v;
-    fill('        <!--DOCS-TOPBAR-->', renderTopbar(t));
+    fill('        <!--DOCS-TOPBAR-->', renderTopbar(t, pathFor, lang));
     fill('        <!--DOCS-NAV-->', renderNav(t, pathFor, lang, slug));
     fill('        <!--DOCS-CRUMBS-->', renderCrumbs(t, pathFor, lang, slug));
     fill('        <!--DOCS-TOC-->', renderToc(t, slug));
