@@ -63,6 +63,8 @@ class DevContact {
 
   SupportMessage? lastSent;
 
+  NostrEvent? lastWrap;
+
   ContactOutcome? _check(String text) {
     if (text.isEmpty) return ContactOutcome.empty;
     if (text.length > kContactMaxChars) return ContactOutcome.tooLong;
@@ -127,6 +129,7 @@ class DevContact {
         content: rumor.content,
       ).computeId();
       lastSent = (id: id, mine: true, content: body, at: now);
+      lastWrap = wrap;
       try {
         final copy = await giftwrap.sealAndWrap(
           rumor: rumor,

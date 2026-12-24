@@ -786,6 +786,7 @@
     }
 
     const Sync = {
+        call,
         pickSecret,
         fitMessages,
         syncMessage,

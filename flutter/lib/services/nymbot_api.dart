@@ -147,6 +147,22 @@ class NymbotApi {
     return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
   }
 
+  Future<bool> supportDeposit(EventSigner signer, List<NostrEvent> wraps,
+      {Duration? timeout}) async {
+    try {
+      final data = await _storage(
+          signer,
+          {
+            'action': 'pm-deposit',
+            'events': [for (final w in wraps) w.toJson()],
+          },
+          timeout: timeout);
+      return data?['ok'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<Map<String, dynamic>?> supportStored(
       String pubkey, List<String> tokens, ({int s, String id}) cursor,
       {int limit = 100, Duration? timeout}) async {

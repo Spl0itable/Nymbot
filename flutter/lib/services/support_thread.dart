@@ -20,6 +20,14 @@ const String kSupportSeenKey = 'support_seen';
 
 const String kSupportStoredKey = 'support_stored';
 
+const String kSupportOutboxKey = 'support_outbox';
+
+const int kSupportOutboxMax = 50;
+
+const Duration kSupportOutboxAge = Duration(days: 30);
+
+const int kSupportOutboxTries = 6;
+
 const int kSupportStoredPages = 4;
 
 const int kSupportStoredLimit = 100;
@@ -51,6 +59,66 @@ typedef SupportCursor = ({int s, String id});
           : since;
   final start = (s: (from < 0 ? 0 : from) * 1000, id: '');
   return (cursor: start, floor: start);
+}
+
+typedef SupportQueued = ({String pk, int at, NostrEvent event});
+
+class SupportOutbox {
+  const SupportOutbox._();
+
+  static List<SupportQueued> of(Store store) {
+    final out = <SupportQueued>[];
+    final oldest =
+        DateTime.now().subtract(kSupportOutboxAge).millisecondsSinceEpoch;
+    try {
+      final raw = jsonDecode(store.getString(kSupportOutboxKey) ?? '[]');
+      if (raw is! List) return out;
+      for (final e in raw) {
+        if (e is! Map) continue;
+        final pk = e['pk'];
+        final at = e['at'];
+        final event = e['event'];
+        if (pk is! String || at is! int || at <= oldest || event is! Map) {
+          continue;
+        }
+        out.add((
+          pk: pk,
+          at: at,
+          event: NostrEvent.fromJson(Map<String, dynamic>.from(event)),
+        ));
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  static Future<void> _save(Store store, List<SupportQueued> list) =>
+      store.setString(
+          kSupportOutboxKey,
+          jsonEncode([
+            for (final e in list)
+              {'pk': e.pk, 'at': e.at, 'event': e.event.toJson()}
+          ]));
+
+  static Future<void> add(Store store, String pk, NostrEvent event) {
+    final list = [
+      ...of(store).where((e) => e.event.id != event.id),
+      (pk: pk, at: DateTime.now().millisecondsSinceEpoch, event: event),
+    ];
+    return _save(
+        store,
+        list.length > kSupportOutboxMax
+            ? list.sublist(list.length - kSupportOutboxMax)
+            : list);
+  }
+
+  static Future<void> drop(Store store, Set<String> ids) async {
+    final list = of(store);
+    final left = [
+      for (final e in list)
+        if (!ids.contains(e.event.id)) e
+    ];
+    if (left.length != list.length) await _save(store, left);
+  }
 }
 
 SupportCursor supportStoredLater(SupportCursor next, SupportCursor floor) {

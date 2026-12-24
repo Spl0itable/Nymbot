@@ -1364,6 +1364,7 @@ class AppController extends ChangeNotifier {
     final outcome = await contact.send(topic, message);
     final sent = contact.lastSent;
     if (outcome == ContactOutcome.sent && sent != null) {
+      await _queueSupport(contact.lastWrap);
       await _landSupport(sent);
     }
     return outcome;
@@ -1378,6 +1379,7 @@ class AppController extends ChangeNotifier {
       outcome = await contact.reply(text);
       final sent = contact.lastSent;
       if (outcome == ContactOutcome.sent && sent != null) {
+        await _queueSupport(contact.lastWrap);
         await _landSupport(sent);
       }
       return outcome;
@@ -1386,6 +1388,54 @@ class AppController extends ChangeNotifier {
       if (returns && outcome != ContactOutcome.sent && chat != null) {
         await _giveBack(chat, text.trim(), const [], null);
       }
+    }
+  }
+
+  Future<void>? _supportDepositing;
+  Timer? _supportDepositTimer;
+  DateTime? _supportDepositAt;
+  int _supportDepositFails = 0;
+
+  Future<void> _queueSupport(NostrEvent? wrap) async {
+    if (wrap == null || supportDeveloper == identity.pubkey) return;
+    await SupportOutbox.add(store, identity.pubkey, wrap);
+    _supportDepositAt = null;
+    _supportDepositFails = 0;
+    unawaited(depositSupport());
+  }
+
+  Future<void> depositSupport() => _supportDepositing ??=
+      _depositSupport().whenComplete(() => _supportDepositing = null);
+
+  Future<void> _depositSupport() async {
+    while (!_gone) {
+      final pk = identity.pubkey;
+      final at = _supportDepositAt;
+      if (pk.isEmpty || (at != null && DateTime.now().isBefore(at))) return;
+      final wraps = [
+        for (final e in SupportOutbox.of(store))
+          if (e.pk == pk) e.event
+      ];
+      if (wraps.isEmpty) return;
+      final kept = await api.supportDeposit(identity.signer, wraps);
+      _supportDepositTimer?.cancel();
+      _supportDepositTimer = null;
+      if (_gone) return;
+      if (kept) {
+        await SupportOutbox.drop(store, {for (final w in wraps) w.id});
+        _supportDepositAt = null;
+        _supportDepositFails = 0;
+        continue;
+      }
+      if (identity.pubkey != pk) return;
+      final wait = Duration(seconds: 5 * (1 << _supportDepositFails.clamp(0, 6)));
+      _supportDepositFails++;
+      _supportDepositAt = DateTime.now().add(wait);
+      if (_supportDepositFails < kSupportOutboxTries) {
+        _supportDepositTimer = Timer(wait + const Duration(milliseconds: 50),
+            () => unawaited(depositSupport()));
+      }
+      return;
     }
   }
 
@@ -1474,6 +1524,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _startSupport({bool restart = false, bool stored = true}) async {
+    if (stored) unawaited(depositSupport());
     if (_supportSub != null && !restart) return;
     final filter = _supportFilter();
     if (filter == null) return;
@@ -4476,6 +4527,7 @@ class AppController extends ChangeNotifier {
       turn.control.cancel();
     }
     _stopSupport();
+    _supportDepositTimer?.cancel();
     replyNotify.detach();
     I18n.revision.removeListener(_retextPush);
     _bootWork?.cancel();
@@ -10496,6 +10548,10 @@ class AppController extends ChangeNotifier {
     await replyNotify.channel.checks(false);
     if (unifiedPushOn) await replyNotify.channel.upUnregister();
     _stopSupport();
+    _supportDepositTimer?.cancel();
+    _supportDepositTimer = null;
+    _supportDepositAt = null;
+    _supportDepositFails = 0;
     _supportSeen = null;
     _supportWraps.clear();
     await store.wipe();

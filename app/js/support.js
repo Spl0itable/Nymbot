@@ -16,6 +16,12 @@
     const CURSOR_KEY = 'supportCursor';
     const SEEN_KEY = 'supportSeen';
     const STORED_KEY = 'supportStored';
+    const OUTBOX_KEY = 'supportOutbox';
+    const OUTBOX_MAX = 50;
+    const OUTBOX_AGE_MS = 30 * 86400000;
+    const OUTBOX_RETRY_MS = 5000;
+    const OUTBOX_RETRY_MAX_MS = 300000;
+    const OUTBOX_TRIES = 6;
     const STORED_PAGES = 4;
     const STORED_LIMIT = 100;
     const STORED_OVERLAP_MS = 60000;
@@ -61,6 +67,10 @@
         _wraps: new Set(),
         _resumeBound: false,
         _storing: null,
+        _depositing: null,
+        _depositTimer: null,
+        _depositAt: 0,
+        _depositFails: 0,
         viewing: () => false,
         changed: () => { },
         replied: () => { },
@@ -175,7 +185,57 @@
             return { kinds: [1059], '#p': [Identity.pubkey], '#t': tokens, since: this.since() };
         },
 
+        outbox() {
+            const oldest = Date.now() - OUTBOX_AGE_MS;
+            const list = Store.read(OUTBOX_KEY, []);
+            return (Array.isArray(list) ? list : []).filter(x => x && typeof x.pk === 'string' && Number(x.at) > oldest &&
+                x.event && typeof x.event.id === 'string');
+        },
+
+        queueDeposit(event) {
+            const list = this.outbox().filter(x => x.event.id !== event.id);
+            list.push({ pk: Identity.pubkey, at: Date.now(), event });
+            Store.write(OUTBOX_KEY, list.slice(-OUTBOX_MAX));
+            this._depositAt = 0;
+            this._depositFails = 0;
+            return this.deposit();
+        },
+
+        deposit() {
+            if (this._depositing) return this._depositing;
+            const pk = Identity.pubkey;
+            const Sync = window.NymbotSync;
+            if (!pk || !C.apiHost || !Sync || Date.now() < this._depositAt) return Promise.resolve(false);
+            const events = this.outbox().filter(x => x.pk === pk).map(x => x.event);
+            if (!events.length) return Promise.resolve(true);
+            const run = async () => {
+                let data = null;
+                try { data = await Sync.call('pm-deposit', { events }); } catch (_) { data = null; }
+                clearTimeout(this._depositTimer);
+                this._depositTimer = null;
+                if (data && data.ok === true) {
+                    const sent = new Set(events.map(e => e.id));
+                    const list = this.outbox();
+                    const left = list.filter(x => !sent.has(x.event.id));
+                    if (left.length !== list.length) Store.write(OUTBOX_KEY, left);
+                    this._depositAt = 0;
+                    this._depositFails = 0;
+                    return true;
+                }
+                const wait = Math.min(OUTBOX_RETRY_MAX_MS, OUTBOX_RETRY_MS * Math.pow(2, this._depositFails++));
+                this._depositAt = Date.now() + wait;
+                if (this._depositFails < OUTBOX_TRIES) this._depositTimer = setTimeout(() => this.deposit(), wait + 50);
+                return false;
+            };
+            this._depositing = run().finally(() => {
+                this._depositing = null;
+                if (!this._depositAt && this.outbox().some(x => x.pk === Identity.pubkey)) this.deposit();
+            });
+            return this._depositing;
+        },
+
         start(opts) {
+            if (!(opts && opts.quiet)) this.deposit().catch(() => { });
             const filter = this.filter();
             if (!filter) {
                 this.stop();
@@ -399,6 +459,7 @@
             try { copy = await W.wrap(rumor, me, selfKem, undefined, outer); } catch (_) { copy = null; }
             const accepted = await Relays.publish(wrap, 5000);
             if (!(accepted > 0)) return accepted;
+            if (dev !== me) this.queueDeposit(wrap).catch(() => { });
             this.record(rumor, 'self');
             if (copy) {
                 try { await Relays.publish(copy, 5000); } catch (_) { }
