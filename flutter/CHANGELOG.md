@@ -5,6 +5,26 @@ All notable changes to the Nymbot mobile app. The format is
 the section whose heading matches the version read out of the APK, so every
 release needs a block here and a matching `version:` in `pubspec.yaml`.
 
+## [Unreleased]
+
+Added
+- Save to a file, next to the recovery keys shown when a key is created.
+
+Changed
+- A reply shows Copy, Ask again, Read aloud and the two ratings. Quote, Branch
+  from here, Save, Remember, Report, Rewind and Delete are under More.
+- On a phone the header has one button for the balance and model in use, This
+  chat for every other option, and the credit balance. The list of models starts
+  with Standard.
+- The tour is five steps.
+- The sign-in screen has the look of nymbot.ai, and the nickname is folded away
+  until it is wanted.
+- The smallest labels are larger, and gray text in the light theme is darker.
+- The examples in an empty chat are everyday ones.
+
+Fixed
+- Filing chats in folders no longer repeats a heading in the list.
+
 ## [1.0.11] - 2026-12-17
 
 Added

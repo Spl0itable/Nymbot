@@ -3029,7 +3029,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         : <(String, String)>[
       (
         t('Explain something'),
-        t('Explain ML-KEM in three sentences, then tell me what it does not protect.')
+        t('Explain how compound interest works, with a simple example.')
       ),
       (
         t('Work in a repo'),
@@ -3037,11 +3037,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
       (
         t('Write code'),
-        t('Write a small, dependency-free function that debounces an async call and cancels the pending one.')
+        t('Write a script that renames every photo in a folder by the date it was taken.')
       ),
       (
         t('Compare options'),
-        t('Give me three genuinely different ways to store 200 MB of user data offline in a browser, with what sinks each.')
+        t('Compare an electric car and a hybrid, and tell me when each one makes sense.')
       ),
       (t('Generate a picture'), '?image a lighthouse at dusk, long exposure, muted palette'),
           ];
@@ -3804,7 +3804,6 @@ class _ChatDrawerState extends State<_ChatDrawer> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.watch(context, _drawerPick);
-    final list = app.visibleConversations;
     final folders = {for (final f in app.folders) f.id: f.name};
 
     String groupOf(Conversation c) {
@@ -3823,6 +3822,12 @@ class _ChatDrawerState extends State<_ChatDrawer> {
           return t('Older');
       }
     }
+
+    final byGroup = <String, List<Conversation>>{};
+    for (final conv in app.visibleConversations) {
+      byGroup.putIfAbsent(groupOf(conv), () => []).add(conv);
+    }
+    final list = [for (final group in byGroup.values) ...group];
 
     final rows = <Widget>[];
     String? group;

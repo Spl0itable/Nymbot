@@ -19,7 +19,6 @@ let calls = 0;          // requests, batched or not
 let translated = 0;     // strings actually translated
 let failuresLeft = 0;
 let emptyFor = null;
-// 'once' drops a closing tag unless the context asks for a recount, as a retry's does; 'always' drops it regardless.
 let dropTags = null;
 const render = (text, target, source, context = '') => {
   const out = `${target}:${source}:${text}`;
@@ -136,21 +135,18 @@ try {
   ok(calls === 1, 'the retry costs one request, not a full re-run', calls);
   ok(Object.keys(finished.cache).length === sources.length, 'and completes the language');
 
-  // --- a website sentence is sent whole, its markers as tags ----------------
   const unit = 'Read the {0}full guide{/0} before you {1}.';
   await cleanup();
   const whole = await translateMissing(LANG, [unit]);
   ok(whole.cache[unit] === `${LANG}:en:Read the {0}full guide{/0} before you {1}.`,
      'its markers go out as tags and come back as markers', whole.cache[unit]);
 
-  // --- a sentence that loses a tag is retried, worded differently -----------
   await cleanup();
   dropTags = 'once';
   const again = await translateMissing(LANG, [unit]);
   ok(again.translated === 1 && typeof again.cache[unit] === 'string',
      'the retry asks for a recount and the sentence is kept');
 
-  // --- one that keeps losing it falls back to its older pieces --------------
   await cleanup();
   dropTags = 'always';
   const pieces = ['Read the', 'full guide', 'before you'];

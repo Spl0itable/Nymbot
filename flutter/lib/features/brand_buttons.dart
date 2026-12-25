@@ -14,6 +14,18 @@ const double brandPasskeyGap = 16;
 double get brandButtonHeight =>
     defaultTargetPlatform == TargetPlatform.android ? 48 : 44;
 
+class BrandButtonShape extends InheritedWidget {
+  const BrandButtonShape({super.key, required this.radius, required super.child});
+
+  final double radius;
+
+  static double? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BrandButtonShape>()?.radius;
+
+  @override
+  bool updateShouldNotify(BrandButtonShape old) => old.radius != radius;
+}
+
 class BrandButton extends StatelessWidget {
   const BrandButton({
     super.key,
@@ -39,9 +51,11 @@ class BrandButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
-    final shape = StadiumBorder(
-      side: border == null ? BorderSide.none : BorderSide(color: border!),
-    );
+    final side = border == null ? BorderSide.none : BorderSide(color: border!);
+    final radius = BrandButtonShape.of(context);
+    final OutlinedBorder shape = radius == null
+        ? StadiumBorder(side: side)
+        : RoundedRectangleBorder(side: side, borderRadius: BorderRadius.circular(radius));
     return Semantics(
       button: true,
       enabled: enabled,
@@ -141,9 +155,9 @@ class GoogleButton extends StatelessWidget {
       label: t('Continue with Google'),
       icon: const GoogleMark(),
       onPressed: onPressed,
-      background: dark ? const Color(0xFF131314) : const Color(0xFFFFFFFF),
-      foreground: dark ? const Color(0xFFE3E3E3) : const Color(0xFF1F1F1F),
-      border: dark ? const Color(0xFF8E918F) : const Color(0xFF747775),
+      background: dark ? const Color(0xFFFFFFFF) : const Color(0xFF131314),
+      foreground: dark ? const Color(0xFF1F1F1F) : const Color(0xFFE3E3E3),
+      border: dark ? const Color(0xFF747775) : const Color(0xFF8E918F),
       busy: busy,
     );
   }
@@ -163,15 +177,15 @@ class PasskeyButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final text = theme.textTheme.bodyMedium?.color ?? theme.colorScheme.onSurface;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final text = dark ? const Color(0xFF1F1F1F) : const Color(0xFFE3E3E3);
     return BrandButton(
       label: label,
       icon: PasskeyMark(color: text),
       onPressed: onPressed,
-      background: theme.colorScheme.surface,
+      background: dark ? const Color(0xFFFFFFFF) : const Color(0xFF131314),
       foreground: text,
-      border: text.withValues(alpha: 0.35),
+      border: dark ? const Color(0xFF747775) : const Color(0xFF8E918F),
       busy: busy,
     );
   }

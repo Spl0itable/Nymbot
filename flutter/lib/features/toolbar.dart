@@ -34,6 +34,9 @@ class NymbotToolbar extends StatelessWidget {
   const NymbotToolbar({super.key});
 
   static const double scrollBelow = 340;
+  static const double compactBelow = 600;
+  static const double wordFrom = 380;
+  static const double wordFromNamed = 400;
 
   @override
   Widget build(BuildContext context) {
@@ -84,7 +87,54 @@ class NymbotToolbar extends StatelessWidget {
         ),
       ),
     );
-    if (MediaQuery.textScalerOf(context).scale(1) > 1.15 ||
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.15;
+    if (paneWidth(context) < compactBelow) {
+      final named = app.activeModel != null || app.activeMediaModel != null;
+      final pick = _TierPick(
+        key: const ValueKey('tier-pick'),
+        pro: pro,
+        accent: accent,
+        model: set.all.firstWhere((c) => c.glyph == 'auto-routed'),
+        named: named,
+      );
+      final menu = _ChipMenuButton(
+        key: const ValueKey('chip-menu'),
+        on: on,
+        off: off,
+        worded: paneWidth(context) >= (named ? wordFromNamed : wordFrom),
+      );
+      return Container(
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: theme.dividerColor)),
+        ),
+        padding: large ? null : const EdgeInsets.symmetric(horizontal: 10),
+        child: large
+            ? EdgeFade(
+                child: SingleChildScrollView(
+                  key: const ValueKey('toolbar-scroll'),
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: spaced([pick, menu, balance]),
+                ),
+              )
+            : Row(
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(child: pick),
+                        const SizedBox(width: 6),
+                        menu,
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  balance,
+                ],
+              ),
+      );
+    }
+    if (large ||
         paneWidth(context) < scrollBelow) {
       return Container(
         decoration: BoxDecoration(
@@ -596,10 +646,12 @@ class _TierGlyph extends StatelessWidget {
 }
 
 class _ChipMenuButton extends StatelessWidget {
-  const _ChipMenuButton({super.key, required this.on, required this.off});
+  const _ChipMenuButton(
+      {super.key, required this.on, required this.off, this.worded = false});
 
   final List<_ChipSpec> on;
   final List<_ChipSpec> off;
+  final bool worded;
 
   @override
   Widget build(BuildContext context) {
@@ -621,6 +673,13 @@ class _ChipMenuButton extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const NymGlyph('menu', size: 14),
+                if (worded) ...[
+                  const SizedBox(width: 5),
+                  Text(t('This chat'),
+                      style: TextStyle(
+                          fontSize: NymType.sm,
+                          color: theme.textTheme.bodySmall?.color)),
+                ],
                 if (on.isNotEmpty) ...[
                   const SizedBox(width: 4),
                   Text('${on.length}',
@@ -1043,6 +1102,93 @@ class ContextBar extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _TierPick extends StatelessWidget {
+  const _TierPick({
+    super.key,
+    required this.pro,
+    required this.accent,
+    required this.model,
+    required this.named,
+  });
+
+  final bool pro;
+  final Color accent;
+  final _ChipSpec model;
+  final bool named;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tier = pro ? t('Pro') : t('Standard');
+    final tint = named ? theme.colorScheme.secondary : theme.textTheme.bodySmall?.color;
+    return Tooltip(
+      message: t('Choose a model'),
+      excludeFromSemantics: true,
+      child: Semantics(
+        button: true,
+        label: named ? '$tier, ${model.label}' : tier,
+        excludeSemantics: true,
+        onTap: model.onTap,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(NymbotColors.buttonRadius),
+          onTap: model.onTap,
+          child: _TapHeight(
+            child: Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(4, 3, 6, 3),
+              decoration: BoxDecoration(
+                border: Border.all(
+                    color: named ? theme.colorScheme.secondary : theme.dividerColor),
+                borderRadius: BorderRadius.circular(NymbotColors.buttonRadius),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(NymbotColors.switchTabRadius),
+                      ),
+                      child: Text(tier,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: NymType.sm,
+                              fontWeight: FontWeight.bold,
+                              color: theme.scaffoldBackgroundColor)),
+                    ),
+                  ),
+                  if (named) ...[
+                    const SizedBox(width: 6),
+                    if (model.brand != null) ...[
+                      BrandTile(slug: model.brand!, size: 15),
+                      const SizedBox(width: 5),
+                    ],
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 220),
+                        child: Text(
+                          model.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: NymType.sm, color: tint),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 2),
+                  NymGlyph('chevron', size: 14, color: tint),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

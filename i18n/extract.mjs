@@ -89,7 +89,6 @@ function* walkText(html) {
   }
 }
 
-/// Elements that sit inside a sentence; anything else ends one.
 const INLINE = new Set([
   'a', 'abbr', 'b', 'bdi', 'bdo', 'br', 'cite', 'code', 'data', 'dfn', 'em', 'i', 'img', 'kbd',
   'mark', 'q', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'wbr',
@@ -97,7 +96,6 @@ const INLINE = new Set([
 
 const VOID = /^(br|img|input|meta|link|hr|source|path|circle|line|rect|polygon|use|wbr|area|base|col|embed|param|track)$/;
 
-/// A tree just deep enough to see which text and inline elements share a sentence.
 function parseTree(html) {
   const tagOrText = /<!--[\s\S]*?-->|<![^>]*>|<\/?([a-zA-Z][\w-]*)\b[^>]*>|[^<]+/g;
   const root = { tag: '#root', children: [] };
@@ -120,7 +118,6 @@ function parseTree(html) {
     if (chunk.startsWith('</')) {
       const at = stack.map((n) => n.tag).lastIndexOf(tag);
       if (at <= 0) continue;
-      // Elements left open inside this one end where it closes.
       while (stack.length > at + 1) {
         const open = stack.pop();
         open.closeStart = start;
@@ -138,7 +135,6 @@ function parseTree(html) {
       node.closeStart = end;
       continue;
     }
-    // Raw-text elements hold no markup worth parsing.
     if (tag === 'script' || tag === 'style') {
       const close = html.toLowerCase().indexOf(`</${tag}`, end);
       const stop = close === -1 ? html.length : close;
@@ -161,14 +157,12 @@ function parseTree(html) {
 const isText = (node) => node.tag === '#text';
 const opaque = (node) => SKIP_ELEMENTS.has(node.tag) || node.skip;
 
-/// Whether an inline element's own words are prose, and so travel inside the sentence.
 function hasProse(node) {
   if (isText(node)) return isTranslatable(decodeEntities(node.text));
   if (!node.children || opaque(node)) return false;
   return node.children.some(hasProse);
 }
 
-/// Everything below is text or inline, so the element can be carried whole.
 function inlineOnly(node) {
   if (isText(node) || node.tag === '#comment') return true;
   if (!INLINE.has(node.tag)) return false;
@@ -176,7 +170,6 @@ function inlineOnly(node) {
   return node.children.every(inlineOnly);
 }
 
-/// Builds a unit's source text: prose decoded, every tag a numbered marker.
 function unitOf(html, nodes) {
   const tags = [];
   let value = '';
@@ -203,7 +196,6 @@ function unitOf(html, nodes) {
   return { value, tags };
 }
 
-/// The old per-text-node slots inside a range, kept as the fallback rendering.
 function textSlots(html, start, end) {
   const slots = [];
   for (const run of walkText(html.slice(start, end))) {
@@ -216,7 +208,6 @@ function textSlots(html, start, end) {
   return slots;
 }
 
-/// Sentences that hold a link, code or emphasis, found as runs of text and inline siblings.
 function findUnits(html) {
   const units = [];
   const visit = (node) => {
@@ -268,7 +259,7 @@ function findUnits(html) {
   return units;
 }
 
-/// `{ start, end, value }`, where `value` is the English source; with `units`, a sentence carrying inline markup is one slot.
+/// `{ start, end, value }`, where `value` is the English source.
 export function extractHtml(html, { units = false } = {}) {
   const slots = [];
 
@@ -341,7 +332,6 @@ export function extractHtml(html, { units = false } = {}) {
     merged.push(slot);
     lastEnd = slot.end;
   }
-  // An attribute inside a unit's tags is still its own slot.
   const covered = (a) => merged.some((s) => s.kind !== 'unit' && a.start >= s.start && a.start < s.end);
   const all = [...merged, ...attrs.filter((a) => !covered(a))];
   all.sort((a, b) => a.start - b.start || b.end - a.end);
@@ -352,12 +342,10 @@ export function sourceStrings(html, options) {
   return [...new Set(extractHtml(html, options).map((s) => s.value))];
 }
 
-/// The text pieces a unit used to be translated as, so an older cache still renders it.
 export function unitParts(value) {
   return String(value).split(UNIT_MARKER).map((p) => p.trim()).filter(isTranslatable);
 }
 
-/// Covered when the whole sentence is translated, or every piece it was translated as before.
 export function isCovered(cache, source) {
   if (typeof cache[source] === 'string') return true;
   return isUnit(source) && unitParts(source).every((p) => typeof cache[p] === 'string');
@@ -369,7 +357,6 @@ function escapeFor(kind, text) {
   return kind === 'attr' ? base.replace(/"/g, '&quot;') : base;
 }
 
-/// Rebuilds a unit from a translation, or returns null when its markers do not pair up as the source's do.
 function renderUnit(html, slot, translated, attrsIn) {
   const want = slot.value.match(UNIT_MARKER) || [];
   const got = String(translated).match(UNIT_MARKER) || [];
@@ -414,7 +401,6 @@ export function applyTranslations(html, lookup, options) {
       : escapeFor(slot.kind, replacement);
   };
 
-  // A range of the document with the given slots replaced.
   const splice = (start, end, inside) => {
     let out = '';
     let cursor = start;

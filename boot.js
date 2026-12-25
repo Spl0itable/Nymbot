@@ -6,6 +6,21 @@
     // The stylesheet keys the off-canvas docs nav off this, so with scripting off the nav stays in flow.
     document.documentElement.className += ' js';
 
+    var closeMenu = function (except) {
+        var menu = document.querySelector('.site-menu[open]');
+        if (menu && menu !== except) menu.removeAttribute('open');
+        return menu;
+    };
+    document.addEventListener('click', function (e) {
+        var inside = e.target.closest && e.target.closest('.site-menu');
+        closeMenu(e.target.closest && e.target.closest('.site-menu-panel a') ? null : inside);
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape') return;
+        var menu = closeMenu(null);
+        if (menu) menu.querySelector('summary').focus();
+    });
+
     var el = document.getElementById('nym-i18n');
     if (!el) return;
 

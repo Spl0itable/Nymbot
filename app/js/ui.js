@@ -149,12 +149,12 @@
     ];
 
     const starters = () => [
-        { title: t('Explain something'), body: t('Explain ML-KEM in three sentences, then tell me what it does not protect.') },
+        { title: t('Explain something'), body: t('Explain how compound interest works, with a simple example.') },
         { title: t('Work in a repo'), body: t('Read the repositories I connected and tell me where the retry logic gives up too early.'), needs: 'repos' },
-        { title: t('Write code'), body: t('Write a small, dependency-free function that debounces an async call and cancels the pending one.') },
-        { title: t('Compare options'), body: t('Give me three genuinely different ways to store 200 MB of user data offline in a browser, with what sinks each.') },
+        { title: t('Write code'), body: t('Write a script that renames every photo in a folder by the date it was taken.') },
+        { title: t('Compare options'), body: t('Compare an electric car and a hybrid, and tell me when each one makes sense.') },
         { title: t('Generate a picture'), body: '?image a lighthouse at dusk, long exposure, muted palette' },
-        { title: t('Search the web'), body: '?web what changed in the latest Bitcoin Core release', spare: true },
+        { title: t('Search the web'), body: '?web the biggest science news this week', spare: true },
         { title: t('Generate a video'), body: '?video a lighthouse beam sweeping across a storm at dusk', needs: 'pro' },
         { title: t('Translate'), body: '?translate "Where is the nearest train station?" into Japanese', spare: true }
     ];
@@ -251,6 +251,7 @@
                 $('gateGoogleRow').hidden = !KB.enabled;
                 $('gateAppleRow').hidden = !KB.apple.enabled;
                 $('gatePasskeyRow').hidden = !KB.passkey.available();
+                this.showBackupNote();
                 this.orderBackupButtons();
                 this.maybeFirstLanguage();
                 return;
@@ -750,7 +751,7 @@
 
         filteredConversations() {
             const term = ($('convSearch').value || '').toLowerCase().trim();
-            return Store.conversations().filter((conv) => {
+            const shown = Store.conversations().filter((conv) => {
                 if (this.convFilter === 'archived') { if (!conv.archived) return false; }
                 else if (conv.archived) return false;
                 if (this.convFilter === 'pinned' && !conv.pinned) return false;
@@ -761,6 +762,14 @@
                 if ((conv.tags || []).some(x => x.toLowerCase().includes(term))) return true;
                 return Store.searchText(conv.id).includes(term);
             });
+            const groups = new Map();
+            for (const conv of shown) {
+                const label = this.groupLabel(conv);
+                if (!groups.has(label)) groups.set(label, []);
+                groups.get(label).push(conv);
+            }
+            const pinned = shown.filter(conv => conv.pinned);
+            return pinned.concat(...[...groups.values()].map(list => list.filter(conv => !conv.pinned)));
         },
 
         groupLabel(conv) {
@@ -912,6 +921,11 @@
             const live = this.turnsIn(this.conv.id).filter(x => !x.quiet);
             if (!msgs.length && !live.length) {
                 box.appendChild(this.emptyState());
+                const before = box.style.scrollBehavior;
+                box.style.scrollBehavior = 'auto';
+                box.scrollTop = 0;
+                box.style.scrollBehavior = before;
+                $('jumpBtn').hidden = true;
                 return;
             }
             const ends = new Map();
@@ -1458,6 +1472,7 @@
                 }
                 actions.classList.toggle('is-open', !open);
                 this.openActionsId = open ? null : m.id;
+                if (!open) this.showActions(actions);
             });
             return node;
         },
@@ -1590,35 +1605,117 @@
             if (m.role === 'bot') {
                 add('refresh', t('Ask again'), 'msg-regenerate');
                 if (Speech.canSpeak()) {
-                    add(Speech.speakingId === m.id ? 'mute' : 'speaker', t('Read aloud'), 'msg-speak');
+                    add(Speech.speakingId === m.id ? 'mute' : 'speaker', t('Read aloud'), 'msg-speak', { cls: 'is-icon' });
                 }
-                add('branch', t('Branch from here'), 'msg-fork');
-                add('quote', t('Quote'), 'msg-quote');
-                if (window.NymbotTranscripts && this.conv && window.NymbotTranscripts.hasMessage(this.conv.id, m)) {
-                    add('tasks', t('Transcript'), 'msg-transcript');
-                }
-                const up = add('thumbUp', t('Good reply'), 'msg-up', { filled: m.rating === 1 });
+                const up = add('thumbUp', t('Good reply'), 'msg-up', { cls: 'is-icon', filled: m.rating === 1 });
                 if (m.rating === 1) up.classList.add('is-on');
                 const down = add('thumbDown', t('Poor reply'), 'msg-down',
-                    { cls: 'is-down', filled: m.rating === -1 });
+                    { cls: 'is-icon is-down', filled: m.rating === -1 });
                 if (m.rating === -1) down.classList.add('is-on');
-                add('flag', t('Report reply'), 'msg-report');
             }
             if (m.role === 'self') {
                 add('pencil', t('Ask this differently'), 'msg-edit');
-                add('sendAgain', t('Send again'), 'msg-resend');
-            }
-            if (m.role === 'bot' || m.role === 'self') {
-                const pin = add('star', t('Save this message'), 'msg-pin', { filled: !!m.pinned });
-                if (m.pinned) pin.classList.add('is-on');
-                add('memory', t('Remember this'), 'msg-remember');
             }
             if (m.role === 'error') {
                 add('refresh', t('Try again'), 'msg-retry');
             }
-            add('rewind', t('Rewind to here'), 'msg-rewind');
-            add('close', t('Delete'), 'msg-delete');
+            if (m.role === 'bot' || m.role === 'self') {
+                const more = add('more', t('More'), 'msg-more', { cls: 'is-icon', filled: true });
+                more.setAttribute('aria-haspopup', 'menu');
+                more.setAttribute('aria-expanded', 'false');
+            } else {
+                add('rewind', t('Rewind to here'), 'msg-rewind');
+                add('close', t('Delete'), 'msg-delete');
+            }
             return row;
+        },
+
+        moreActionsFor(m) {
+            const items = [];
+            if (m.role === 'self') items.push(['sendAgain', t('Send again'), 'msg-resend']);
+            if (m.role === 'bot') {
+                items.push(['quote', t('Quote'), 'msg-quote']);
+                items.push(['branch', t('Branch from here'), 'msg-fork']);
+                if (window.NymbotTranscripts && this.conv && window.NymbotTranscripts.hasMessage(this.conv.id, m)) {
+                    items.push(['tasks', t('Transcript'), 'msg-transcript']);
+                }
+            }
+            items.push(['star', m.pinned ? t('Remove from saved messages') : t('Save this message'), 'msg-pin', { filled: !!m.pinned }]);
+            items.push(['memory', t('Remember this'), 'msg-remember']);
+            items.push(null);
+            if (m.role === 'bot') items.push(['flag', t('Report reply'), 'msg-report']);
+            items.push(['rewind', t('Rewind to here'), 'msg-rewind']);
+            items.push(['trash', t('Delete'), 'msg-delete', { danger: true }]);
+            return items;
+        },
+
+        openMessageMenu(m, anchor) {
+            const menu = $('msgMenu');
+            const again = !menu.hidden && menu.dataset.id === m.id;
+            this.closeMessageMenu();
+            if (again || !anchor) return;
+            this.closeChatMenu();
+            menu.textContent = '';
+            menu.dataset.id = m.id;
+            for (const item of this.moreActionsFor(m)) {
+                if (!item) {
+                    const sep = el('div', 'menu-sep');
+                    sep.setAttribute('role', 'separator');
+                    menu.appendChild(sep);
+                    continue;
+                }
+                const [icon, label, act, extra] = item;
+                const b = el('button', extra && extra.danger ? 'danger' : null);
+                b.type = 'button';
+                b.setAttribute('role', 'menuitem');
+                b.dataset.act = act;
+                b.dataset.id = m.id;
+                b.appendChild(Icons.node(icon, { size: 16, filled: !!(extra && extra.filled) }));
+                b.appendChild(el('span', 'menu-label', label));
+                menu.appendChild(b);
+            }
+            menu.hidden = false;
+            const box = anchor.getBoundingClientRect();
+            const height = menu.offsetHeight;
+            const width = menu.offsetWidth;
+            const below = box.bottom + 4;
+            const top = below + height <= innerHeight - 8 ? below : box.top - height - 4;
+            const rtl = getComputedStyle(anchor).direction === 'rtl';
+            const left = rtl ? box.right - width : box.left;
+            menu.style.top = Math.max(8, Math.min(top, innerHeight - height - 8)) + 'px';
+            menu.style.left = Math.max(8, Math.min(left, innerWidth - width - 8)) + 'px';
+            anchor.setAttribute('aria-expanded', 'true');
+            this._msgMenuFrom = anchor;
+            menu.querySelector('button').focus({ preventScroll: true });
+        },
+
+        closeMessageMenu(refocus) {
+            const menu = $('msgMenu');
+            if (!menu || menu.hidden) return;
+            menu.hidden = true;
+            menu.textContent = '';
+            delete menu.dataset.id;
+            const from = this._msgMenuFrom;
+            this._msgMenuFrom = null;
+            if (!from) return;
+            from.setAttribute('aria-expanded', 'false');
+            if (refocus && from.isConnected) from.focus({ preventScroll: true });
+        },
+
+        messageMenuKey(e) {
+            const items = [...$('msgMenu').querySelectorAll('button')];
+            const at = items.indexOf(document.activeElement);
+            const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key];
+            if (e.key === 'Tab') { this.closeMessageMenu(true); return; }
+            if (to === undefined || !items.length) return;
+            e.preventDefault();
+            items[(to + items.length) % items.length].focus();
+        },
+
+        showActions(row) {
+            setTimeout(() => {
+                if (row.isConnected && row.classList.contains('is-open')) row.scrollIntoView({ block: 'nearest' });
+            }, 170);
         },
 
         appendMessage(m, quiet) {
@@ -2355,7 +2452,7 @@
             box.style.scrollBehavior = 'auto';
             box.scrollTop = Math.min(this.replyTop(node), box.scrollHeight - box.clientHeight);
             box.style.scrollBehavior = before;
-            $('jumpBtn').hidden = this.nearBottom();
+            $('jumpBtn').hidden = this.nearBottom() || !!$('messages').querySelector(':scope > .empty');
             return box.scrollTop;
         },
 
@@ -4491,14 +4588,18 @@
             return Store.messages(this.conv.id).find(m => m.id === id) || null;
         },
 
-        messageAction(act, id) {
+        messageAction(act, id, anchor) {
             const m = this.message(id);
             if (!m) return;
             if (act.startsWith('msg-offer-')) {
                 this.runOffer(act.slice(10));
                 return;
             }
+            if (act !== 'msg-more') this.closeMessageMenu(true);
             switch (act) {
+                case 'msg-more':
+                    this.openMessageMenu(m, anchor);
+                    return;
                 case 'msg-cost':
                     this.openCost(m);
                     return;
@@ -5706,6 +5807,15 @@
             modelChip.querySelector('.chip-label').textContent = shown
                 ? (shown === media ? this.mediaLabel(media) : shown.label)
                 : t('Auto-routed');
+            const pick = $('tierPick');
+            pick.classList.toggle('is-active', !!shown);
+            pick.querySelector('.tier-pick-tier').textContent = pro ? t('Pro') : t('Standard');
+            const pickName = pick.querySelector('.tier-pick-model');
+            pickName.hidden = !shown;
+            pickName.textContent = shown ? modelChip.querySelector('.chip-label').textContent : '';
+            const pickBrand = pick.querySelector('.brand-tile');
+            if (pickBrand) pickBrand.remove();
+            if (shown && shown.slug) pick.insertBefore(Icons.brand(shown.slug, { size: 15 }), pickName);
             if (!this._modelChipIcon) this._modelChipIcon = modelChip.firstElementChild.cloneNode(true);
             modelChip.replaceChild(
                 shown && shown.slug
@@ -6631,6 +6741,10 @@
             $('modelsHint').hidden = !!own;
             $('modelsTitle').textContent = this.modelPick ? this.modelPick.title : t('Nymbot Pro model');
             $('modelOff').hidden = !!this.modelPick && !this.modelPick.none;
+            $('modalModels').classList.toggle('is-tiered', !this.modelPick);
+            const standard = !this.modelPick && !this.chatModel().pro && !this.mediaNeedsPro(this.chatModel().media);
+            $('modelStandard').classList.toggle('is-current', standard);
+            $('modelStandard').setAttribute('aria-pressed', standard ? 'true' : 'false');
             this.renderModelBalance();
             $('modelOff').classList.toggle('is-active', !!this.modelPick && !!this.modelPick.none && !this.modelPick.current);
             for (const b of document.querySelectorAll('#modelFilters .pill')) {
@@ -12178,29 +12292,9 @@
                     body: t('Every chat lives here, kept on this device and synced end-to-end encrypted to your others. Search them, filter to pinned, repo, anonymous or archived chats, and use a chat\'s menu to pin, tag or share it.')
                 },
                 {
-                    sel: '#sidebar [data-act="new-chat"]', side: true,
-                    title: t('New chat'),
-                    body: t('Start a fresh chat. Each chat keeps its own model, tools and instructions.')
-                },
-                {
-                    sel: '#libraryToggle', side: true,
-                    title: t('Menu'),
-                    body: t('Everything beyond the chat: GitHub repositories and connectors, your prompt library, skills, personas, workspaces and bots, artifacts, scheduled jobs and what is running now.')
-                },
-                {
-                    sel: '.who-box', side: true,
-                    title: t('Your identity'),
-                    body: t('Your nym and avatar. Tap it to back up your key and recovery code, lock the app with a PIN or link another device. Your credit balance sits beside it.')
-                },
-                {
-                    sel: '.tier-switch', side: false,
+                    sel: ['.tier-switch', '#tierPick'], side: false,
                     title: t('Standard or Pro'),
                     body: t('Standard models are quick and cheap. Pro brings the strongest models for hard problems, code and long documents. Switch per chat at any time.')
-                },
-                {
-                    sel: '#toolbarRail', side: false,
-                    title: t('Model and tools'),
-                    body: t('Pick a model or let Nymbot route each message. Turn on web search, deep research, a team of agents, anonymous mode, a Git repository to work in and more. Tools that are on light up.')
                 },
                 {
                     sel: '#chipMenu', side: false,
@@ -12208,38 +12302,9 @@
                     body: t('All of this chat\'s settings in one list, including the tools that do not fit on screen.')
                 },
                 {
-                    sel: '#chipBuy', side: false,
-                    title: t('Credits'),
-                    body: t('Top up with Bitcoin over Lightning. No account, no email and no subscription: you pay only for what you use, and Standard and Pro messages draw on their own credits.')
-                },
-                {
-                    sel: '#messages', side: false,
-                    title: t('Messages'),
-                    body: t('Replies stream in here. Hover over or long-press a message to copy, edit, retry, branch the chat, read it aloud or save it.')
-                },
-                {
                     sel: '.composer-row', side: false,
                     title: t('Compose'),
                     body: t('Type here, or dictate with the mic. Attach files, images or a zip, mention a repository or bot with @ and type / for commands. Markdown works.')
-                },
-                {
-                    sel: '#chipContext', side: false,
-                    title: t('Context meter'),
-                    body: t('How much of the model\'s memory this chat fills. Tap it to see what takes up the room and to compact it.')
-                },
-                {
-                    sel: '#tasksBtn', side: false,
-                    title: t('Tasks'),
-                    body: t('Long jobs keep going here while you chat: background replies, repository changes, research and scheduled runs. Approve plans and steps from this panel.')
-                },
-                {
-                    sel: '.chat-head [data-act="chat-menu"]', side: false,
-                    title: t('Chat options'),
-                    body: t('Rename, pin or archive this chat, give it custom instructions, set spending caps, share a link or export it.')
-                },
-                {
-                    title: t('You are all set'),
-                    body: t('Ask Nymbot anything. If you get stuck, open Help or simply ask the bot how something works.')
                 }
             ];
         },
@@ -12273,8 +12338,7 @@
             const sidebar = $('sidebar');
             const present = (step) => {
                 if (!step.sel) return true;
-                const node = document.querySelector(step.sel);
-                return !!node && !node.closest('[hidden]');
+                return !!this.tourNode(step) || !!step.side;
             };
             this._tour = {
                 steps: this.tourSteps().filter(present),
@@ -12295,11 +12359,17 @@
 
         tourTarget(step) {
             if (!step || !step.sel) return null;
-            const node = document.querySelector(step.sel);
-            if (!node || node.closest('[hidden]')) return null;
-            const r = node.getBoundingClientRect();
-            if (r.width < 2 || r.height < 2) return null;
-            return node;
+            return this.tourNode(step);
+        },
+
+        tourNode(step) {
+            for (const sel of [].concat(step.sel)) {
+                const node = document.querySelector(sel);
+                if (!node || node.closest('[hidden]')) continue;
+                const r = node.getBoundingClientRect();
+                if (r.width >= 2 && r.height >= 2) return node;
+            }
+            return null;
         },
 
         showTourStep(at, dir) {
@@ -12900,6 +12970,12 @@
                 'pin-cancel': () => { if (!this._pinBusy) this.closePin(null); },
                 'nickname-save': () => this.saveNicknameField(),
                 'nickname-clear': () => this.clearNicknameField(),
+                'reveal-save': () => {
+                    const lines = [t('Nymbot recovery keys'), '', t('Anyone who has this file can open your account. Keep it somewhere safe and never share it.'), ''];
+                    if (!$('revealNsecRow').hidden) lines.push(t('Private key (nsec)'), $('revealNsec').value, '');
+                    lines.push(t('Post-quantum recovery code'), $('revealRoot').value, '');
+                    Exporter.download('nymbot-recovery-keys.txt', 'text/plain', lines.join('\n'));
+                },
                 'reveal-done': () => { $('reveal').hidden = true; this._tourDue = true; this.enter(); },
                 'start-tour': () => { this.closeModals(); this.startTour(); },
                 'tour-next': () => this.tourNext(),
@@ -13181,6 +13257,7 @@
 
             document.addEventListener('click', (e) => {
                 const target = e.target.closest('[data-act]');
+                if (!e.target.closest('#msgMenu, [data-act="msg-more"]')) this.closeMessageMenu();
                 if (!target) {
                     if (!e.target.closest('#chatMenu, .conv-menu')) this.closeChatMenu();
                     return;
@@ -13189,7 +13266,7 @@
                 const act = target.dataset.act;
                 if (act.startsWith('msg-')) {
                     e.preventDefault();
-                    this.messageAction(act, target.dataset.id);
+                    this.messageAction(act, target.dataset.id, target);
                     return;
                 }
                 if (act.startsWith('code-')) {
@@ -13251,6 +13328,7 @@
                     if (this.dialogOpen()) this.settleDialog(false);
                     else if (!$('palette').hidden) this.closePalette();
                     else if (document.querySelector('.modal:not([hidden])')) this.closeTop();
+                    else if (!$('msgMenu').hidden) this.closeMessageMenu(true);
                     else if (!$('chatMenu').hidden) this.closeChatMenu();
                     else if ($('suggest').hidden === false) this.hideSuggest();
                     else if (!$('findBar').hidden && document.activeElement === $('findInput')) this.closeFind();
@@ -13470,7 +13548,7 @@
             });
 
             $('messages').addEventListener('scroll', () => {
-                $('jumpBtn').hidden = this.nearBottom();
+                $('jumpBtn').hidden = this.nearBottom() || !!$('messages').querySelector(':scope > .empty');
             });
 
             $('artifactBody').addEventListener('input', () => {
@@ -13499,6 +13577,14 @@
             $('modelSearch').addEventListener('keydown', (e) => {
                 if (e.key === 'Enter' && !e.isComposing && this.pickFirstModel()) e.preventDefault();
             });
+            $('msgMenu').addEventListener('keydown', (e) => this.messageMenuKey(e));
+            $('messages').addEventListener('scroll', () => {
+                const from = this._msgMenuFrom;
+                if (!from) return;
+                const box = $('messages').getBoundingClientRect();
+                const at = from.getBoundingClientRect();
+                if (!from.isConnected || at.bottom < box.top || at.top > box.bottom) this.closeMessageMenu();
+            }, { passive: true });
             $('modelList').addEventListener('touchmove', () => {
                 if (document.activeElement === $('modelSearch')) $('modelSearch').blur();
             }, { passive: true });
@@ -13775,6 +13861,17 @@
                 removed: t('Removed from Google Drive.'),
                 warn: t('Nobody can recover this PIN, not even us. Write it down somewhere safe. Anyone who has both your Google account and this PIN can open your key.')
             };
+        },
+
+        showBackupNote() {
+            const cloud = KB.enabled || KB.apple.enabled;
+            const passkey = KB.passkey.available();
+            $('gateBackupNote').hidden = !cloud && !passkey;
+            $('gateBackupCloud').hidden = !cloud;
+            $('gateBackupPasskey').hidden = cloud || !passkey;
+            $('gateBackupGoogle').hidden = !KB.enabled;
+            $('gateBackupApple').hidden = !KB.apple.enabled;
+            $('gateBackupKey').hidden = !passkey;
         },
 
         orderBackupButtons() {

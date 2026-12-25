@@ -181,7 +181,6 @@ export const ERROR_PAGES = [
     slot:
       "Error Pages → Managed Challenge, Interactive Challenge, Basic security challenge, Country challenge",
     token: "::CAPTCHA_BOX::",
-    // A challenge widget belongs in the #gate channel it is answering.
     boxInWindow: true,
     title: "One moment, checking your browser",
     // A challenge has no status code, so show whose site is holding the visitor up.
@@ -209,7 +208,6 @@ export const ERROR_PAGES = [
     file: "under-attack.html",
     slot: "Error Pages → I'm Under Attack Mode",
     token: "::IM_UNDER_ATTACK_BOX::",
-    // A challenge widget belongs in the #gate channel it is answering.
     boxInWindow: true,
     title: "Checking your connection",
     hero: "logo",
@@ -391,7 +389,6 @@ export function renderErrorPage(page, assets = {}, translate = () => ({})) {
   const box = page.token ? `<div class="nf-box" data-i18n-skip>${page.token}</div>` : "";
 
   if (page.boxInWindow && box) {
-    // The window's bottom edge is drawn after the box, and its sides are continued in CSS around it.
     const cut = chat.lastIndexOf("\n");
     parts.push(`        <div class="nf-window">
             ${windowOpen}${chat.slice(0, cut)}</pre>

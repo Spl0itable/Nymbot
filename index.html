@@ -46,12 +46,21 @@
             <a href="/" class="site-brand"><svg class="site-brand-mark" viewBox="0 0 24 24" fill="none" stroke="url(#siteMarkGradient)" stroke-width="1.6" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true" focusable="false"><defs><linearGradient id="siteMarkGradient" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0" class="hero-mark-stop-a"/><stop offset="1" class="hero-mark-stop-b"/></linearGradient></defs><path d="M7.96 1.37 9.57 5.07"></path><path d="M15.98 1.37 14.40 5.07"></path><path d="M3.87 5.98H20.09"></path><path d="M2.76 6.41v1.99"></path><path d="M2.76 9.57v4.69"></path><path d="M2.76 15.40v4.62"></path><path d="M21.20 6.41v1.99"></path><path d="M21.20 9.57v4.69"></path><path d="M21.20 15.40v4.62"></path><path d="M6.79 9.32H5.85v3.85h0.94"></path><path d="M17.18 9.32h0.94v3.85h-0.94"></path><path d="m8.16 11.31 0.94-2.05 0.95 2.05"></path><path d="m13.92 11.31 1.01-2.05 1.01 2.05"></path><path d="M8.33 16.05h2.06"></path><path d="M10.94 16.05h2.09"></path><path d="M13.58 16.05h2.06"></path><path d="M8.33 17.01h2.06"></path><path d="M10.94 17.01h2.09"></path><path d="M13.58 17.01h2.06"></path><path d="M3.87 20.47H20.09"></path></svg><span class="site-brand-name">Nymbot</span></a>
             <div class="site-links">
                 <a href="/#features">Features</a>
-                <a href="/docs/credits/">Credits and pricing</a>
+                <a href="/#pricing">Credits and pricing</a>
                 <a href="/docs/">Knowledge Base</a>
             </div>
             <div class="site-actions">
                 <a href="https://github.com/Spl0itable/nymbot" class="site-icon-link" target="_blank" rel="noopener" aria-label="View on GitHub" title="View on GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg></a>
                 <a href="/app" class="btn btn-primary btn-sm">Open Nymbot</a>
+                <details class="site-menu">
+                    <summary class="site-menu-btn" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16"></path><path d="M4 12h16"></path><path d="M4 17h16"></path></svg></summary>
+                    <div class="site-menu-panel">
+                        <a href="/#features">Features</a>
+                        <a href="/#pricing">Credits and pricing</a>
+                        <a href="/docs/">Knowledge Base</a>
+                        <a href="https://github.com/Spl0itable/nymbot" target="_blank" rel="noopener">View on GitHub</a>
+                    </div>
+                </details>
             </div>
         </nav>
     </header>
@@ -181,6 +190,79 @@
             <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>No account, ever</li>
             <li><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>Paid in Bitcoin</li>
         </ul>
+    </section>
+
+    <section class="showcase" id="showcase">
+        <div class="section-head" data-reveal>
+            <p class="eyebrow">The app</p>
+            <h2 class="section-title">See it at work</h2>
+            <p class="section-subtitle">These are screens from the app itself, not drawings of it</p>
+        </div>
+        <div class="showcase-stage" data-reveal>
+            <div class="showcase-tabs" role="tablist" aria-label="The app">
+                <button type="button" class="showcase-tab is-active" role="tab" id="showTab-chat" aria-controls="show-chat" aria-selected="true">Chat</button>
+                <button type="button" class="showcase-tab" role="tab" id="showTab-code" aria-controls="show-code" aria-selected="false">Code</button>
+                <button type="button" class="showcase-tab" role="tab" id="showTab-artifact" aria-controls="show-artifact" aria-selected="false">Artifacts</button>
+                <button type="button" class="showcase-tab" role="tab" id="showTab-models" aria-controls="show-models" aria-selected="false">Models</button>
+                <button type="button" class="showcase-tab" role="tab" id="showTab-video" aria-controls="show-video" aria-selected="false">Video</button>
+            </div>
+            <figure class="showcase-panel is-active" id="show-chat" role="tabpanel" aria-labelledby="showTab-chat">
+                <div class="showcase-window">
+                    <div class="window-bar" aria-hidden="true"><span class="window-dots"><i></i><i></i><i></i></span><code class="window-title">nymbot.ai/app</code></div>
+                    <picture>
+                        <source media="(max-width: 640px) and (prefers-color-scheme: light)" srcset="/images/site/app-chat-light-phone.webp" width="800" height="1200">
+                        <source media="(max-width: 640px)" srcset="/images/site/app-chat-dark-phone.webp" width="800" height="1200">
+                        <source media="(prefers-color-scheme: light)" srcset="/images/site/app-chat-light-1000.webp 1000w, /images/site/app-chat-light.webp 2000w" sizes="(max-width: 1148px) 94vw, 1100px">
+                        <img src="/images/site/app-chat-dark-1000.webp" srcset="/images/site/app-chat-dark-1000.webp 1000w, /images/site/app-chat-dark.webp 2000w" sizes="(max-width: 1148px) 94vw, 1100px" width="2000" height="1250" loading="lazy" decoding="async" alt="The Nymbot web app: a chat about backing up photos, with the cost of each reply shown under it.">
+                    </picture>
+                </div>
+                <figcaption>The price of each reply sits right under it, and every chat keeps its own model and its own context.</figcaption>
+            </figure>
+            <figure class="showcase-panel" id="show-code" role="tabpanel" aria-labelledby="showTab-code">
+                <div class="showcase-window">
+                    <div class="window-bar" aria-hidden="true"><span class="window-dots"><i></i><i></i><i></i></span><code class="window-title">nymbot.ai/app</code></div>
+                    <picture>
+                        <source media="(max-width: 640px) and (prefers-color-scheme: light)" srcset="/images/site/app-code-light-phone.webp" width="800" height="1200">
+                        <source media="(max-width: 640px)" srcset="/images/site/app-code-dark-phone.webp" width="800" height="1200">
+                        <source media="(prefers-color-scheme: light)" srcset="/images/site/app-code-light-1000.webp 1000w, /images/site/app-code-light.webp 2000w" sizes="(max-width: 1148px) 94vw, 1100px">
+                        <img src="/images/site/app-code-dark-1000.webp" srcset="/images/site/app-code-dark-1000.webp 1000w, /images/site/app-code-dark.webp 2000w" sizes="(max-width: 1148px) 94vw, 1100px" width="2000" height="1250" loading="lazy" decoding="async" alt="A repository chat in Nymbot, with the proposed change shown as a diff.">
+                    </picture>
+                </div>
+                <figcaption>Connect a repository and Nymbot reads the files, then hands you a patch. Nothing is committed until you apply it.</figcaption>
+            </figure>
+            <figure class="showcase-panel" id="show-artifact" role="tabpanel" aria-labelledby="showTab-artifact">
+                <div class="showcase-window">
+                    <div class="window-bar" aria-hidden="true"><span class="window-dots"><i></i><i></i><i></i></span><code class="window-title">nymbot.ai/app</code></div>
+                    <picture>
+                        <source media="(max-width: 640px) and (prefers-color-scheme: light)" srcset="/images/site/app-artifact-light-phone.webp" width="800" height="1200">
+                        <source media="(max-width: 640px)" srcset="/images/site/app-artifact-dark-phone.webp" width="800" height="1200">
+                        <source media="(prefers-color-scheme: light)" srcset="/images/site/app-artifact-light-1000.webp 1000w, /images/site/app-artifact-light.webp 2000w" sizes="(max-width: 1148px) 94vw, 1100px">
+                        <img src="/images/site/app-artifact-dark-1000.webp" srcset="/images/site/app-artifact-dark-1000.webp 1000w, /images/site/app-artifact-dark.webp 2000w" sizes="(max-width: 1148px) 94vw, 1100px" width="2000" height="1250" loading="lazy" decoding="async" alt="A web page that Nymbot wrote, open in a live preview beside the chat.">
+                    </picture>
+                </div>
+                <figcaption>When a reply is a whole file, it opens beside the chat, where you can preview it, edit it and go back to an earlier version.</figcaption>
+            </figure>
+            <figure class="showcase-panel" id="show-models" role="tabpanel" aria-labelledby="showTab-models">
+                <div class="showcase-window">
+                    <div class="window-bar" aria-hidden="true"><span class="window-dots"><i></i><i></i><i></i></span><code class="window-title">nymbot.ai/app</code></div>
+                    <picture>
+                        <source media="(max-width: 640px) and (prefers-color-scheme: light)" srcset="/images/site/app-models-light-phone.webp" width="800" height="1200">
+                        <source media="(max-width: 640px)" srcset="/images/site/app-models-dark-phone.webp" width="800" height="1200">
+                        <source media="(prefers-color-scheme: light)" srcset="/images/site/app-models-light-1000.webp 1000w, /images/site/app-models-light.webp 2000w" sizes="(max-width: 1148px) 94vw, 1100px">
+                        <img src="/images/site/app-models-dark-1000.webp" srcset="/images/site/app-models-dark-1000.webp 1000w, /images/site/app-models-dark.webp 2000w" sizes="(max-width: 1148px) 94vw, 1100px" width="2000" height="1250" loading="lazy" decoding="async" alt="The model picker in Nymbot, with a price estimate under each model.">
+                    </picture>
+                </div>
+                <figcaption>Choose the model for a chat, and see roughly what a reply will cost before you send it.</figcaption>
+            </figure>
+            <figure class="showcase-panel" id="show-video" role="tabpanel" aria-labelledby="showTab-video">
+                <div class="showcase-window">
+                    <video controls preload="none" playsinline poster="/images/docs/promo-poster.webp" width="1920" height="1080">
+                        <source src="/media/nymbot-promo.mp4" type="video/mp4">
+                    </video>
+                </div>
+                <figcaption>A minute of Nymbot. Every screen is the real app.</figcaption>
+            </figure>
+        </div>
     </section>
 
     <section class="models-band" id="modelsBand" data-models-fallback="">
@@ -451,6 +533,52 @@
                 Games, unit conversion, math, the Bitcoin price and more &mdash;
                 <a href="/docs/commands/">the full reference</a>.
             </p>
+        </div>
+    </section>
+
+    <section class="pricing" id="pricing">
+        <div class="section-head" data-reveal>
+            <p class="eyebrow">Credits and pricing</p>
+            <h2 class="section-title">Pay per reply, not per month</h2>
+            <p class="section-subtitle">Start free, then buy credits over Lightning when you want more</p>
+        </div>
+        <div class="price-grid">
+            <div class="price-card" data-reveal>
+                <h3 class="price-name">Free</h3>
+                <p class="price-amount"><strong>10 replies</strong> <span>a day</span></p>
+                <p class="price-desc">No card, nothing to sign up for and nothing to cancel.</p>
+                <ul class="price-list">
+                    <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg><span>The same model the public Nymbot runs on</span></li>
+                    <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg><span>Resets at midnight UTC</span></li>
+                    <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg><span>End-to-end encrypted</span></li>
+                </ul>
+                <a href="/app" class="btn btn-ghost">Open Nymbot</a>
+            </div>
+            <div class="price-card" data-reveal>
+                <h3 class="price-name">Standard credits</h3>
+                <p class="price-amount"><strong>10 sats</strong> <span>per credit</span></p>
+                <p class="price-desc">Everyday answers. Nymbot picks a model to suit each question.</p>
+                <ul class="price-list">
+                    <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg><span>Charged in thousandths of a credit</span></li>
+                    <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg><span>Live web search</span></li>
+                    <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg><span>Pays for the API too</span></li>
+                </ul>
+                <a href="/app" class="btn btn-ghost">Open Nymbot</a>
+            </div>
+            <div class="price-card is-featured" data-reveal>
+                <h3 class="price-name">Pro credits</h3>
+                <p class="price-amount"><strong>100 sats</strong> <span>per credit</span></p>
+                <p class="price-desc">You choose the frontier model that answers.</p>
+                <ul class="price-list">
+                    <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg><span>Claude, GPT, Gemini, Grok and more</span></li>
+                    <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg><span>Works in your repo</span></li>
+                    <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg><span>Deep research</span></li>
+                </ul>
+                <a href="/app" class="btn btn-primary">Open Nymbot</a>
+            </div>
+        </div>
+        <div class="section-cta">
+            <p class="section-cta-text"><a href="/docs/credits/">Pricing in full</a></p>
         </div>
     </section>
 

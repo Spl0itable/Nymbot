@@ -66,14 +66,6 @@
            \______/
 </pre>
             <p class="gate-notice" id="gateDeletedNotice" role="status" hidden></p>
-            <p class="gate-lede">A private AI assistant. There is no account to make &mdash; a key on this
-                device is the whole of it.</p>
-
-            <div class="gate-nickname">
-                <label for="gateNickname">Nickname (optional)</label>
-                <input data-i18n-skip type="text" id="gateNickname" maxlength="32" autocomplete="nickname" spellcheck="false">
-                <p class="hint">The name you see for yourself in the app. It stays private: it syncs between your devices encrypted, and is never published or sent to the model.</p>
-            </div>
 
             <div class="gate-actions">
                 <button class="btn btn-primary" type="button" data-act="gate-generate">Create a key</button>
@@ -85,22 +77,36 @@
                 <div class="gate-actions">
                     <button class="btn-brand btn-google" type="button" data-act="gate-google" id="gateGoogle"><svg class="btn-brand-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg><span>Continue with Google</span></button>
                 </div>
-                <p class="hint">Your key is still made on this device and stays yours. Google only keeps a copy of it, encrypted with a PIN you choose, and cannot read it without that PIN. It sits in a hidden app folder of your Google Drive that only Nymbot and Nymchat can see, and never reaches our servers.</p>
             </div>
 
             <div class="gate-apple" id="gateAppleRow" hidden>
                 <div class="gate-actions">
                     <button class="btn-brand btn-apple" type="button" data-act="gate-apple" id="gateApple"><svg class="btn-brand-icon" viewBox="-90 0 1000 1000" aria-hidden="true" focusable="false"><path fill="currentColor" d="M416.4 287.3C376.6 287.3 315.1 242.4 250.3 244C164.7 245.1 86.3 293.3 42.2 369.6C-46.6 522.7 19.3 748.9 105.9 873.3C148.4 933.9 198.5 1002.1 265 1000C328.7 997.2 352.7 958.8 430 958.8C506.8 958.8 528.6 1000 596.1 998.3C664.8 997.2 708.3 936.6 750.3 875.5C798.8 805.1 818.9 737 820 733.2C818.4 732.6 686.6 682.3 684.9 530.8C683.8 404.2 789 343.6 793.9 340.9C733.9 253.8 641.9 244 609.8 241.9C525.9 235.4 455.6 287.3 416.4 287.3ZM558 159.6C593.4 117.4 616.8 58.4 610.3 0C559.6 2.2 498.6 33.6 462.1 75.8C429.5 113.1 401.1 173.2 408.8 230.5C464.9 234.8 522.6 201.8 558 159.6Z"/></svg><span>Continue with Apple</span></button>
                 </div>
-                <p class="hint">Your key is still made on this device and stays yours. Apple only keeps a copy of it in your iCloud, encrypted with a PIN you choose, and cannot read it without that PIN. The same backup opens in the Nymbot iPhone app and in any browser, and never reaches our servers.</p>
             </div>
 
             <div class="gate-passkey" id="gatePasskeyRow" hidden>
                 <div class="gate-actions">
                     <button class="btn-brand btn-passkey" type="button" data-act="gate-passkey" id="gatePasskey"><svg class="btn-brand-icon" viewBox="0 -960 960 960" aria-hidden="true" focusable="false"><path fill="currentColor" d="M120-160v-112q0-34 17.5-62.5T184-378q62-31 126-46.5T440-440q20 0 40 1.5t40 4.5q-4 58 21 109.5t73 84.5v80H120ZM760-40l-60-60v-186q-44-13-72-49.5T600-420q0-58 41-99t99-41q58 0 99 41t41 99q0 45-25.5 80T790-290l50 50-60 60 60 60-80 80ZM440-480q-66 0-113-47t-47-113q0-66 47-113t113-47q66 0 113 47t47 113q0 66-47 113t-113 47Zm300-80q17 0 28.5-11.5T780-600q0-17-11.5-28.5T740-640q-17 0-28.5 11.5T700-600q0 17 11.5 28.5T740-560Z"/></svg><span>Continue with a passkey</span></button>
                 </div>
-                <p class="hint">No PIN to remember: your passkey protects your key. An encrypted copy is kept on Nostr relays under a separate key that is not linked to your account, and only your passkey can find and open it.</p>
             </div>
+
+            <div class="gate-backup-note" id="gateBackupNote" hidden>
+                <p class="hint" id="gateBackupCloud">Your key stays yours. Google or Apple only keeps an encrypted copy, locked with a PIN they never see, so you can sign in again on another device.</p>
+                <p class="hint" id="gateBackupPasskey" hidden>A passkey can hold an encrypted copy of your key, with no PIN. It syncs through your passkey provider.</p>
+                <details>
+                    <summary>Learn more</summary>
+                    <p class="hint" id="gateBackupGoogle">Your key is still made on this device and stays yours. Google only keeps a copy of it, encrypted with a PIN you choose, and cannot read it without that PIN. It sits in a hidden app folder of your Google Drive that only Nymbot and Nymchat can see, and never reaches our servers.</p>
+                    <p class="hint" id="gateBackupApple">Your key is still made on this device and stays yours. Apple only keeps a copy of it in your iCloud, encrypted with a PIN you choose, and cannot read it without that PIN. The same backup opens in the Nymbot iPhone app and in any browser, and never reaches our servers.</p>
+                    <p class="hint" id="gateBackupKey">No PIN to remember: your passkey protects your key. An encrypted copy is kept on Nostr relays under a separate key that is not linked to your account, and only your passkey can find and open it.</p>
+                </details>
+            </div>
+
+            <details class="gate-nickname" id="gateNicknameRow">
+                <summary id="gateNicknameLabel">Nickname (optional)</summary>
+                <input data-i18n-skip type="text" id="gateNickname" maxlength="32" autocomplete="nickname" spellcheck="false" aria-labelledby="gateNicknameLabel">
+                <p class="hint">The name you see for yourself in the app. It stays private: it syncs between your devices encrypted, and is never published or sent to the model.</p>
+            </details>
 
             <div class="gate-import" id="gateImport" hidden>
                 <label for="gateNsec">Your private key</label>
@@ -204,14 +210,14 @@
             <div id="revealNsecRow">
                 <label class="reveal-label" for="revealNsec">Private key (nsec)</label>
                 <div class="reveal-row">
-                    <input type="text" id="revealNsec" readonly spellcheck="false">
+                    <textarea id="revealNsec" rows="2" readonly spellcheck="false"></textarea>
                     <button class="btn btn-small" type="button" data-act="copy" data-target="revealNsec">Copy</button>
                 </div>
             </div>
 
             <label class="reveal-label" for="revealRoot">Post-quantum recovery code</label>
             <div class="reveal-row">
-                <input type="text" id="revealRoot" readonly spellcheck="false">
+                <textarea id="revealRoot" rows="2" readonly spellcheck="false"></textarea>
                 <button class="btn btn-small" type="button" data-act="copy" data-target="revealRoot">Copy</button>
             </div>
             <p class="hint">The second one seeds the key that makes your messages quantum-resistant. Paste it
@@ -219,6 +225,7 @@
             <p class="hint" id="revealNote" hidden></p>
 
             <div class="gate-actions">
+                <button class="btn" type="button" data-act="reveal-save">Save to a file</button>
                 <button class="btn btn-primary" type="button" data-act="reveal-done">I have saved them</button>
             </div>
         </div>
@@ -431,8 +438,14 @@
                     <button class="tier-btn is-active" type="button" data-act="tier" data-tier="standard" role="tab">Standard</button>
                     <button class="tier-btn" type="button" data-act="tier" data-tier="pro" role="tab">Pro</button>
                 </div>
+                <button class="chip tier-pick" type="button" data-act="open-models" id="tierPick" title="Choose a model">
+                    <span class="tier-pick-tier">Standard</span>
+                    <span class="tier-pick-model" hidden></span>
+                    <svg class="tier-pick-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
                 <button class="chip chip-menu" type="button" data-act="open-chip-menu" id="chipMenu" aria-label="All settings for this chat">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+                    <span class="chip-menu-word" aria-hidden="true">This chat</span>
                     <span class="chip-count" id="chipMenuCount" hidden></span>
                 </button>
                 <div class="toolbar-rail" id="toolbarRail">
@@ -629,6 +642,8 @@
         </main>
     </div>
 
+    <div class="menu is-floating" id="msgMenu" role="menu" hidden></div>
+
     <div class="scrim" id="scrim" hidden></div>
 
     <div class="palette" id="palette" hidden>
@@ -650,6 +665,10 @@
                 <span id="modelBalanceText"></span>
                 <button class="btn btn-small" type="button" data-act="model-add-pro">Add</button>
             </div>
+            <button class="model-standard" type="button" data-act="model-off" id="modelStandard">
+                <strong>Standard</strong>
+                <span>Everyday answers. Nymbot picks a fast model for each question.</span>
+            </button>
             <div class="search-box">
                 <input type="search" id="modelSearch" placeholder="Search names and descriptions" autocomplete="off" aria-label="Search names and descriptions">
                 <button class="icon-btn search-clear" type="button" id="modelSearchClear" data-act="model-search-clear" aria-label="Clear search" hidden>&times;</button>
@@ -674,8 +693,10 @@
                     </select>
                 </label>
             </div>
+            <div class="model-scroll">
             <div class="model-list" id="modelList"></div>
             <p class="hint" id="modelsHint">An estimate for one reply at the rates shown: the low end is a short answer, the high end a long one. Whatever the model has to read pushes it up &mdash; web results, repository files, attachments, and a long chat behind you &mdash; and a task that takes several passes costs more again. You pay for the tokens actually used, never a flat price per message. A full breakdown of every model and what it costs is in the <a href="https://nymbot.ai/docs/credits/" target="_blank" rel="noopener">pricing knowledge base</a>.</p>
+            </div>
             <footer>
                 <button class="btn" type="button" data-act="model-off" id="modelOff">Use Standard (Nymbot picks the model)</button>
             </footer>

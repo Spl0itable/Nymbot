@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -1077,82 +1078,129 @@ class _MessageBubbleState extends State<MessageBubble> {
     );
   }
 
+  Future<void> _more(BuildContext anchor, ChatMessage m, {required bool compact}) async {
+    final box = anchor.findRenderObject()! as RenderBox;
+    final overlay =
+        Navigator.of(anchor).overlay!.context.findRenderObject()! as RenderBox;
+    final at = Rect.fromPoints(
+      box.localToGlobal(Offset.zero, ancestor: overlay),
+      box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay),
+    );
+    final theme = Theme.of(anchor);
+    final self = m.role == ChatRole.self;
+    PopupMenuItem<MessageAction> item(String glyph, String label, MessageAction action,
+        {bool solid = false, bool danger = false}) {
+      final colour = danger ? theme.danger : null;
+      return PopupMenuItem<MessageAction>(
+        key: ValueKey('message-more-${action.name}'),
+        value: action,
+        height: compact ? 36 : 48,
+        child: Row(
+          children: [
+            NymGlyph(glyph, size: 16, color: colour, filled: solid),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: NymType.md, color: colour)),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final picked = await showMenu<MessageAction>(
+      context: anchor,
+      position: RelativeRect.fromRect(at, Offset.zero & overlay.size),
+      items: [
+        if (self)
+          item('sendAgain', t('Send again'), MessageAction.resend)
+        else ...[
+          item('quote', t('Quote'), MessageAction.quote),
+          item('branch', t('Branch from here'), MessageAction.fork),
+          if (widget.hasTranscript)
+            item('tasks', t('Transcript'), MessageAction.transcript),
+        ],
+        item('star', m.pinned ? t('Remove from saved messages') : t('Save this message'),
+            MessageAction.pin,
+            solid: m.pinned),
+        item('memory', t('Remember this'), MessageAction.remember),
+        const PopupMenuDivider(height: 9),
+        if (!self) item('flag', t('Report reply'), MessageAction.report),
+        item('rewind', t('Rewind to here'), MessageAction.rewind),
+        item('trash', t('Delete'), MessageAction.delete, danger: true),
+      ],
+    );
+    if (picked != null && mounted) widget.onAction(picked, m);
+  }
+
   Widget _actions(BuildContext context, ChatMessage m, {bool compact = false}) {
     final self = m.role == ChatRole.self;
     final bot = m.role == ChatRole.bot;
     final buttons = <Widget>[];
 
-    void add(String glyph, String tip, MessageAction action,
-        {bool on = false, bool solid = false}) {
+    void button(String glyph, String tip, void Function(BuildContext anchor) onTap,
+        {bool on = false, bool solid = false, bool labelled = false}) {
       final colour = on
           ? Theme.of(context).colorScheme.primary
           : Theme.of(context).hintColor;
-      if (compact) {
-        buttons.add(Tooltip(
-          message: tip,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(NymRadius.sm),
-            onTap: () => widget.onAction(action, m),
-            child: SizedBox(
-              width: 30,
-              height: 24,
-              child: Center(
-                child: NymGlyph(glyph, size: 15, color: colour, filled: solid),
-              ),
-            ),
-          ),
-        ));
-        return;
-      }
+      final icon = NymGlyph(glyph, size: 15, color: colour, filled: solid);
       buttons.add(Tooltip(
         message: tip,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(NymRadius.sm),
-          onTap: () => widget.onAction(action, m),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  NymGlyph(glyph, size: 15, color: colour, filled: solid),
-                  const SizedBox(width: 3),
-                  Text(tip, style: TextStyle(fontSize: NymType.xs, color: colour)),
-                ],
-              ),
-            ),
+        child: Builder(
+          builder: (anchor) => InkWell(
+            borderRadius: BorderRadius.circular(NymRadius.sm),
+            onTap: () => onTap(anchor),
+            child: compact
+                ? SizedBox(width: 30, height: 24, child: Center(child: icon))
+                : ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          icon,
+                          if (labelled) ...[
+                            const SizedBox(width: 3),
+                            Text(tip,
+                                style: TextStyle(fontSize: NymType.xs, color: colour)),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
           ),
         ),
       ));
     }
 
-    add('copy', t('Copy'), MessageAction.copy);
-    if (bot && !m.support) {
-      add('refresh', t('Ask again'), MessageAction.regenerate);
-      add(widget.speaking ? 'mute' : 'speaker', t('Read aloud'),
-          MessageAction.speak, on: widget.speaking);
-      add('branch', t('Branch from here'), MessageAction.fork);
-      add('quote', t('Quote'), MessageAction.quote);
-      if (widget.hasTranscript) add('tasks', t('Transcript'), MessageAction.transcript);
-      add('thumbUp', t('Good reply'), MessageAction.rateUp,
-          on: m.rating == 1, solid: m.rating == 1);
-      add('thumbDown', t('Poor reply'), MessageAction.rateDown,
-          on: m.rating == -1, solid: m.rating == -1);
-      add('flag', t('Report reply'), MessageAction.report);
+    void add(String glyph, String tip, MessageAction action,
+            {bool on = false, bool solid = false, bool labelled = false}) =>
+        button(glyph, tip, (_) => widget.onAction(action, m),
+            on: on, solid: solid, labelled: labelled);
+
+    add('copy', t('Copy'), MessageAction.copy, labelled: true);
+    if (m.support) {
+      add('close', t('Delete'), MessageAction.delete, labelled: true);
+    } else {
+      if (bot) {
+        add('refresh', t('Ask again'), MessageAction.regenerate, labelled: true);
+        add(widget.speaking ? 'mute' : 'speaker', t('Read aloud'),
+            MessageAction.speak, on: widget.speaking);
+        add('thumbUp', t('Good reply'), MessageAction.rateUp,
+            on: m.rating == 1, solid: m.rating == 1);
+        add('thumbDown', t('Poor reply'), MessageAction.rateDown,
+            on: m.rating == -1, solid: m.rating == -1);
+      }
+      if (self) {
+        add('pencil', t('Ask this differently'), MessageAction.edit, labelled: true);
+      }
+      button('more', t('More'),
+          (anchor) => unawaited(_more(anchor, m, compact: compact)),
+          solid: true);
     }
-    if (self && !m.support) {
-      add('pencil', t('Ask this differently'), MessageAction.edit);
-      add('sendAgain', t('Send again'), MessageAction.resend);
-    }
-    if (!m.support) {
-      add('star', t('Save this message'), MessageAction.pin,
-          on: m.pinned, solid: m.pinned);
-      add('memory', t('Remember this'), MessageAction.remember);
-    }
-    if (!m.support) add('rewind', t('Rewind to here'), MessageAction.rewind);
-    buttons.add(const SizedBox(width: 16));
-    add('close', t('Delete'), MessageAction.delete);
 
     return Padding(
       padding: const EdgeInsets.only(top: 2),

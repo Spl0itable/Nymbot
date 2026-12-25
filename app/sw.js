@@ -85,6 +85,8 @@ const SHELL = [
     '/app/js/runner.js',
     '/app/js/serverrun.js',
     '/app/js/sw-register.js',
+    '/app/img/gate-dark.svg',
+    '/app/img/gate-light.svg',
     '/app/icons/nymbot-192.png',
     '/app/icons/nymbot-512.png',
     '/app/icons/nymbot-maskable-512.png'

@@ -448,18 +448,47 @@ if (reveals.length) {
         const seen = new IntersectionObserver((entries) => {
             let stagger = 0;
             entries.forEach((entry) => {
-                if (!entry.isIntersecting) return;
-                entry.target.style.transitionDelay = `${Math.min(stagger, 4) * 70}ms`;
-                stagger++;
+                const passed = entry.boundingClientRect.bottom < 0;
+                if (!entry.isIntersecting && !passed) return;
+                entry.target.style.transitionDelay = `${passed ? 0 : Math.min(stagger++, 3) * 50}ms`;
                 entry.target.classList.add('is-visible');
                 seen.unobserve(entry.target);
             });
-        }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+        }, { rootMargin: '0px 0px 6% 0px' });
         reveals.forEach((el) => seen.observe(el));
         document.addEventListener('transitionend', (e) => {
             if (e.target.matches && e.target.matches('[data-reveal].is-visible')) e.target.style.transitionDelay = '';
         });
     }
+}
+
+const showTabs = [...document.querySelectorAll('.showcase-tab')];
+if (showTabs.length) {
+    const panelOf = (tab) => document.getElementById(tab.getAttribute('aria-controls'));
+    const show = (tab, focus) => {
+        showTabs.forEach((other) => {
+            const on = other === tab;
+            other.classList.toggle('is-active', on);
+            other.setAttribute('aria-selected', String(on));
+            other.tabIndex = on ? 0 : -1;
+            panelOf(other).classList.toggle('is-active', on);
+            const video = !on && panelOf(other).querySelector('video');
+            if (video) video.pause();
+        });
+        tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (focus) tab.focus();
+    };
+    showTabs.forEach((tab, i) => {
+        tab.tabIndex = i ? -1 : 0;
+        tab.addEventListener('click', () => show(tab));
+        tab.addEventListener('keydown', (e) => {
+            const rtl = document.documentElement.dir === 'rtl' ? -1 : 1;
+            const to = { ArrowRight: i + rtl, ArrowLeft: i - rtl, Home: 0, End: showTabs.length - 1 }[e.key];
+            if (to === undefined) return;
+            e.preventDefault();
+            show(showTabs[(to + showTabs.length) % showTabs.length], true);
+        });
+    });
 }
 
 if (window.matchMedia('(hover: hover)').matches) {

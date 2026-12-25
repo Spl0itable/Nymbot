@@ -172,7 +172,7 @@ async function translateGroup(texts, target, reasons, contexts = []) {
 
 export const activeRoute = () => (route ? PROXY : 'unknown');
 
-/// Drops entries whose English source is gone so the committed cache tracks the copy; a sentence's older pieces stay while it is live, since they render it until it is translated whole.
+/// Drops entries whose English source is gone so the committed cache tracks the copy.
 function prune(cache, sources) {
   const live = new Set(sources);
   for (const source of sources) if (isUnit(source)) for (const part of unitParts(source)) live.add(part);
@@ -183,7 +183,6 @@ function prune(cache, sources) {
   return out;
 }
 
-/// A sentence's markers go out as tags, which a model keeps far more reliably than bare paired tokens.
 function asTags(masked, tokens) {
   const closeOf = new Map();
   tokens.forEach((t, i) => {
@@ -208,7 +207,6 @@ function asTags(masked, tokens) {
   return { text, tags };
 }
 
-/// Back to tokens; a tag the source never had is left in place and rejected.
 function fromTags(translated, tags) {
   const swap = (kind) => (whole, n) => (tags.has(`${kind}:${n}`) ? TOKEN(tags.get(`${kind}:${n}`)) : whole);
   const out = String(translated)
@@ -282,7 +280,6 @@ export async function translateMissing(lang, sources, { onProgress, contexts = n
 
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
 
-  // A sentence that came back broken gets one more try, worded differently so a cached answer is not replayed.
   const again = failures.filter((f) => isUnit(f.source));
   if (again.length > 0) {
     const kept = failures.filter((f) => !isUnit(f.source));
@@ -307,7 +304,6 @@ export async function translateMissing(lang, sources, { onProgress, contexts = n
   // Progress is saved even on failure; build.mjs withholds any language whose cache is incomplete.
   await saveCache(lang, prune(cache, sources));
 
-  // A sentence whose older pieces are all translated still renders from them, so it is reported, not fatal.
   const fallback = (f) => isUnit(f.source) && unitParts(f.source).every((p) => typeof cache[p] === 'string');
   const soft = failures.filter(fallback);
   const hard = failures.filter((f) => !fallback(f));

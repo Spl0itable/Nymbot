@@ -434,6 +434,63 @@ body::before {
     margin-inline-start: auto;
 }
 
+.site-menu {
+    position: relative;
+    display: none;
+}
+
+.site-menu-btn {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-inline-end: -0.6rem;
+    border-radius: 12px;
+    color: var(--ink);
+    list-style: none;
+    cursor: pointer;
+}
+
+.site-menu-btn::-webkit-details-marker {
+    display: none;
+}
+
+.site-menu-btn svg {
+    width: 22px;
+    height: 22px;
+}
+
+.site-menu-panel {
+    position: absolute;
+    top: calc(100% + 0.6rem);
+    inset-inline-end: -0.4rem;
+    width: max-content;
+    min-width: 13.5rem;
+    max-width: calc(100vw - 1.5rem);
+    padding: 0.4rem;
+    border: 1px solid var(--line-2);
+    border-radius: 16px;
+    background: var(--bg-raise);
+    box-shadow: var(--shadow-pop);
+}
+
+.site-menu-panel a {
+    display: flex;
+    align-items: center;
+    min-height: 2.9rem;
+    padding: 0.4rem 0.95rem;
+    border-radius: 11px;
+    color: var(--ink);
+    font-size: 1rem;
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.site-menu-panel a:hover,
+.site-menu-panel a:focus-visible {
+    background: var(--chip-bg-hover);
+}
+
 .site-icon-link {
     display: inline-grid;
     place-items: center;
@@ -1446,6 +1503,7 @@ body::before {
 .features::before,
 .protocol::before,
 .commands::before,
+.pricing::before,
 .faq::before {
     content: '';
     position: absolute;
@@ -1560,6 +1618,134 @@ body::before {
 .section-cta a {
     display: inline-flex;
     align-items: center;
+}
+
+.showcase,
+.pricing {
+    position: relative;
+    padding: clamp(4.5rem, 9vw, 7.5rem) 1.5rem;
+}
+
+.showcase {
+    overflow-x: clip;
+    padding-bottom: clamp(2rem, 4vw, 3.5rem);
+}
+
+.showcase .section-head {
+    margin-bottom: clamp(1.75rem, 3vw, 2.5rem);
+}
+
+.showcase-stage {
+    position: relative;
+    max-width: 1100px;
+    margin: 0 auto;
+}
+
+.showcase-stage::before {
+    content: '';
+    position: absolute;
+    inset: 6% -6% 10%;
+    z-index: -1;
+    background:
+        radial-gradient(45% 55% at 22% 35%, var(--glow-a), transparent 70%),
+        radial-gradient(45% 55% at 80% 65%, var(--glow-b), transparent 70%);
+    filter: blur(40px);
+    pointer-events: none;
+}
+
+.showcase-tabs {
+    display: none;
+    gap: 0.25rem;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto 1.75rem;
+    padding: 0.3rem;
+    overflow-x: auto;
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    background: var(--chip-bg);
+    scrollbar-width: none;
+}
+
+.js .showcase-tabs {
+    display: flex;
+}
+
+.showcase-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.showcase-tab {
+    flex: 0 0 auto;
+    min-height: 2.5rem;
+    padding: 0 1.15rem;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--ink-2);
+    font: 600 0.92rem/1 var(--font-display);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.2s, background 0.2s;
+}
+
+.showcase-tab:hover {
+    color: var(--ink);
+}
+
+.showcase-tab.is-active {
+    background: var(--ink);
+    color: var(--bg);
+}
+
+.showcase-panel {
+    margin: 0 0 2rem;
+}
+
+.js .showcase-panel {
+    display: none;
+    margin: 0;
+}
+
+.js .showcase-panel.is-active {
+    display: block;
+    animation: showcase-in 0.4s var(--ease-out);
+}
+
+@keyframes showcase-in {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+}
+
+.showcase-window {
+    overflow: hidden;
+    border: 1px solid var(--line-2);
+    border-radius: 18px;
+    background: var(--bg-raise);
+    box-shadow: var(--shadow-pop);
+}
+
+.showcase-window .window-bar {
+    border-bottom-color: var(--line);
+}
+
+.showcase-window img,
+.showcase-window video {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.showcase-panel figcaption {
+    max-width: 38rem;
+    margin: 1.4rem auto 0;
+    color: var(--ink-2);
+    font-size: 1.02rem;
+    line-height: 1.6;
+    text-align: center;
+    text-wrap: balance;
 }
 
 /* Features */
@@ -2119,6 +2305,96 @@ body::before {
     text-align: right;
 }
 
+.price-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.25rem;
+    max-width: 1100px;
+    margin: 0 auto;
+}
+
+.price-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 2rem;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    background: var(--panel), var(--bg-raise);
+    box-shadow: var(--shadow-card);
+}
+
+.price-card.is-featured {
+    border-color: transparent;
+    background:
+        linear-gradient(180deg, var(--spot-a), transparent 55%) padding-box,
+        linear-gradient(var(--bg-raise), var(--bg-raise)) padding-box,
+        var(--grad-brand) border-box;
+}
+
+.price-name {
+    margin: 0;
+    color: var(--ink);
+    font-size: 1.05rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+}
+
+.price-amount {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.15rem 0.55rem;
+    margin: 0.9rem 0 0.8rem;
+    color: var(--ink-2);
+    font-size: 1rem;
+}
+
+.price-amount strong {
+    color: var(--ink);
+    font-size: clamp(2rem, 3.4vw, 2.7rem);
+    font-weight: 700;
+    letter-spacing: -0.04em;
+    line-height: 1.1;
+}
+
+.price-desc {
+    color: var(--ink-2);
+    font-size: 0.98rem;
+    line-height: 1.6;
+}
+
+.price-list {
+    display: grid;
+    gap: 0.75rem;
+    margin: 1.4rem 0 1.9rem;
+    padding: 1.4rem 0 0;
+    border-top: 1px solid var(--line);
+    list-style: none;
+}
+
+.price-list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    color: var(--ink);
+    font-size: 0.95rem;
+    line-height: 1.5;
+}
+
+.price-list svg {
+    flex: 0 0 auto;
+    width: 1.05rem;
+    height: 1.05rem;
+    margin-top: 0.2rem;
+    color: var(--primary);
+}
+
+.price-card .btn {
+    justify-content: center;
+    margin-top: auto;
+}
+
 /* FAQ */
 
 .faq-layout {
@@ -2591,8 +2867,8 @@ footer {
 
 .js [data-reveal] {
     opacity: 0;
-    transform: translateY(22px);
-    transition: opacity 0.8s var(--ease-out), transform 0.8s var(--ease-out);
+    transform: translateY(18px);
+    transition: opacity 0.45s var(--ease-out), transform 0.6s var(--ease-out);
 }
 
 .js [data-reveal].is-visible {
@@ -2621,7 +2897,8 @@ footer {
 
     .aurora,
     .cta-glow,
-    .ft-cursor {
+    .ft-cursor,
+    .js .showcase-panel.is-active {
         animation: none;
     }
 
@@ -2630,6 +2907,13 @@ footer {
     .btn,
     .store-badge {
         transition: none;
+    }
+}
+
+@media print {
+    .js [data-reveal] {
+        opacity: 1;
+        transform: none;
     }
 }
 
@@ -2676,6 +2960,15 @@ footer {
 @media (max-width: 900px) {
     .site-links {
         display: none;
+    }
+
+    .site-menu {
+        display: block;
+    }
+
+    .price-grid {
+        grid-template-columns: minmax(0, 1fr);
+        max-width: 560px;
     }
 
     .hero {
@@ -2805,6 +3098,25 @@ footer {
         white-space: nowrap;
     }
 
+    .showcase-tabs {
+        gap: 0;
+    }
+
+    .showcase-tab {
+        padding: 0 0.72rem;
+        font-size: 0.86rem;
+    }
+
+    .showcase-panel figcaption {
+        font-size: 0.98rem;
+    }
+
+    .price-card {
+        padding: 1.6rem;
+    }
+
+    .showcase,
+    .pricing,
     .features,
     .protocol,
     .commands,
@@ -4460,6 +4772,12 @@ footer {
     text-align: center;
 }
 
+@media (prefers-color-scheme: light) {
+    .legal-page.nf {
+        --primary: #0a7a2f;
+    }
+}
+
 .nf .nf-lead {
     text-align: center;
 }
@@ -4491,14 +4809,6 @@ footer {
 
 .nf-art-404 {
     font-size: min(2.3vw, 15px);
-}
-
-@media (prefers-color-scheme: dark) {
-
-    .nf-art-404,
-    .nf-art-code {
-        text-shadow: 0 0 12px rgba(0, 255, 0, 0.18);
-    }
 }
 
 /* --feature-desc because the muted color was too faint at this size. */
@@ -4605,7 +4915,6 @@ footer {
     overflow-wrap: anywhere;
 }
 
-/* Courier advances 0.6em, so the 48-column window is 28.8em wide; sized so the widget inside still gets 300px. */
 .nf-window {
     --nf-window-size: min(calc((100vw - 3rem) / 28.8), 13px);
     width: max-content;
@@ -4720,3 +5029,80 @@ footer {
 .brand-swatch.is-lightning { background: #f7931a; }
 .brand-swatch.is-surface { background: #0a0e16; }
 .brand-swatch.is-background { background: #05070c; }
+
+.contact-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin-top: 2.25rem;
+}
+
+.contact-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 1.6rem;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--panel), var(--bg-raise);
+    box-shadow: var(--shadow-card);
+}
+
+.contact-card:first-child {
+    grid-column: 1 / -1;
+}
+
+.contact-icon {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    margin-bottom: 1.1rem;
+    border: 1px solid var(--line-2);
+    border-radius: 13px;
+    background: var(--chip-bg);
+    color: var(--secondary);
+}
+
+.contact-icon svg {
+    width: 1.35rem;
+    height: 1.35rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.legal-page .contact-card h2 {
+    margin: 0 0 0.4rem;
+    padding: 0;
+    border: 0;
+    font-size: 1.15rem;
+}
+
+.legal-page .contact-card p {
+    margin: 0;
+    font-size: 0.96rem;
+}
+
+.legal-page .contact-card .contact-link {
+    margin-top: auto;
+    padding-top: 1rem;
+    font-size: 1.02rem;
+    font-weight: 600;
+}
+
+.legal-page .press-update {
+    margin: 1.25rem 0 1.75rem;
+    padding: 1rem 1.2rem;
+    border: 1px solid var(--line-2);
+    border-radius: 14px;
+    background: var(--panel), var(--bg-raise);
+}
+
+@media (max-width: 640px) {
+    .contact-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

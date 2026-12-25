@@ -29,7 +29,6 @@ const placeholderRe = () => new RegExp(PLACEHOLDER_SRC, 'g');
 const protectedRe = () => new RegExp(PROTECTED_SRC, 'giu');
 const BRAND_ONLY = new RegExp(String.raw`^(?:${BRANDS.join('|')})$`, 'i');
 
-/// A website sentence carried whole: `{n}` stands for a tag or a piece of code, `{n}…{/n}` for words inside one.
 export const UNIT_MARKER = /\{\/?\d+\}/g;
 
 export const isUnit = (text) => /\{\/?\d+\}/.test(String(text));

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
@@ -929,7 +931,14 @@ class _ModelsSheetState extends State<_ModelsSheet> {
     if (mounted) Navigator.pop(context);
   }
 
+  Future<void> _useStandard(AppController app) async {
+    await app.dropProMedia();
+    await app.setProModel(null);
+    if (mounted) Navigator.pop(context);
+  }
+
   static const double _balanceFrom = 360;
+  static const double _standardFrom = 480;
 
   @override
   Widget build(BuildContext context) {
@@ -944,7 +953,11 @@ class _ModelsSheetState extends State<_ModelsSheet> {
       initialChildSize: desktopLayout(context) ? 0.95 : 0.75,
       maxChildSize: 0.95,
       builder: (context, controller) => LayoutBuilder(
-        builder: (context, box) => Padding(
+        builder: (context, box) {
+          final standardFirst = MediaQuery.sizeOf(context).width < 600 &&
+              box.maxHeight >=
+                  _standardFrom * MediaQuery.textScalerOf(context).scale(1);
+          return Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -977,6 +990,14 @@ class _ModelsSheetState extends State<_ModelsSheet> {
                 const SizedBox(height: 6),
               ] else
                 const SizedBox(height: 10),
+              if (standardFirst) ...[
+                _StandardRow(
+                  selected: !AppController.mediaNeedsPro(app.activeMediaModel) &&
+                      app.activeModel == null,
+                  onTap: () => unawaited(_useStandard(app)),
+                ),
+                const SizedBox(height: 10),
+              ],
               Expanded(
                 child: ModelList(
                   catalog: _catalog,
@@ -1011,21 +1032,63 @@ class _ModelsSheetState extends State<_ModelsSheet> {
                           fontSize: NymType.xs, color: Theme.of(context).hintColor),
                     ),
                   ],
-                  footer: [
+                  footer: standardFirst ? const [] : [
                     const SizedBox(height: 8),
                     OutlinedButton(
                       key: const ValueKey('models-use-standard'),
-                      onPressed: () async {
-                        await app.dropProMedia();
-                        await app.setProModel(null);
-                        if (context.mounted) Navigator.pop(context);
-                      },
+                      onPressed: () => unawaited(_useStandard(app)),
                       child: Text(t('Use Standard (Nymbot picks the model)')),
                     ),
                   ],
                 ),
               ),
             ],
+          ),
+        );
+        },
+      ),
+    );
+  }
+}
+
+class _StandardRow extends StatelessWidget {
+  const _StandardRow({required this.selected, required this.onTap});
+
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? theme.nym.bubbleSelf : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(NymRadius.lg),
+          side: BorderSide(
+              color: selected ? theme.colorScheme.primary : theme.dividerColor),
+        ),
+        child: InkWell(
+          key: const ValueKey('models-use-standard'),
+          borderRadius: BorderRadius.circular(NymRadius.lg),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(t('Standard'),
+                    style: const TextStyle(
+                        fontSize: NymType.md, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 2),
+                Text(
+                  t('Everyday answers. Nymbot picks a fast model for each question.'),
+                  style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
+                ),
+              ],
+            ),
           ),
         ),
       ),

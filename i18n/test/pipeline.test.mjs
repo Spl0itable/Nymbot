@@ -103,7 +103,6 @@ ok(pathFor('en', 'terms') === '/terms/' && pathFor('es', 'terms') === '/es/terms
      'an untranslated slot keeps its original bytes, entities and all');
 }
 
-// --- a sentence with a link in it is translated whole ------------------------
 {
   const doc = '<p>Read the <a href="/docs/x/" title="The docs">full guide</a> before you <code>?buy</code>.</p>';
   const unit = 'Read the {0}full guide{/0} before you {1}.';

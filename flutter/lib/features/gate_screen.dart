@@ -13,6 +13,7 @@ import '../core/crypto/pq.dart' as pq;
 import '../core/theme/theme.dart';
 import '../core/utils/safe_url.dart';
 import '../services/key_backup.dart';
+import '../services/key_file.dart';
 import '../services/nickname.dart';
 import '../services/passkey_backup.dart';
 import '../services/nostr/event_signer.dart';
@@ -22,6 +23,7 @@ import '../state/app_controller.dart';
 import '../state/identity.dart';
 import 'i18n/i18n.dart';
 import 'brand_buttons.dart';
+import 'gate_backdrop.dart';
 import 'key_backup_ui.dart';
 import 'secret_guard.dart';
 import 'nym_glyph.dart';
@@ -54,6 +56,7 @@ class _GateScreenState extends State<GateScreen> {
   final _nsec = TextEditingController();
   final _nickname = TextEditingController();
   bool _importing = false;
+  bool _nicknameOpen = false;
   bool _revealing = false;
   bool _busy = false;
   String? _error;
@@ -739,13 +742,15 @@ class _GateScreenState extends State<GateScreen> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: _revealing ? _reveal(app) : _welcome(),
+      body: GateBackdrop(
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: _revealing ? _reveal(app) : _welcome(),
+              ),
             ),
           ),
         ),
@@ -753,28 +758,50 @@ class _GateScreenState extends State<GateScreen> {
     );
   }
 
-  Widget _wordmark(BuildContext context) => Center(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            nymbotWordmark,
-            textAlign: TextAlign.left,
-            style: TextStyle(
-              fontFamily: kMonoFamily,
-              fontFamilyFallback: kMonoFallback,
-              fontSize: NymType.xxs,
-              height: 1.08,
-              letterSpacing: 0,
-              color: Theme.of(context).colorScheme.primary,
+  List<Widget> _nicknameField() => [
+        const SizedBox(height: 4),
+        Semantics(
+          expanded: _nicknameOpen,
+          child: TextButton(
+            key: const ValueKey('gate-nickname-toggle'),
+            onPressed: () => setState(() => _nicknameOpen = !_nicknameOpen),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: Text(t('Nickname (optional)'))),
+                const SizedBox(width: 4),
+                NymGlyph('chevron',
+                    size: 16,
+                    color: Theme.of(context).colorScheme.primary,
+                    quarterTurns: _nicknameOpen ? 2 : 0),
+              ],
             ),
           ),
         ),
-      );
+        if (_nicknameOpen) ...[
+          TextField(
+            key: const ValueKey('gate-nickname'),
+            controller: _nickname,
+            maxLength: Nickname.max,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(
+              hintText: t('Nickname'),
+              counterText: '',
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            t('The name you see for yourself in the app. It stays private: it syncs between your devices encrypted, and is never published or sent to the model.'),
+            style: const TextStyle(fontSize: NymType.sm),
+          ),
+        ],
+      ];
 
   Widget _welcome() => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _wordmark(context),
+          const GateWordmark(),
           const SizedBox(height: 20),
           if (AppScope.of(context).deletedElsewhere) ...[
             Semantics(
@@ -799,28 +826,7 @@ class _GateScreenState extends State<GateScreen> {
             ),
             const SizedBox(height: 16),
           ],
-          Text(
-            t('A private AI assistant. There is no account to make — a key on this '
-            'device is the whole of it.'),
-          ),
-          const SizedBox(height: 20),
-          TextField(
-            key: const ValueKey('gate-nickname'),
-            controller: _nickname,
-            maxLength: Nickname.max,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: InputDecoration(
-              labelText: t('Nickname (optional)'),
-              counterText: '',
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            t('The name you see for yourself in the app. It stays private: it syncs between your devices encrypted, and is never published or sent to the model.'),
-            style: const TextStyle(fontSize: NymType.sm),
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           if (!_importing) ...[
             FilledButton(
                 onPressed: _busy ? null : _generate,
@@ -889,6 +895,7 @@ class _GateScreenState extends State<GateScreen> {
               child: Text(t('Back')),
             ),
           ],
+          ..._nicknameField(),
           if (_backupStatus != null) ...[
             const SizedBox(height: 12),
             BackupStatusLine(_backupStatus!, spin: _backupSpin),
@@ -1133,12 +1140,42 @@ class _GateScreenState extends State<GateScreen> {
             style: TextStyle(fontSize: NymType.sm),
           ),
           const SizedBox(height: 20),
+          OutlinedButton(
+            key: const ValueKey('reveal-save'),
+            onPressed: () => _saveKeys(app),
+            child: Text(t('Save to a file')),
+          ),
+          const SizedBox(height: 8),
           FilledButton(
             onPressed: app.signIn,
             child: Text(t('I have saved them')),
           ),
         ],
       ));
+
+  Future<void> _saveKeys(AppController app) async {
+    final lines = [
+      t('Nymbot recovery keys'),
+      '',
+      t('Anyone who has this file can open your account. Keep it somewhere safe and never share it.'),
+      '',
+      if (app.identity.hasNsec) ...[t('Private key (nsec)'), app.identity.nsec, ''],
+      t('Post-quantum recovery code'),
+      app.identity.rootCode,
+      '',
+    ];
+    var saved = false;
+    String? failed;
+    try {
+      saved = await KeyFile.save(lines.join('\n'));
+    } catch (_) {
+      failed = t('Could not save the file.');
+    }
+    if (!mounted || (!saved && failed == null)) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: UiText(failed ?? t('Saved.'))),
+    );
+  }
 
   Widget _copyRow(String label, String value) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,

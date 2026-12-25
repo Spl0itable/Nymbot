@@ -44,34 +44,10 @@ List<TourStep> tourSteps() => [
         body: t('Every chat lives here, kept on this device and synced end-to-end encrypted to your others. Search them, filter to pinned, repo, anonymous or archived chats, and use a chat\'s menu to pin, tag or share it.'),
       ),
       TourStep(
-        targets: const ['drawer-new-chat', 'duo-new-chat'],
-        drawer: true,
-        title: t('New chat'),
-        body: t('Start a fresh chat. Each chat keeps its own model, tools and instructions.'),
-      ),
-      TourStep(
-        targets: const ['drawer-menu-toggle', 'duo-menu'],
-        drawer: true,
-        title: t('Menu'),
-        body: t('Everything beyond the chat: GitHub repositories and connectors, your prompt library, skills, personas, workspaces and bots, artifacts, scheduled jobs and what is running now.'),
-      ),
-      TourStep(
-        targets: const ['drawer-profile'],
-        drawer: true,
-        title: t('Your identity'),
-        body: t('Your nym and avatar. Tap it to back up your key and recovery code, lock the app with a PIN or link another device. Your credit balance sits beside it.'),
-      ),
-      TourStep(
-        targets: const ['tier-switch', 'duo-tier'],
+        targets: const ['tier-switch', 'tier-pick', 'duo-tier'],
         drawer: false,
         title: t('Standard or Pro'),
         body: t('Standard models are quick and cheap. Pro brings the strongest models for hard problems, code and long documents. Switch per chat at any time.'),
-      ),
-      TourStep(
-        targets: const ['toolbar-chips', 'duo-model+duo-web+duo-git+duo-scheduled'],
-        drawer: false,
-        title: t('Model and tools'),
-        body: t('Pick a model or let Nymbot route each message. Turn on web search, deep research, a team of agents, anonymous mode, a Git repository to work in and more. Tools that are on light up.'),
       ),
       TourStep(
         targets: const ['chip-menu', 'duo-chips'],
@@ -80,44 +56,10 @@ List<TourStep> tourSteps() => [
         body: t('All of this chat\'s settings in one list, including the tools that do not fit on screen.'),
       ),
       TourStep(
-        targets: const ['balance-chip', 'duo-balance'],
-        drawer: false,
-        title: t('Credits'),
-        body: t('Top up with Bitcoin over Lightning. No account, no email and no subscription: you pay only for what you use, and Standard and Pro messages draw on their own credits.'),
-      ),
-      TourStep(
-        targets: const ['message-list', 'empty-column'],
-        drawer: false,
-        title: t('Messages'),
-        body: t('Replies stream in here. Hover over or long-press a message to copy, edit, retry, branch the chat, read it aloud or save it.'),
-      ),
-      TourStep(
         targets: const ['composer-row'],
         drawer: false,
         title: t('Compose'),
         body: t('Type here, or dictate with the mic. Attach files, images or a zip, mention a repository or bot with @ and type / for commands. Markdown works.'),
-      ),
-      TourStep(
-        targets: const ['context-meter'],
-        drawer: false,
-        title: t('Context meter'),
-        body: t('How much of the model\'s memory this chat fills. Tap it to see what takes up the room and to compact it.'),
-      ),
-      TourStep(
-        targets: const ['tasks-button'],
-        drawer: false,
-        title: t('Tasks'),
-        body: t('Long jobs keep going here while you chat: background replies, repository changes, research and scheduled runs. Approve plans and steps from this panel.'),
-      ),
-      TourStep(
-        targets: const ['header-more', 'duo-more'],
-        drawer: false,
-        title: t('Chat options'),
-        body: t('Rename, pin or archive this chat, give it custom instructions, set spending caps, share a link or export it.'),
-      ),
-      TourStep(
-        title: t('You are all set'),
-        body: t('Ask Nymbot anything. If you get stuck, open Help or simply ask the bot how something works.'),
       ),
     ];
 

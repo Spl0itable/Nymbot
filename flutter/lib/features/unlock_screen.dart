@@ -6,7 +6,7 @@ import '../core/theme/theme.dart';
 import '../state/app_controller.dart';
 import '../state/store.dart';
 import '../state/vault.dart';
-import 'gate_screen.dart';
+import 'gate_backdrop.dart';
 import 'i18n/i18n.dart';
 
 class LockedApp extends StatefulWidget {
@@ -181,8 +181,9 @@ class _UnlockScreenState extends State<UnlockScreen> {
   Widget build(BuildContext context) {
     final bio = widget.onBiometric != null;
     return Scaffold(
-      body: SafeArea(
-        child: Center(
+      body: GateBackdrop(
+        child: SafeArea(
+          child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
@@ -190,22 +191,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        nymbotWordmark,
-                        style: TextStyle(
-                          fontFamily: kMonoFamily,
-                          fontFamilyFallback: kMonoFallback,
-                          fontSize: NymType.xxs,
-                          height: 1.08,
-                          letterSpacing: 0,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                    ),
-                  ),
+                  const GateWordmark(),
                   const SizedBox(height: 20),
                   Text(t('Unlock your identity'),
                       style: Theme.of(context).textTheme.titleMedium),
@@ -271,6 +257,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );

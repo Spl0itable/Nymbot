@@ -351,7 +351,7 @@ abstract final class NymPalettes {
     tokDel: Color(0xFFFF6B81),
     tokMeta: Color(0xFF6ECBFF),
     diffAdd: Color(0xFF2DA44E),
-    diffDel: Color(0xFFCF222E),
+    diffDel: Color(0xFFF0616D),
     diffAddBg: Color(0x242DA44E),
     diffDelBg: Color(0x24CF222E),
     series1: Color(0xFF338CED),
@@ -394,8 +394,8 @@ abstract final class NymPalettes {
     line: Color(0x1A000000),
     lineStrong: Color(0x4D0A7A2F),
     text: Color(0xFF10151C),
-    textDim: Color(0x9910151C),
-    textFaint: Color(0x9410151C),
+    textDim: Color(0xAD10151C),
+    textFaint: Color(0xA810151C),
     bubbleSelf: Color(0x1A0A7A2F),
     bubbleBot: Color(0x0D000000),
     bubbleQuote: Color(0x0F000000),
@@ -475,7 +475,7 @@ abstract final class NymPalettes {
     tokDel: Color(0xFFFF6B81),
     tokMeta: Color(0xFF6ECBFF),
     diffAdd: Color(0xFF2DA44E),
-    diffDel: Color(0xFFCF222E),
+    diffDel: Color(0xFFF0616D),
     diffAddBg: Color(0x242DA44E),
     diffDelBg: Color(0x24CF222E),
     series1: Color(0xFF338CED),
@@ -537,7 +537,7 @@ abstract final class NymPalettes {
     tokDel: Color(0xFFFF6B81),
     tokMeta: Color(0xFF6ECBFF),
     diffAdd: Color(0xFF2DA44E),
-    diffDel: Color(0xFFCF222E),
+    diffDel: Color(0xFFF0616D),
     diffAddBg: Color(0x242DA44E),
     diffDelBg: Color(0x24CF222E),
     series1: Color(0xFF338CED),
@@ -619,8 +619,8 @@ abstract final class NymRadius {
 }
 
 abstract final class NymType {
-  static const double xxxs = 9;
-  static const double xxs = 10;
+  static const double xxxs = 10;
+  static const double xxs = 10.5;
   static const double xs = 11;
   static const double sm = 12;
   static const double md = 13;
