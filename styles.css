@@ -376,7 +376,7 @@ body::before {
     display: flex;
     align-items: center;
     gap: 2rem;
-    max-width: 1240px;
+    max-width: calc(1200px + 3rem);
     height: 4rem;
     margin: 0 auto;
     padding: 0 1.5rem;
@@ -726,8 +726,12 @@ body::before {
     gap: clamp(2.5rem, 5vw, 5rem);
     align-items: center;
     width: 100%;
-    max-width: 1240px;
+    max-width: 1200px;
     margin: 0 auto;
+}
+
+.hero-content > .phone-mockup {
+    margin-inline-end: 0;
 }
 
 .hero-text {
@@ -2681,6 +2685,10 @@ footer {
 
     .hero-content {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .hero-content > .phone-mockup {
+        margin-inline-end: auto;
     }
 
     .hero-trust {

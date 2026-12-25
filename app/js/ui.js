@@ -22,7 +22,7 @@
     const CARRY_FRESH_MS = 27 * 60 * 1000;
     const SHOWN_STEP = 120;
     const CONTEXT_FULL = 70;
-    const REPORT_TOPIC = 'Report a reply';
+    const REPORT_TOPIC = 'Report reply';
     const REPORT_QUOTE_MAX = 1500;
     const LEG_GAP_JITTER_MS = 1500;
     const LEG_STALL_WAITS_MS = [8000, 20000, 45000];
@@ -371,6 +371,7 @@
             this.watchDeleted();
             this.startSync();
             this.startNotices();
+            this.maybeTour();
         },
 
         watchDeleted() {
@@ -540,13 +541,13 @@
             if (!Sync.enabled()) return;
             Sync.onChange = (touched) => this.afterSync(touched);
             Sync.follow();
-            setTimeout(() => {
+            this._synced = new Promise((resolve) => setTimeout(() => {
                 Sync.run().then((res) => {
                     if (res && res.blocked) {
                         this.note(t('This account has settings and conversations saved from another device, and this one is holding a key that cannot open them. Open Identity and link the recovery code to read them.'));
                     }
-                }).catch(() => { });
-            }, 1200);
+                }).catch(() => { }).finally(resolve);
+            }, 1200));
             // A device left open for a day should still pick up what another one did.
             if (this._syncTimer) clearInterval(this._syncTimer);
             this._syncTimer = setInterval(() => Sync.run({ quiet: true }).catch(() => { }), 300000);
@@ -1601,7 +1602,7 @@
                 const down = add('thumbDown', t('Poor reply'), 'msg-down',
                     { cls: 'is-down', filled: m.rating === -1 });
                 if (m.rating === -1) down.classList.add('is-on');
-                add('flag', t('Report a reply'), 'msg-report');
+                add('flag', t('Report reply'), 'msg-report');
             }
             if (m.role === 'self') {
                 add('pencil', t('Ask this differently'), 'msg-edit');
@@ -12165,6 +12166,267 @@
         // Chrome
 
         /// On a phone the drawer covers its button, so the scrim is its way out.
+        tourSteps() {
+            return [
+                {
+                    title: t('Welcome to Nymbot'),
+                    body: t('A one-minute tour of where everything lives. Skip it whenever you like, and take it again any time from Help.')
+                },
+                {
+                    sel: '#convList', side: true,
+                    title: t('Your chats'),
+                    body: t('Every chat lives here, kept on this device and synced end-to-end encrypted to your others. Search them, filter to pinned, repo, anonymous or archived chats, and use a chat\'s menu to pin, tag or share it.')
+                },
+                {
+                    sel: '#sidebar [data-act="new-chat"]', side: true,
+                    title: t('New chat'),
+                    body: t('Start a fresh chat. Each chat keeps its own model, tools and instructions.')
+                },
+                {
+                    sel: '#libraryToggle', side: true,
+                    title: t('Menu'),
+                    body: t('Everything beyond the chat: GitHub repositories and connectors, your prompt library, skills, personas, workspaces and bots, artifacts, scheduled jobs and what is running now.')
+                },
+                {
+                    sel: '.who-box', side: true,
+                    title: t('Your identity'),
+                    body: t('Your nym and avatar. Tap it to back up your key and recovery code, lock the app with a PIN or link another device. Your credit balance sits beside it.')
+                },
+                {
+                    sel: '.tier-switch', side: false,
+                    title: t('Standard or Pro'),
+                    body: t('Standard models are quick and cheap. Pro brings the strongest models for hard problems, code and long documents. Switch per chat at any time.')
+                },
+                {
+                    sel: '#toolbarRail', side: false,
+                    title: t('Model and tools'),
+                    body: t('Pick a model or let Nymbot route each message. Turn on web search, deep research, a team of agents, anonymous mode, a Git repository to work in and more. Tools that are on light up.')
+                },
+                {
+                    sel: '#chipMenu', side: false,
+                    title: t('Everything for this chat'),
+                    body: t('All of this chat\'s settings in one list, including the tools that do not fit on screen.')
+                },
+                {
+                    sel: '#chipBuy', side: false,
+                    title: t('Credits'),
+                    body: t('Top up with Bitcoin over Lightning. No account, no email and no subscription: you pay only for what you use, and Standard and Pro messages draw on their own credits.')
+                },
+                {
+                    sel: '#messages', side: false,
+                    title: t('Messages'),
+                    body: t('Replies stream in here. Hover over or long-press a message to copy, edit, retry, branch the chat, read it aloud or save it.')
+                },
+                {
+                    sel: '.composer-row', side: false,
+                    title: t('Compose'),
+                    body: t('Type here, or dictate with the mic. Attach files, images or a zip, mention a repository or bot with @ and type / for commands. Markdown works.')
+                },
+                {
+                    sel: '#chipContext', side: false,
+                    title: t('Context meter'),
+                    body: t('How much of the model\'s memory this chat fills. Tap it to see what takes up the room and to compact it.')
+                },
+                {
+                    sel: '#tasksBtn', side: false,
+                    title: t('Tasks'),
+                    body: t('Long jobs keep going here while you chat: background replies, repository changes, research and scheduled runs. Approve plans and steps from this panel.')
+                },
+                {
+                    sel: '.chat-head [data-act="chat-menu"]', side: false,
+                    title: t('Chat options'),
+                    body: t('Rename, pin or archive this chat, give it custom instructions, set spending caps, share a link or export it.')
+                },
+                {
+                    title: t('You are all set'),
+                    body: t('Ask Nymbot anything. If you get stuck, open Help or simply ask the bot how something works.')
+                }
+            ];
+        },
+
+        maybeTour() {
+            if (!this._tourDue) return;
+            this._tourDue = false;
+            if (window.__nymbotTourSkip || Store.settings().tutorialSeen) return;
+            const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+            const synced = this._synced ? Promise.race([this._synced, pause(8000)]) : pause(900);
+            synced.then(async () => {
+                for (let tries = 0; tries < 40; tries++) {
+                    if (Store.settings().tutorialSeen) return;
+                    if (this.tourBlocked()) { await pause(1500); continue; }
+                    this.startTour();
+                    return;
+                }
+            });
+        },
+
+        tourBlocked() {
+            return !$('shell') || $('shell').hidden
+                || !!document.querySelector('.modal:not([hidden]), .dialog:not([hidden])')
+                || !$('palette').hidden
+                || !$('gate').hidden || !$('reveal').hidden || !$('aiConsent').hidden;
+        },
+
+        startTour() {
+            if (this._tour) return;
+            const narrow = window.matchMedia && window.matchMedia('(max-width: 720px)').matches;
+            const sidebar = $('sidebar');
+            const present = (step) => {
+                if (!step.sel) return true;
+                const node = document.querySelector(step.sel);
+                return !!node && !node.closest('[hidden]');
+            };
+            this._tour = {
+                steps: this.tourSteps().filter(present),
+                at: 0,
+                narrow,
+                wasOpen: sidebar.classList.contains('is-open'),
+                wasCollapsed: sidebar.classList.contains('is-collapsed'),
+                from: document.activeElement
+            };
+            if (!narrow && this._tour.wasCollapsed) sidebar.classList.remove('is-collapsed');
+            $('tour').hidden = false;
+            this._tourKeys = (e) => this.tourKey(e);
+            this._tourPlace = () => this.placeTour();
+            document.addEventListener('keydown', this._tourKeys, true);
+            window.addEventListener('resize', this._tourPlace);
+            this.showTourStep(0, 1);
+        },
+
+        tourTarget(step) {
+            if (!step || !step.sel) return null;
+            const node = document.querySelector(step.sel);
+            if (!node || node.closest('[hidden]')) return null;
+            const r = node.getBoundingClientRect();
+            if (r.width < 2 || r.height < 2) return null;
+            return node;
+        },
+
+        showTourStep(at, dir) {
+            const tour = this._tour;
+            if (!tour) return;
+            const steps = tour.steps;
+            let i = Math.max(0, Math.min(at, steps.length - 1));
+            const settle = (step) => {
+                if (!tour.narrow || step.side === undefined) return;
+                this.toggleSidebar(step.side);
+                if (!step.side) $('scrim').hidden = true;
+            };
+            for (let guard = 0; guard < steps.length; guard++) {
+                const step = steps[i];
+                settle(step);
+                if (!step.sel || this.tourTarget(step)) break;
+                const next = i + dir;
+                if (next < 0 || next >= steps.length) break;
+                i = next;
+            }
+            tour.at = i;
+            const step = steps[i];
+            $('tourTitle').textContent = step.title;
+            $('tourBody').textContent = step.body;
+            $('tourProgress').textContent = t('Step {n} of {total}', { n: i + 1, total: steps.length });
+            $('tourPrev').hidden = i === 0;
+            $('tourNext').textContent = i === steps.length - 1 ? t('Done') : t('Next');
+            clearTimeout(this._tourTimer);
+            this._tourTimer = setTimeout(() => {
+                this.placeTour();
+                $('tourCard').focus({ preventScroll: true });
+            }, tour.narrow && step.side !== undefined ? 240 : 0);
+        },
+
+        placeTour() {
+            const tour = this._tour;
+            if (!tour) return;
+            const step = tour.steps[tour.at];
+            const node = this.tourTarget(step);
+            const spot = $('tourSpot');
+            const card = $('tourCard');
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            const edge = 12;
+            $('tour').classList.toggle('is-center', !node);
+            const cw = card.offsetWidth;
+            const ch = card.offsetHeight;
+            if (!node) {
+                Object.assign(spot.style, { top: (vh / 2) + 'px', left: (vw / 2) + 'px', width: '0px', height: '0px' });
+                card.style.left = Math.max(edge, (vw - cw) / 2) + 'px';
+                card.style.top = Math.max(edge, (vh - ch) / 2) + 'px';
+                return;
+            }
+            node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            const r = node.getBoundingClientRect();
+            const pad = 6;
+            const top = Math.max(4, r.top - pad);
+            const left = Math.max(4, r.left - pad);
+            const width = Math.min(vw - 4, r.right + pad) - left;
+            const height = Math.min(vh - 4, r.bottom + pad) - top;
+            Object.assign(spot.style, { top: top + 'px', left: left + 'px', width: width + 'px', height: height + 'px' });
+            const room = { below: vh - (top + height), above: top, right: vw - (left + width), left };
+            const middle = left + width / 2 - cw / 2;
+            const level = Math.min(vh - ch - edge, Math.max(edge, top));
+            let x = middle;
+            let y = vh - ch - edge;
+            if (room.below >= ch + edge * 2) y = top + height + edge;
+            else if (room.above >= ch + edge * 2) y = top - ch - edge;
+            else if (room.right >= cw + edge * 2) { x = left + width + edge; y = level; }
+            else if (room.left >= cw + edge * 2) { x = left - cw - edge; y = level; }
+            x = Math.max(edge, Math.min(x, vw - cw - edge));
+            y = Math.max(edge, Math.min(y, vh - ch - edge));
+            card.style.left = x + 'px';
+            card.style.top = y + 'px';
+        },
+
+        tourKey(e) {
+            if (!this._tour) return;
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.endTour(); return; }
+            if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); this.tourNext(); return; }
+            if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); this.tourPrev(); return; }
+            if (e.key === 'Tab') {
+                const items = [...$('tourCard').querySelectorAll('button:not([hidden])')];
+                if (!items.length) return;
+                const first = items[0];
+                const last = items[items.length - 1];
+                const here = document.activeElement;
+                if (!$('tourCard').contains(here)) { e.preventDefault(); first.focus(); }
+                else if (e.shiftKey && (here === first || here === $('tourCard'))) { e.preventDefault(); last.focus(); }
+                else if (!e.shiftKey && here === last) { e.preventDefault(); first.focus(); }
+            }
+        },
+
+        tourNext() {
+            const tour = this._tour;
+            if (!tour) return;
+            if (tour.at >= tour.steps.length - 1) { this.endTour(); return; }
+            this.showTourStep(tour.at + 1, 1);
+        },
+
+        tourPrev() {
+            const tour = this._tour;
+            if (!tour || tour.at === 0) return;
+            this.showTourStep(tour.at - 1, -1);
+        },
+
+        endTour() {
+            const tour = this._tour;
+            if (!tour) return;
+            this._tour = null;
+            clearTimeout(this._tourTimer);
+            document.removeEventListener('keydown', this._tourKeys, true);
+            window.removeEventListener('resize', this._tourPlace);
+            $('tour').hidden = true;
+            if (tour.narrow) {
+                this.toggleSidebar(tour.wasOpen);
+                if (!tour.wasOpen) $('scrim').hidden = true;
+            } else if (tour.wasCollapsed) {
+                $('sidebar').classList.add('is-collapsed');
+            }
+            if (!Store.settings().tutorialSeen) {
+                this.saveSettings({ tutorialSeen: true });
+            }
+            const back = tour.from;
+            if (back && back.isConnected && typeof back.focus === 'function') back.focus({ preventScroll: true });
+        },
+
         toggleSidebar(force) {
             if (force === undefined && window.matchMedia && !window.matchMedia('(max-width: 720px)').matches) {
                 const hide = !$('sidebar').classList.contains('is-collapsed');
@@ -12638,7 +12900,11 @@
                 'pin-cancel': () => { if (!this._pinBusy) this.closePin(null); },
                 'nickname-save': () => this.saveNicknameField(),
                 'nickname-clear': () => this.clearNicknameField(),
-                'reveal-done': () => { $('reveal').hidden = true; this.enter(); },
+                'reveal-done': () => { $('reveal').hidden = true; this._tourDue = true; this.enter(); },
+                'start-tour': () => { this.closeModals(); this.startTour(); },
+                'tour-next': () => this.tourNext(),
+                'tour-prev': () => this.tourPrev(),
+                'tour-skip': () => this.endTour(),
                 'ai-consent-accept': () => { window.NymbotAiConsent.set(true); this.enter(); },
                 'ai-consent-decline': () => { window.NymbotAiConsent.set(false); this.showAiConsent(); },
                 'copy': (target) => this.copy(target.dataset.target),
@@ -14157,6 +14423,7 @@
 
         /// A key with no root gets one now, with the same reveal as a new key.
         afterSignIn(verdict, note) {
+            this._tourDue = true;
             const status = (verdict && verdict.status) || 'mint';
             const say = (text) => this.toast([note, text].filter(Boolean).join(' '));
             if (status === 'link' && Identity.kemPk) {

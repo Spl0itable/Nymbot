@@ -96,6 +96,7 @@ import '../services/skills.dart';
 import 'sheets/repos_sheet.dart';
 import 'rewind_dialog.dart';
 import 'toolbar.dart';
+import 'tour.dart';
 import 'i18n/i18n.dart';
 import 'purchase_policy.dart';
 import 'nym_glyph.dart';
@@ -255,7 +256,94 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       };
       unawaited(Incoming.listen(_incoming));
       _focusComposer();
+      tourRequests.addListener(_startTour);
+      _maybeTour();
     });
+  }
+
+  OverlayEntry? _tourEntry;
+  bool _tourDrawerWas = false;
+  bool _tourSidebarWas = false;
+
+  Timer? _tourTimer;
+  int _tourTries = 0;
+
+  void _maybeTour() {
+    final app = AppScope.read(context);
+    if (!app.tourDue) return;
+    app.tourDue = false;
+    if (!tourAutoStarts || app.settings.tutorialSeen) return;
+    final sync = app.firstSync;
+    _tourTimer = Timer(Duration(milliseconds: sync == null ? 900 : 8000), _tryTour);
+    if (sync != null) {
+      unawaited(sync.then((_) {
+        if (!mounted || _tourTimer?.isActive != true) return;
+        _tourTimer?.cancel();
+        _tryTour();
+      }, onError: (Object _) {}));
+    }
+  }
+
+  void _tryTour() {
+    _tourTimer = null;
+    if (!mounted || _tourEntry != null) return;
+    if (AppScope.read(context).settings.tutorialSeen) return;
+    if (ModalRoute.of(context)?.isCurrent ?? true) {
+      _startTour();
+      return;
+    }
+    if (++_tourTries < 40) _tourTimer = Timer(const Duration(milliseconds: 1500), _tryTour);
+  }
+
+  void _startTour() {
+    if (!mounted || _tourEntry != null) return;
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) return;
+    _tourDrawerWas = _scaffoldKey.currentState?.isDrawerOpen ?? false;
+    _tourSidebarWas = _sidebarHidden;
+    final entry = OverlayEntry(
+      builder: (_) => TourOverlay(root: context, setDrawer: _tourDrawer, onDone: _endTour),
+    );
+    _tourEntry = entry;
+    overlay.insert(entry);
+  }
+
+  Future<void> _tourDrawer(bool open) async {
+    if (!mounted) return;
+    if (desktopLayout(context)) {
+      if (open && _sidebarHidden) {
+        setState(() => _sidebarHidden = false);
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+      }
+      return;
+    }
+    final scaffold = _scaffoldKey.currentState;
+    if (scaffold == null || scaffold.isDrawerOpen == open) return;
+    if (open) {
+      scaffold.openDrawer();
+    } else {
+      scaffold.closeDrawer();
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 320));
+  }
+
+  void _endTour() {
+    _tourEntry?.remove();
+    _tourEntry = null;
+    if (!mounted) return;
+    if (desktopLayout(context)) {
+      if (_sidebarHidden != _tourSidebarWas) setState(() => _sidebarHidden = _tourSidebarWas);
+    } else {
+      final scaffold = _scaffoldKey.currentState;
+      if (scaffold != null && scaffold.isDrawerOpen != _tourDrawerWas) {
+        if (_tourDrawerWas) {
+          scaffold.openDrawer();
+        } else {
+          scaffold.closeDrawer();
+        }
+      }
+    }
+    unawaited(AppScope.read(context).markTutorialSeen());
   }
 
   void _focusComposer() {
@@ -610,6 +698,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    tourRequests.removeListener(_startTour);
+    _tourTimer?.cancel();
+    _tourEntry?.remove();
+    _tourEntry = null;
     _app?.modelNote.removeListener(_sayModel);
     _app?.landed.removeListener(_replyLanded);
     RunOutputs.toComposer.removeListener(_takeRunOutput);
@@ -2727,6 +2819,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onNotification: _threadScrolled,
         child: SelectionArea(
           child: ListView.builder(
+          key: const ValueKey('message-list'),
           controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -3159,6 +3252,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             if (_dictation == 'recording' || _dictation == 'sending')
               _dictationStrip(context),
             Row(
+              key: const ValueKey('composer-row'),
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 IconButton(
@@ -3828,9 +3922,10 @@ class _ChatDrawerState extends State<_ChatDrawer> {
 
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 3.0);
     final brand = TextStyle(
-      fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback,
+      fontFamily: NymFonts.sansFamily,
       fontSize: NymType.lg,
-      fontWeight: FontWeight.w600,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.02 * NymType.lg,
       height: 1,
       color: Theme.of(context).colorScheme.primary,
     );

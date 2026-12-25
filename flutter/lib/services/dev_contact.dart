@@ -17,7 +17,7 @@ const List<String> kContactTopics = [
   kReportTopic,
 ];
 
-const String kReportTopic = 'Report a reply';
+const String kReportTopic = 'Report reply';
 
 const int kReportQuoteMax = 1500;
 

@@ -697,6 +697,10 @@
     <div class="modal" id="modalHelp" hidden>
         <div class="modal-card modal-wide">
             <header><h2>Help</h2><button class="icon-btn" data-act="close-modal" aria-label="Close">&times;</button></header>
+            <div class="help-tour">
+                <p class="hint">New here, or want a refresher? Take a one-minute tour of where everything lives.</p>
+                <button class="btn btn-small btn-primary" type="button" data-act="start-tour">Take the tour</button>
+            </div>
             <input type="search" id="helpSearch" placeholder="Search this guide" autocomplete="off">
             <div class="help-body" id="helpBody"></div>
             <div class="help-contact">
@@ -764,7 +768,7 @@
                 <option value="Bug report">Bug report</option>
                 <option value="Feature request">Feature request</option>
                 <option value="Question">Question</option>
-                <option value="Report a reply">Report a reply</option>
+                <option value="Report reply">Report reply</option>
             </select>
             <label for="aboutContactMessage">Message</label>
             <textarea id="aboutContactMessage" rows="4" maxlength="2000" placeholder="Write your message"></textarea>
@@ -2173,6 +2177,22 @@
                 <button class="btn btn-primary" type="button" data-act="dialog-confirm" id="dialogConfirm">OK</button>
                 <button class="btn" type="button" data-act="dialog-alt" id="dialogAlt" hidden></button>
                 <button class="btn btn-ghost" type="button" data-act="dialog-cancel" id="dialogCancel">Cancel</button>
+            </footer>
+        </div>
+    </div>
+
+    <div class="tour" id="tour" hidden>
+        <div class="tour-spot" id="tourSpot"></div>
+        <div class="tour-card" id="tourCard" role="dialog" aria-modal="true" aria-labelledby="tourTitle" aria-describedby="tourBody" tabindex="-1">
+            <header>
+                <h2 id="tourTitle"></h2>
+                <button class="btn btn-ghost btn-small" type="button" data-act="tour-skip">Skip</button>
+            </header>
+            <p class="tour-body" id="tourBody"></p>
+            <footer>
+                <span class="tour-progress" id="tourProgress" aria-live="polite"></span>
+                <button class="btn btn-small" type="button" data-act="tour-prev" id="tourPrev">Back</button>
+                <button class="btn btn-small btn-primary" type="button" data-act="tour-next" id="tourNext">Next</button>
             </footer>
         </div>
     </div>

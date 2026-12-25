@@ -6,6 +6,7 @@ import '../purchase_policy.dart';
 import 'about_sheet.dart';
 import 'sheet.dart';
 import '../nym_glyph.dart';
+import '../tour.dart';
 import '../../core/theme/theme.dart';
 
 const supportEmail = 'support@nymbot.ai';
@@ -310,6 +311,35 @@ class _HelpSheetState extends State<_HelpSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(t('Help'), style: theme.textTheme.titleMedium),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+              decoration: BoxDecoration(
+                color: theme.nym.bgSunken,
+                border: Border.all(color: theme.dividerColor),
+                borderRadius: BorderRadius.circular(NymRadius.lg),
+              ),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  Text(
+                    t('New here, or want a refresher? Take a one-minute tour of where everything lives.'),
+                    style: TextStyle(fontSize: NymType.sm, color: theme.hintColor),
+                  ),
+                  FilledButton(
+                    key: const ValueKey('help-start-tour'),
+                    onPressed: () {
+                      Navigator.of(context).maybePop();
+                      requestTour();
+                    },
+                    child: Text(t('Take the tour')),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 10),
             TextField(
               controller: _search,

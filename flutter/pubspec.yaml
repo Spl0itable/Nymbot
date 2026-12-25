@@ -1,7 +1,7 @@
 name: nymbot
 description: "Nymbot — a private AI assistant. No account, end-to-end encrypted, paid in sats."
 publish_to: "none"
-version: 1.0.11+482
+version: 1.0.11+483
 environment:
   sdk: ^3.13.0
   flutter: ">=3.47.1"
@@ -73,3 +73,14 @@ flutter:
   assets:
     - assets/images/
     - assets/i18n/
+
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700

@@ -307,6 +307,7 @@
 
     const DEFAULT_SETTINGS = {
         tier: 'standard',
+        tutorialSeen: false,
         proModel: null,
         mediaModel: null,
         anon: false,

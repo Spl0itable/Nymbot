@@ -828,6 +828,7 @@ class AppSettings {
     this.autoContinue = -1,
     this.showProgress = true,
     this.sync = true,
+    this.tutorialSeen = false,
     this.notices = true,
     this.replyNotify = true,
     NotifyPrefs? notify,
@@ -885,6 +886,8 @@ class AppSettings {
   bool showProgress;
 
   bool sync;
+
+  bool tutorialSeen;
   bool notices;
   bool replyNotify;
   NotifyPrefs notify;
@@ -939,6 +942,7 @@ class AppSettings {
         'autoContinueDefault': -1,
         'showProgress': showProgress,
         'sync': sync,
+        'tutorialSeen': tutorialSeen,
         'notices': notices,
         'replyNotify': replyNotify,
         'notify': notify.toJson(),
@@ -1009,6 +1013,7 @@ class AppSettings {
         autoContinue: autoContinueOf(j),
         showProgress: j['showProgress'] as bool? ?? true,
         sync: j['sync'] as bool? ?? true,
+        tutorialSeen: j['tutorialSeen'] == true,
         notices: j['notices'] != false,
         replyNotify: j['replyNotify'] != false,
         notify: NotifyPrefs.fromJson(j['notify']),

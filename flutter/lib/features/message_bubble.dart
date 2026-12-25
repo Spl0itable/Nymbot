@@ -1139,7 +1139,7 @@ class _MessageBubbleState extends State<MessageBubble> {
           on: m.rating == 1, solid: m.rating == 1);
       add('thumbDown', t('Poor reply'), MessageAction.rateDown,
           on: m.rating == -1, solid: m.rating == -1);
-      add('flag', t('Report a reply'), MessageAction.report);
+      add('flag', t('Report reply'), MessageAction.report);
     }
     if (self && !m.support) {
       add('pencil', t('Ask this differently'), MessageAction.edit);

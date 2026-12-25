@@ -301,7 +301,7 @@ class _AboutSheetState extends State<_AboutSheet> {
         'Bug report' => t('Bug report'),
         'Feature request' => t('Feature request'),
         'Question' => t('Question'),
-        kReportTopic => t('Report a reply'),
+        kReportTopic => t('Report reply'),
         _ => t('General feedback'),
       };
 

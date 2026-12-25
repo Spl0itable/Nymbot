@@ -30,10 +30,11 @@ ThemeData nymbotTheme(Brightness brightness,
   final text = p.text;
   final textTheme = Typography.material2021(platform: defaultTargetPlatform)
       .black
-      .apply(bodyColor: text, displayColor: text, fontSizeFactor: fontScale);
+      .apply(fontFamily: NymFonts.sansFamily, bodyColor: text, displayColor: text, fontSizeFactor: fontScale);
 
   return ThemeData(
     useMaterial3: true,
+    fontFamily: NymFonts.sansFamily,
     brightness: brightness,
     scaffoldBackgroundColor: bg,
     canvasColor: bg,
@@ -42,8 +43,20 @@ ThemeData nymbotTheme(Brightness brightness,
       brightness: brightness,
     ).copyWith(
       primary: accent,
+      onPrimary: p.onPrimary,
       secondary: second,
+      secondaryContainer: p.secondaryContainer,
+      onSecondaryContainer: p.onSecondaryContainer,
       surface: raised,
+      surfaceContainerLow: p.surfaceLow,
+      surfaceContainerHigh: p.surfaceHigh,
+      surfaceContainerHighest: p.surfaceHighest,
+      onSurfaceVariant: p.onSurfaceVariant,
+      outline: p.outline,
+      outlineVariant: p.outlineVariant,
+      inverseSurface: p.inverseSurface,
+      onInverseSurface: p.onInverseSurface,
+      inversePrimary: p.inversePrimary,
       error: p.danger,
     ),
     extensions: [p],

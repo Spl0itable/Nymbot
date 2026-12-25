@@ -96,8 +96,8 @@ class NymbotToolbar extends StatelessWidget {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: spaced([
-              _TierSwitch(pro: pro, accent: accent),
-              _ChipMenuButton(on: on, off: off),
+              _TierSwitch(key: const ValueKey('tier-switch'), pro: pro, accent: accent),
+              _ChipMenuButton(key: const ValueKey('chip-menu'), on: on, off: off),
               ...chipRow,
               balance,
             ]),
@@ -124,9 +124,9 @@ class NymbotToolbar extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _TierSwitch(pro: pro, accent: accent),
+                    _TierSwitch(key: const ValueKey('tier-switch'), pro: pro, accent: accent),
                     const SizedBox(width: 6),
-                    _ChipMenuButton(on: on, off: off),
+                    _ChipMenuButton(key: const ValueKey('chip-menu'), on: on, off: off),
                   ],
                 ),
               ),
@@ -596,7 +596,7 @@ class _TierGlyph extends StatelessWidget {
 }
 
 class _ChipMenuButton extends StatelessWidget {
-  const _ChipMenuButton({required this.on, required this.off});
+  const _ChipMenuButton({super.key, required this.on, required this.off});
 
   final List<_ChipSpec> on;
   final List<_ChipSpec> off;
@@ -1049,7 +1049,7 @@ class ContextBar extends StatelessWidget {
 }
 
 class _TierSwitch extends StatelessWidget {
-  const _TierSwitch({required this.pro, required this.accent});
+  const _TierSwitch({super.key, required this.pro, required this.accent});
 
   final bool pro;
   final Color accent;

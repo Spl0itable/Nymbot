@@ -1829,6 +1829,15 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void>? firstSync;
+
+  Future<void> markTutorialSeen() async {
+    if (settings.tutorialSeen) return;
+    settings.tutorialSeen = true;
+    await _storeSettings();
+    notifyListeners();
+  }
+
   Future<void> setAutoDeleteDays(int days) async {
     settings.autoDeleteDays = days < 0 ? 0 : days;
     await _storeSettings();
@@ -4184,8 +4193,11 @@ class AppController extends ChangeNotifier {
   // Session
 
   /// Called once a key exists; `enter` does the rest.
+  bool tourDue = false;
+
   void signIn() {
     signedIn = true;
+    tourDue = true;
     deletedElsewhere = false;
     notifyListeners();
   }
@@ -4406,9 +4418,10 @@ class AppController extends ChangeNotifier {
     _watchDeleted();
     sync.onChange = _afterSync;
     sync.follow();
-    unawaited(sync.run().then((round) {
+    firstSync = sync.run().then((round) {
       if (round.isOk || round.state == 'blocked') notifyListeners();
-    }));
+    });
+    unawaited(firstSync);
     _syncTimer = Timer.periodic(const Duration(minutes: 5), (_) {
       unawaited(sync.run());
       if (settings.serverSchedules) unawaited(refreshServerSchedules());

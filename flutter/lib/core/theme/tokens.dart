@@ -50,6 +50,18 @@ class NymPalette extends ThemeExtension<NymPalette> {
     required this.nym6,
     required this.nym7,
     required this.nym8,
+    required this.onPrimary,
+    required this.secondaryContainer,
+    required this.onSecondaryContainer,
+    required this.surfaceLow,
+    required this.surfaceHigh,
+    required this.surfaceHighest,
+    required this.outline,
+    required this.outlineVariant,
+    required this.onSurfaceVariant,
+    required this.inverseSurface,
+    required this.onInverseSurface,
+    required this.inversePrimary,
   });
 
   final bool dark;
@@ -100,6 +112,18 @@ class NymPalette extends ThemeExtension<NymPalette> {
   final Color nym6;
   final Color nym7;
   final Color nym8;
+  final Color onPrimary;
+  final Color secondaryContainer;
+  final Color onSecondaryContainer;
+  final Color surfaceLow;
+  final Color surfaceHigh;
+  final Color surfaceHighest;
+  final Color outline;
+  final Color outlineVariant;
+  final Color onSurfaceVariant;
+  final Color inverseSurface;
+  final Color onInverseSurface;
+  final Color inversePrimary;
 
   @override
   NymPalette copyWith({
@@ -151,6 +175,18 @@ class NymPalette extends ThemeExtension<NymPalette> {
     Color? nym6,
     Color? nym7,
     Color? nym8,
+    Color? onPrimary,
+    Color? secondaryContainer,
+    Color? onSecondaryContainer,
+    Color? surfaceLow,
+    Color? surfaceHigh,
+    Color? surfaceHighest,
+    Color? outline,
+    Color? outlineVariant,
+    Color? onSurfaceVariant,
+    Color? inverseSurface,
+    Color? onInverseSurface,
+    Color? inversePrimary,
   }) =>
       NymPalette(
         dark: dark ?? this.dark,
@@ -201,6 +237,18 @@ class NymPalette extends ThemeExtension<NymPalette> {
         nym6: nym6 ?? this.nym6,
         nym7: nym7 ?? this.nym7,
         nym8: nym8 ?? this.nym8,
+        onPrimary: onPrimary ?? this.onPrimary,
+        secondaryContainer: secondaryContainer ?? this.secondaryContainer,
+        onSecondaryContainer: onSecondaryContainer ?? this.onSecondaryContainer,
+        surfaceLow: surfaceLow ?? this.surfaceLow,
+        surfaceHigh: surfaceHigh ?? this.surfaceHigh,
+        surfaceHighest: surfaceHighest ?? this.surfaceHighest,
+        outline: outline ?? this.outline,
+        outlineVariant: outlineVariant ?? this.outlineVariant,
+        onSurfaceVariant: onSurfaceVariant ?? this.onSurfaceVariant,
+        inverseSurface: inverseSurface ?? this.inverseSurface,
+        onInverseSurface: onInverseSurface ?? this.onInverseSurface,
+        inversePrimary: inversePrimary ?? this.inversePrimary,
       );
 
   @override
@@ -255,6 +303,18 @@ class NymPalette extends ThemeExtension<NymPalette> {
       nym6: Color.lerp(nym6, other.nym6, t)!,
       nym7: Color.lerp(nym7, other.nym7, t)!,
       nym8: Color.lerp(nym8, other.nym8, t)!,
+      onPrimary: Color.lerp(onPrimary, other.onPrimary, t)!,
+      secondaryContainer: Color.lerp(secondaryContainer, other.secondaryContainer, t)!,
+      onSecondaryContainer: Color.lerp(onSecondaryContainer, other.onSecondaryContainer, t)!,
+      surfaceLow: Color.lerp(surfaceLow, other.surfaceLow, t)!,
+      surfaceHigh: Color.lerp(surfaceHigh, other.surfaceHigh, t)!,
+      surfaceHighest: Color.lerp(surfaceHighest, other.surfaceHighest, t)!,
+      outline: Color.lerp(outline, other.outline, t)!,
+      outlineVariant: Color.lerp(outlineVariant, other.outlineVariant, t)!,
+      onSurfaceVariant: Color.lerp(onSurfaceVariant, other.onSurfaceVariant, t)!,
+      inverseSurface: Color.lerp(inverseSurface, other.inverseSurface, t)!,
+      onInverseSurface: Color.lerp(onInverseSurface, other.onInverseSurface, t)!,
+      inversePrimary: Color.lerp(inversePrimary, other.inversePrimary, t)!,
     );
   }
 }
@@ -309,6 +369,18 @@ abstract final class NymPalettes {
     nym6: Color(0xFF8A2BE2),
     nym7: Color(0xFFC40233),
     nym8: Color(0xFFFF1493),
+    onPrimary: Color(0xFF11380B),
+    secondaryContainer: Color(0xFF3C4B37),
+    onSecondaryContainer: Color(0xFFD7E8CD),
+    surfaceLow: Color(0xFF191D17),
+    surfaceHigh: Color(0xFF272B25),
+    surfaceHighest: Color(0xFF32362F),
+    outline: Color(0xFF8D9387),
+    outlineVariant: Color(0xFF43483F),
+    onSurfaceVariant: Color(0xFFC3C8BC),
+    inverseSurface: Color(0xFFE1E4DA),
+    onInverseSurface: Color(0xFF2E322B),
+    inversePrimary: Color(0xFF406836),
   );
   static const light = NymPalette(
     dark: false,
@@ -359,6 +431,18 @@ abstract final class NymPalettes {
     nym6: Color(0xFF8624E1),
     nym7: Color(0xFFC10232),
     nym8: Color(0xFFBC0066),
+    onPrimary: Color(0xFFFFFFFF),
+    secondaryContainer: Color(0xFFD4E8D0),
+    onSecondaryContainer: Color(0xFF3A4B39),
+    surfaceLow: Color(0xFFF1F5EC),
+    surfaceHigh: Color(0xFFE6E9E1),
+    surfaceHighest: Color(0xFFE0E4DB),
+    outline: Color(0xFF72796F),
+    outlineVariant: Color(0xFFC2C9BD),
+    onSurfaceVariant: Color(0xFF424940),
+    inverseSurface: Color(0xFF2D322C),
+    onInverseSurface: Color(0xFFEEF2E9),
+    inversePrimary: Color(0xFF9ED49D),
   );
   static const terminal = NymPalette(
     dark: true,
@@ -409,6 +493,18 @@ abstract final class NymPalettes {
     nym6: Color(0xFF8A2BE2),
     nym7: Color(0xFFC40233),
     nym8: Color(0xFFFF1493),
+    onPrimary: Color(0xFF11380B),
+    secondaryContainer: Color(0xFF3C4B37),
+    onSecondaryContainer: Color(0xFFD7E8CD),
+    surfaceLow: Color(0xFF191D17),
+    surfaceHigh: Color(0xFF272B25),
+    surfaceHighest: Color(0xFF32362F),
+    outline: Color(0xFF8D9387),
+    outlineVariant: Color(0xFF43483F),
+    onSurfaceVariant: Color(0xFFC3C8BC),
+    inverseSurface: Color(0xFFE1E4DA),
+    onInverseSurface: Color(0xFF2E322B),
+    inversePrimary: Color(0xFF406836),
   );
   static const midnight = NymPalette(
     dark: true,
@@ -459,6 +555,18 @@ abstract final class NymPalettes {
     nym6: Color(0xFF8A2BE2),
     nym7: Color(0xFFC40233),
     nym8: Color(0xFFFF1493),
+    onPrimary: Color(0xFF152E60),
+    secondaryContainer: Color(0xFF404659),
+    onSecondaryContainer: Color(0xFFDCE2F9),
+    surfaceLow: Color(0xFF1A1B20),
+    surfaceHigh: Color(0xFF282A2F),
+    surfaceHighest: Color(0xFF33343A),
+    outline: Color(0xFF8F9099),
+    outlineVariant: Color(0xFF44464F),
+    onSurfaceVariant: Color(0xFFC5C6D0),
+    inverseSurface: Color(0xFFE2E2E9),
+    onInverseSurface: Color(0xFF2F3036),
+    inversePrimary: Color(0xFF475D92),
   );
 }
 
@@ -506,6 +614,7 @@ abstract final class NymRadius {
   static const double md = 8;
   static const double lg = 12;
   static const double xl = 16;
+  static const double dialog = 28;
   static const double pill = 999;
 }
 
@@ -521,6 +630,7 @@ abstract final class NymType {
 }
 
 abstract final class NymFonts {
+  static const String sansFamily = 'Inter';
   static const String monoFamily = 'SF Mono';
   static const List<String> monoFallback = ['Menlo', 'Cascadia Code', 'JetBrains Mono', 'Roboto Mono', 'Consolas', 'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', 'monospace'];
 }

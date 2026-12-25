@@ -5,6 +5,7 @@ const SHELL = [
     '/app/css/app.css',
     '/app/css/svg-frame.css',
     '/app/css/viewer.css',
+    '/app/fonts/inter-latin.woff2',
     '/app/manifest.webmanifest',
     '/app/js/config.js',
     '/app/js/edge.js',
