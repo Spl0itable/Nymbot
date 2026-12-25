@@ -36,7 +36,7 @@ class NymbotToolbar extends StatelessWidget {
   static const double scrollBelow = 340;
   static const double compactBelow = 600;
   static const double wordFrom = 380;
-  static const double wordFromNamed = 400;
+  static const double wordFromNamed = 420;
 
   @override
   Widget build(BuildContext context) {
@@ -1149,6 +1149,7 @@ class _TierPick extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Flexible(
+                    flex: named ? 0 : 1,
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                       decoration: BoxDecoration(

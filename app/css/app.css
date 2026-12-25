@@ -3555,4 +3555,4 @@ html[data-motion="reduce"] .tasks-btn.is-running::after, html[data-motion="reduc
 @media (max-width: 30rem) {
     .ctx-sizes { grid-template-columns: 1fr; }
 }
-@media (max-width: 399px) { .tier-pick.is-active + .chip-menu .chip-menu-word { display: none; } }
+@media (max-width: 411px) { .tier-pick.is-active + .chip-menu .chip-menu-word { display: none; } }

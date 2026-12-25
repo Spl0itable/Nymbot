@@ -62,13 +62,14 @@ class GateBackdrop extends StatelessWidget {
               style: FilledButton.styleFrom(
                 shape: shape,
                 minimumSize: const Size(64, 48),
-                textStyle: const TextStyle(fontWeight: FontWeight.w600),
+                textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
               ).copyWith(
                 backgroundBuilder: (context, states, child) {
                   if (states.contains(WidgetState.disabled)) return child ?? const SizedBox();
                   return DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(colors: [scheme.primary, scheme.secondary]),
+                      borderRadius: BorderRadius.circular(NymRadius.lg),
                     ),
                     child: child,
                   );
@@ -87,7 +88,7 @@ class GateBackdrop extends StatelessWidget {
                     color: light
                         ? const Color(0xFF0F172A).withValues(alpha: 0.16)
                         : Colors.white.withValues(alpha: 0.14)),
-                textStyle: const TextStyle(fontWeight: FontWeight.w600),
+                textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
               ),
             ),
           ),
