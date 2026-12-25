@@ -8,18 +8,21 @@ import 'package:flutter/services.dart';
 import '../core/theme/theme.dart';
 import 'duo_rail.dart';
 import 'i18n/i18n.dart';
+import 'purchase_policy.dart';
 
 class TourStep {
   const TourStep({
     required this.title,
     required this.body,
     this.targets = const [],
+    this.beside = const [],
     this.drawer,
   });
 
   final String title;
   final String body;
   final List<String> targets;
+  final List<String> beside;
   final bool? drawer;
 }
 
@@ -44,22 +47,59 @@ List<TourStep> tourSteps() => [
         body: t('Every chat lives here, kept on this device and synced end-to-end encrypted to your others. Search them, filter to pinned, repo, anonymous or archived chats, and use a chat\'s menu to pin, tag or share it.'),
       ),
       TourStep(
+        targets: const ['drawer-menu-toggle', 'duo-menu'],
+        drawer: true,
+        title: t('Menu'),
+        body: t('Everything beyond the chat: GitHub repositories and connectors, your prompt library, skills, personas, workspaces and bots, artifacts, scheduled jobs and what is running now.'),
+      ),
+      TourStep(
+        targets: const ['drawer-profile'],
+        drawer: true,
+        title: t('Your identity'),
+        body: t('Your nym and avatar. Tap it to back up your key and recovery code, lock the app with a PIN or link another device. Your credit balance sits beside it.'),
+      ),
+      TourStep(
         targets: const ['tier-switch', 'tier-pick', 'duo-tier'],
         drawer: false,
         title: t('Standard or Pro'),
         body: t('Standard models are quick and cheap. Pro brings the strongest models for hard problems, code and long documents. Switch per chat at any time.'),
       ),
       TourStep(
+        targets: const ['toolbar-chips', 'duo-model+duo-web+duo-git+duo-scheduled', 'chip-menu'],
+        drawer: false,
+        title: t('Model and tools'),
+        body: t('Pick a model or let Nymbot route each message. Turn on web search, deep research, a team of agents, anonymous mode, a Git repository to work in and more. Tools that are on light up.'),
+      ),
+      TourStep(
         targets: const ['chip-menu', 'duo-chips'],
+        beside: const ['toolbar-chips', 'duo-chips'],
         drawer: false,
         title: t('Everything for this chat'),
         body: t('All of this chat\'s settings in one list, including the tools that do not fit on screen.'),
+      ),
+      if (!creditPurchasesDisabled) TourStep(
+        targets: const ['balance-chip', 'duo-balance'],
+        drawer: false,
+        title: t('Credits'),
+        body: t('Top up with Bitcoin over Lightning. No account, no email and no subscription: you pay only for what you use, and Standard and Pro messages draw on their own credits.'),
+      ),
+      TourStep(
+        targets: const ['message-list', 'empty-column'],
+        drawer: false,
+        title: t('Messages'),
+        body: t('Replies stream in here. Hover over or long-press a message to copy, edit, retry, branch the chat, read it aloud or save it.'),
       ),
       TourStep(
         targets: const ['composer-row'],
         drawer: false,
         title: t('Compose'),
         body: t('Type here, or dictate with the mic. Attach files, images or a zip, mention a repository or bot with @ and type / for commands. Markdown works.'),
+      ),
+      TourStep(
+        targets: const ['tasks-button'],
+        drawer: false,
+        title: t('Tasks'),
+        body: t('Long jobs keep going here while you chat: background replies, repository changes, research and scheduled runs. Approve plans and steps from this panel.'),
       ),
     ];
 
@@ -143,7 +183,8 @@ class _TourOverlayState extends State<TourOverlay> {
   Size get _screen => MediaQuery.sizeOf(context);
 
   bool _present(TourStep step) =>
-      step.targets.isEmpty || tourTargetRect(widget.root, step.targets, _screen) != null;
+      (step.targets.isEmpty || tourTargetRect(widget.root, step.targets, _screen) != null) &&
+      (step.beside.isEmpty || tourTargetRect(widget.root, step.beside, _screen) != null);
 
   Future<void> _settle(TourStep step) async {
     final open = step.drawer;

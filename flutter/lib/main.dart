@@ -6,6 +6,7 @@ import 'app.dart';
 import 'config.dart';
 import 'core/crypto/native_schnorr.dart';
 import 'features/i18n/i18n.dart';
+import 'features/start_app.dart';
 import 'features/unlock_screen.dart';
 import 'services/background_check.dart';
 import 'services/reply_notify.dart';
@@ -21,21 +22,22 @@ class _NymbotHttpOverrides extends HttpOverrides {
   }
 }
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = _NymbotHttpOverrides();
+  runApp(const StartApp(boot: _boot));
+}
+
+Future<Widget> _boot() async {
   // Loads the bundled libsecp256k1; never throws, and pure-Dart paths remain as fallback.
   await NativeSchnorr.ensureLoaded();
   final store = await Store.open();
-  // Before the first frame so the app never paints English first.
+  // Before the app's own first frame so it never paints English first.
   await I18n.load(preferred: store.getString('lang'));
   ReplyNotify.warm();
-  if (store.vault.locked) {
-    runApp(LockedApp(store: store));
-    return;
-  }
+  if (store.vault.locked) return LockedApp(store: store);
   final controller = await AppController.boot(store: store);
-  runApp(NymbotApp(controller: controller));
+  return NymbotApp(controller: controller);
 }
 
 @pragma('vm:entry-point')

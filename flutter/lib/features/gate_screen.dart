@@ -58,6 +58,7 @@ class _GateScreenState extends State<GateScreen> {
   bool _importing = false;
   bool _nicknameOpen = false;
   bool _revealing = false;
+  final _shownKeys = <String>{};
   bool _busy = false;
   String? _error;
   final _bunker = TextEditingController();
@@ -1113,10 +1114,10 @@ class _GateScreenState extends State<GateScreen> {
     return Text.rich(TextSpan(style: style, children: spans), textAlign: TextAlign.center);
   }
 
-  Widget _reveal(AppController app) => SecretGuard(
-          child: Column(
+  Widget _reveal(AppController app) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_shownKeys.isNotEmpty) const SecretGuard(),
           Text(app.identity.hasNsec ? t('Back these up now') : t('Back this up now'),
               style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
@@ -1151,7 +1152,7 @@ class _GateScreenState extends State<GateScreen> {
             child: Text(t('I have saved them')),
           ),
         ],
-      ));
+      );
 
   Future<void> _saveKeys(AppController app) async {
     final lines = [
@@ -1186,9 +1187,16 @@ class _GateScreenState extends State<GateScreen> {
             children: [
               Expanded(
                 child: SelectableText(
-                  value,
+                  _shownKeys.contains(label) ? value : '•' * 24,
                   style: const TextStyle(fontFamily: kMonoFamily, fontFamilyFallback: kMonoFallback, fontSize: NymType.sm),
                 ),
+              ),
+              IconButton(
+                icon: Icon(_shownKeys.contains(label) ? Icons.visibility_off : Icons.visibility,
+                    size: 18),
+                tooltip: _shownKeys.contains(label) ? t('Hide') : t('Show'),
+                onPressed: () => setState(() =>
+                    _shownKeys.contains(label) ? _shownKeys.remove(label) : _shownKeys.add(label)),
               ),
               IconButton(
                 icon: const NymGlyph('copy', size: 18),

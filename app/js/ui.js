@@ -12292,19 +12292,49 @@
                     body: t('Every chat lives here, kept on this device and synced end-to-end encrypted to your others. Search them, filter to pinned, repo, anonymous or archived chats, and use a chat\'s menu to pin, tag or share it.')
                 },
                 {
+                    sel: '#libraryToggle', side: true,
+                    title: t('Menu'),
+                    body: t('Everything beyond the chat: GitHub repositories and connectors, your prompt library, skills, personas, workspaces and bots, artifacts, scheduled jobs and what is running now.')
+                },
+                {
+                    sel: '.who-box', side: true,
+                    title: t('Your identity'),
+                    body: t('Your nym and avatar. Tap it to back up your key and recovery code, lock the app with a PIN or link another device. Your credit balance sits beside it.')
+                },
+                {
                     sel: ['.tier-switch', '#tierPick'], side: false,
                     title: t('Standard or Pro'),
                     body: t('Standard models are quick and cheap. Pro brings the strongest models for hard problems, code and long documents. Switch per chat at any time.')
                 },
                 {
-                    sel: '#chipMenu', side: false,
+                    sel: ['#toolbarRail', '#chipMenu'], side: false,
+                    title: t('Model and tools'),
+                    body: t('Pick a model or let Nymbot route each message. Turn on web search, deep research, a team of agents, anonymous mode, a Git repository to work in and more. Tools that are on light up.')
+                },
+                {
+                    sel: '#chipMenu', side: false, with: '#toolbarRail',
                     title: t('Everything for this chat'),
                     body: t('All of this chat\'s settings in one list, including the tools that do not fit on screen.')
+                },
+                {
+                    sel: '#chipBuy', side: false,
+                    title: t('Credits'),
+                    body: t('Top up with Bitcoin over Lightning. No account, no email and no subscription: you pay only for what you use, and Standard and Pro messages draw on their own credits.')
+                },
+                {
+                    sel: '#messages', side: false,
+                    title: t('Messages'),
+                    body: t('Replies stream in here. Hover over or long-press a message to copy, edit, retry, branch the chat, read it aloud or save it.')
                 },
                 {
                     sel: '.composer-row', side: false,
                     title: t('Compose'),
                     body: t('Type here, or dictate with the mic. Attach files, images or a zip, mention a repository or bot with @ and type / for commands. Markdown works.')
+                },
+                {
+                    sel: '#tasksBtn', side: false,
+                    title: t('Tasks'),
+                    body: t('Long jobs keep going here while you chat: background replies, repository changes, research and scheduled runs. Approve plans and steps from this panel.')
                 }
             ];
         },
@@ -12338,6 +12368,7 @@
             const sidebar = $('sidebar');
             const present = (step) => {
                 if (!step.sel) return true;
+                if (step.with && !this.tourNode({ sel: step.with })) return false;
                 return !!this.tourNode(step) || !!step.side;
             };
             this._tour = {

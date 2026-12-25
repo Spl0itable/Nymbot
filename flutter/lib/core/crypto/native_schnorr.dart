@@ -23,6 +23,7 @@ class NativeSchnorr {
     if (kIsWeb) return Future<bool>.value(_available = false);
     return _loading ??= coinlib
         .loadCoinlib()
+        .timeout(const Duration(seconds: 5))
         .then<bool>((_) => _available = true)
         .catchError((Object _) => _available = false);
   }

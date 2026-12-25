@@ -363,6 +363,11 @@ class GoogleBackupStore implements BackupStore {
             : null,
       );
 
+  static bool closedByUser(GoogleSignInException e) =>
+      (e.code == GoogleSignInExceptionCode.canceled ||
+          e.code == GoogleSignInExceptionCode.interrupted) &&
+      !(e.description ?? '').toLowerCase().contains('reauth');
+
   @override
   Future<String> signIn() async {
     try {
@@ -379,8 +384,7 @@ class GoogleBackupStore implements BackupStore {
       if (e.code == GoogleSignInExceptionCode.clientConfigurationError) {
         _initialized = null;
       }
-      if (e.code == GoogleSignInExceptionCode.canceled ||
-          e.code == GoogleSignInExceptionCode.interrupted) {
+      if (closedByUser(e)) {
         throw const BackupCancelled();
       }
       throw BackupFailure(t('Google sign-in did not go through. Try again.'));

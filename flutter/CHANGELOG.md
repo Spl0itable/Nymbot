@@ -16,14 +16,23 @@ Changed
 - On a phone the header has one button for the balance and model in use, This
   chat for every other option, and the credit balance. The list of models starts
   with Standard.
-- The tour is five steps.
+- The tour keeps to the essentials: chats, the menu, backing up your key, models
+  and tools, credits, messages, writing and tasks.
 - The sign-in screen has the look of nymbot.ai, and the nickname is folded away
   until it is wanted.
 - The smallest labels are larger, and gray text in the light theme is darker.
 - The examples in an empty chat are everyday ones.
 
+- New recovery keys start hidden, with a button to show each one. Screenshots
+  and screen recordings are blocked only while a key is showing, so creating a
+  key no longer looks like a black screen on a mirrored or recorded phone.
+
 Fixed
 - Filing chats in folders no longer repeats a heading in the list.
+- Nymbot shows its logo while it loads instead of a blank screen, and says what
+  went wrong, with a Try again button, if it cannot start.
+- Continue with Google says so when Google refuses the sign-in, instead of
+  doing nothing.
 
 ## [1.0.11] - 2026-12-17
 
