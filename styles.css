@@ -5018,6 +5018,9 @@ footer {
 .nf-art-code {
     width: fit-content;
     color: var(--primary);
+    font-family: var(--font-ascii);
+    font-weight: 700;
+    line-height: 1;
 }
 
 @media (forced-colors: none) {

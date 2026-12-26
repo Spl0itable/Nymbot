@@ -411,10 +411,11 @@ html[data-motion="reduce"] *::after {
     max-width: 100%;
     margin-inline: auto;
     text-align: left;
-    font-family: var(--mono);
+    font-family: 'Courier New', 'Consolas', 'Monaco', monospace;
+    font-weight: 700;
     /* The 61-column logo is ~37.7x the font size, so it scales with narrow viewports. */
     font-size: min(0.56rem, 1.7vw);
-    line-height: 1.06;
+    line-height: 1;
     color: var(--primary);
     white-space: pre;
     overflow-x: auto;
