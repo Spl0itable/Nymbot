@@ -3918,7 +3918,7 @@
   "The list is sorted by most recent activity. Search filters it by title and by the text of the\n                messages inside, which is possible only because the decryption happens on your device\n                — the search never leaves it.": "ການຄົ້ນຄວ້າ filtrates ມັນໂດຍລະລາຍຊື່ແລະໂດຍລະລາຍລະອຽດຂອງຄໍາສັ່ງໃນ, ເຊິ່ງເປັນທີ່ສາມາດພຽງແຕ່ສໍາລັບການ decryption ທີ່ເກີດຂຶ້ນໃນອຸປະກອນຂອງທ່ານ - ການຄົ້ນຄວ້າບໍ່ໄດ້ຂ້າງຂວາງ.",
   "The maximum is held while the run is going.": "ປະສິດທິພາບທີ່ດີທີ່ສຸດແມ່ນໄດ້ຮັບການປິ່ນປົວໃນເວລາທີ່ການເດີນທາງໄດ້.",
   "The message itself still reaches Nymbot, encrypted as always; what a ghost chat refuses is the copy that exists to bring a conversation back later. Auto-delete clears ordinary chats off your devices on a timer.": "ຄໍາຖາມຕົນເອງຍັງຈະໄປຢ້ຽມຢາມ Nymbot, encrypted ເຊັ່ນດຽວກັນໂດຍທົ່ວໄປ; ສິ່ງທີ່ການສົນທະນາ ghost ໄດ້ຕອບສະຫນອງແມ່ນການຕອບສະຫນອງທີ່ຢູ່ເພື່ອໃຫ້ການສົນທະນາຕໍ່ໄປໃນປັດຈຸບັນ. ອັດຕະໂນມັດຫຼຸດຜ່ອນການສົນທະນາປົກກະຕິຈາກອຸປະກອນຂອງທ່ານໃນ timer.",
-  "The messenger on the same key, on a domain of its own.": "ສະ ຫນູນ ສະ ຫນູນ ສະ ຫນູນ ສະ ຫນູນ ສະ ຫນູນ ສະ ຫນູນ ສະ ຫນູນ ສະ ຫນູນ ສະ ຫນູນ ສະ ຫນູນ ສະ ຫນູນ ສະ ຫນູນ ສະ ຫນູນ ສະ ຫນູນ",
+  "The messenger on the same key, on a domain of its own.": "ແອັບສົ່ງຂໍ້ຄວາມທີ່ໃຊ້ກະແຈດຽວກັນ, ຢູ່ໂດເມນຂອງຕົນເອງ.",
   "The microphone could not be started.": "ກາຕູນບໍ່ສາມາດເລີ່ມຕົ້ນ.",
   "The microphone is blocked. Allow it for this site in your browser settings, then try again.": "ດາວນ໌ໂຫລດເວັບໄຊທ໌ຂອງພວກເຮົາ",
   "The minimum.": "ອັດຕະໂນມັດ",

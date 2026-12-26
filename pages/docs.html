@@ -53,12 +53,15 @@
             <p class="legal-note" data-i18n-translated-only>This page is machine-translated for convenience. The English original is the version that applies.</p>
 
             <figure class="docs-video">
-                <video controls preload="none" playsinline
-                       poster="/images/docs/promo-poster.webp"
-                       width="1920" height="1080">
-                    <source src="/media/nymbot-promo.mp4" type="video/mp4">
-                </video>
-                <figcaption>A minute of Nymbot. Every screen is the real app.</figcaption>
+                <div class="video-frame">
+                    <video controls preload="none" playsinline
+                           poster="/images/docs/promo-thumb.webp"
+                           width="1920" height="1080">
+                        <source src="/media/nymbot-promo.mp4" type="video/mp4">
+                    </video>
+                    <button type="button" class="video-play" aria-labelledby="promoHook promoCaption"><span class="video-play-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8.2 4.9v14.2a1 1 0 0 0 1.53.85l11.3-7.1a1 1 0 0 0 0-1.7L9.73 4.05a1 1 0 0 0-1.53.85Z"></path></svg></span><span class="video-hook" id="promoHook" lang="en" dir="ltr" data-i18n-skip><span>Your AI knows who you are.</span> <span class="video-hook-turn">This one doesn&rsquo;t ask.</span></span><span class="video-time" data-i18n-skip aria-hidden="true">0:55</span></button>
+                </div>
+                <figcaption id="promoCaption">A minute of Nymbot. Every screen is the real app.</figcaption>
             </figure>
 
             <h2 id="what-nymbot-is">What is Nymbot</h2>

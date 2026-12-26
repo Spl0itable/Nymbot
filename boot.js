@@ -21,6 +21,25 @@
         if (menu) menu.querySelector('summary').focus();
     });
 
+    document.addEventListener('DOMContentLoaded', function () {
+        Array.prototype.forEach.call(document.querySelectorAll('.video-frame'), function (frame) {
+            var video = frame.querySelector('video');
+            var button = frame.querySelector('.video-play');
+            if (!video || !button) return;
+            video.controls = false;
+            video.addEventListener('play', function () {
+                video.controls = true;
+                frame.classList.add('is-playing');
+            });
+            button.addEventListener('click', function () {
+                video.controls = true;
+                var started = video.play();
+                if (started && started.catch) started.catch(function () { });
+                video.focus({ preventScroll: true });
+            });
+        });
+    });
+
     var el = document.getElementById('nym-i18n');
     if (!el) return;
 

@@ -3900,7 +3900,7 @@
   "The list is sorted by most recent activity. Search filters it by title and by the text of the\n                messages inside, which is possible only because the decryption happens on your device\n                — the search never leaves it.": "Пребарувањето го филтрира по наслов и по текстот на пораките внатре, што е можно само затоа што дешифрирањето се случува на вашиот уред – пребарувањето никогаш не го напушта.",
   "The maximum is held while the run is going.": "Максимумот се одржува додека трката продолжува.",
   "The message itself still reaches Nymbot, encrypted as always; what a ghost chat refuses is the copy that exists to bring a conversation back later. Auto-delete clears ordinary chats off your devices on a timer.": "Самата порака се уште стигнува до Nymbot, шифрирана како и секогаш; она што духот разговор одбива е копијата што постои за да се врати разговорот подоцна.",
-  "The messenger on the same key, on a domain of its own.": "Пратеник на истиот клуч, на сопствениот домен.",
+  "The messenger on the same key, on a domain of its own.": "Апликацијата за пораки со истиот клуч, на сопствен домен.",
   "The microphone could not be started.": "Микрофонот не може да се вклучи.",
   "The microphone is blocked. Allow it for Nymbot in your device settings, then try again.": "Микрофонот е блокиран. Дозволете го Nymbot во поставките на уредот, а потоа обидете се повторно.",
   "The microphone is blocked. Allow it for this site in your browser settings, then try again.": "Микрофонот е блокиран. Дозволете го овој сајт во поставките на прелистувачот, а потоа обидете се повторно.",

@@ -381,6 +381,8 @@ export function renderErrorPage(page, assets = {}, translate = () => ({})) {
 
   parts.push(`        <h1 class="nf-title"${mark(page.title)}>${esc(page.title)}</h1>`);
 
+  parts.push(`        <p class="nf-quip"${mark(page.quip)}>${esc(page.quip)}</p>`);
+
   const chat = windowArt(page.window);
   const windowOpen = `<pre class="nf-art nf-art-window" role="img" aria-label="${attr(page.label)}"`
     + `${markAttr(page.label, "aria-label")}>`;
@@ -399,8 +401,6 @@ export function renderErrorPage(page, assets = {}, translate = () => ({})) {
     parts.push(`        ${windowOpen}${chat}</pre>`);
     if (box) parts.push(`        ${box}`);
   }
-
-  parts.push(`        <p class="nf-quip"${mark(page.quip)}>${esc(page.quip)}</p>`);
 
   if (page.term) {
     // Shell text carries the skip marker; a host argument is never translated, a phrase is.
@@ -453,7 +453,7 @@ ${page.cards.map((key) => card(key, mark)).join("\n")}
 </head>
 
 <body>
-    <div class="grid-bg"></div>
+    <div class="nf-bg"></div>
     <main class="legal-page nf">
 ${parts.join("\n\n")}
     </main>

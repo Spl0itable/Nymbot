@@ -12,7 +12,6 @@ const KEEP = [
   "::selection",
   ":focus-visible",
   "footer",
-  /^\.grid-bg\b/,
   /^\.site-(brand|icon-link|footer)\b/,
   /^\.footer-(inner|top|tagline|cols|col|col-title|bottom|legal)\b/,
   /^\.hero-mark-stop-/,
@@ -23,14 +22,14 @@ const KEEP = [
   /^\.nf-/,
 ];
 
-const KEEP_KEYFRAMES = new Set(["gridMove", "nf-blink"]);
+const KEEP_KEYFRAMES = new Set(["nf-blink"]);
 
 // Renaming or deleting any of these in styles.css must fail the build.
 const REQUIRED = [
   ":root",
   "body",
   "footer",
-  ".grid-bg",
+  ".nf-bg",
   ".site-brand",
   ".site-footer",
   ".footer-cols",
@@ -88,10 +87,11 @@ function declarations(body) {
   return out.map((d) => d.trim()).filter(Boolean);
 }
 
-// Declarations referencing files are dropped, which also cuts the inlined hero SVGs from the palette.
+// Declarations referencing files are dropped; the hero art is a data URI, so it can stay.
+const INLINE_ART = /^--hero-bg-image:\s*url\("data:/;
 const withoutFiles = (body) =>
   declarations(body)
-    .filter((decl) => !decl.includes("url("))
+    .filter((decl) => !decl.includes("url(") || INLINE_ART.test(decl))
     .join(";");
 
 // `[dir='rtl']` overrides are matched as part of the rule they correct.
@@ -153,6 +153,10 @@ export async function errorStyles() {
     throw new Error(
       `styles.css no longer has ${missing.join(", ")} — the error pages are styled from it`
     );
+  }
+
+  if (kept.join("\n").split("--hero-bg-image:").length !== 3) {
+    throw new Error("styles.css no longer carries --hero-bg-image as a data URI for both color schemes");
   }
 
   const { code } = await transform(kept.join("\n"), {

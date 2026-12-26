@@ -3601,7 +3601,7 @@
   "The list is sorted by most recent activity. Search filters it by title and by the text of the\n                messages inside, which is possible only because the decryption happens on your device\n                — the search never leaves it.": "Претрага га филтрира по наслову и по тексту порука унутар, што је могуће само зато што се дешифровање дешава на вашем уређају - претрага га никада не оставља.",
   "The maximum is held while the run is going.": "Максимум се држи док се трка наставља.",
   "The messenger Nymbot is also built into.": "Poslanik Nymbot je takođe ubačen.",
-  "The messenger on the same key, on a domain of its own.": "Poslanik na istom ključu, na domenu sopstvenom.",
+  "The messenger on the same key, on a domain of its own.": "Апликација за поруке са истим кључем, на сопственом домену.",
   "The microphone could not be started.": "Mikrofon nije mogao da se pokrene.",
   "The microphone is blocked. Allow it for Nymbot in your device settings, then try again.": "Mikrofon je blokiran. Dozvolite Nymbot u podešavanjima uređaja, a zatim pokušajte ponovo.",
   "The microphone is blocked. Allow it for this site in your browser settings, then try again.": "Микрофон је блокиран. Дозволите га за овај сајт у подешавањима прегледача, а затим покушајте поново.",

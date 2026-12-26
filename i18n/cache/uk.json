@@ -3891,7 +3891,7 @@
   "The list is sorted by most recent activity. Search filters it by title and by the text of the\n                messages inside, which is possible only because the decryption happens on your device\n                — the search never leaves it.": "Пошук фільтрує його за заголовком і за текстом повідомлень всередині, що можливо тільки тому, що розшифровка відбувається на вашому пристрої - пошук ніколи не залишає його.",
   "The maximum is held while the run is going.": "Максимум тримається, поки біг триває.",
   "The message itself still reaches Nymbot, encrypted as always; what a ghost chat refuses is the copy that exists to bring a conversation back later. Auto-delete clears ordinary chats off your devices on a timer.": "Саме повідомлення все ще досягає Nymbot, зашифрованого як завжди; те, що привид чат відмовляється, це копія, яка існує, щоб повернути розмову пізніше.",
-  "The messenger on the same key, on a domain of its own.": "Посланник Аллаха (мир йому і благословення Аллаха) на одному і тому ж ключі.",
+  "The messenger on the same key, on a domain of its own.": "Месенджер із тим самим ключем, на власному домені.",
   "The microphone could not be started.": "Мікрофон не можна було запустити.",
   "The microphone is blocked. Allow it for Nymbot in your device settings, then try again.": "Мікрофон заблокований. Дозвольте Nymbot в налаштуваннях пристрою, а потім спробуйте ще раз.",
   "The microphone is blocked. Allow it for this site in your browser settings, then try again.": "Мікрофон заблокований. Дозвольте для цього сайту в налаштуваннях вашого браузера, а потім спробуйте ще раз.",

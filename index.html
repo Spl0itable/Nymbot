@@ -200,13 +200,22 @@
         </div>
         <div class="showcase-stage" data-reveal>
             <div class="showcase-tabs" role="tablist" aria-label="The app">
-                <button type="button" class="showcase-tab is-active" role="tab" id="showTab-chat" aria-controls="show-chat" aria-selected="true">Chat</button>
+                <button type="button" class="showcase-tab is-active" role="tab" id="showTab-video" aria-controls="show-video" aria-selected="true">Video</button>
+                <button type="button" class="showcase-tab" role="tab" id="showTab-chat" aria-controls="show-chat" aria-selected="false">Chat</button>
                 <button type="button" class="showcase-tab" role="tab" id="showTab-code" aria-controls="show-code" aria-selected="false">Code</button>
                 <button type="button" class="showcase-tab" role="tab" id="showTab-artifact" aria-controls="show-artifact" aria-selected="false">Artifacts</button>
                 <button type="button" class="showcase-tab" role="tab" id="showTab-models" aria-controls="show-models" aria-selected="false">Models</button>
-                <button type="button" class="showcase-tab" role="tab" id="showTab-video" aria-controls="show-video" aria-selected="false">Video</button>
             </div>
-            <figure class="showcase-panel is-active" id="show-chat" role="tabpanel" aria-labelledby="showTab-chat">
+            <figure class="showcase-panel is-active" id="show-video" role="tabpanel" aria-labelledby="showTab-video">
+                <div class="showcase-window video-frame">
+                    <video controls preload="none" playsinline poster="/images/docs/promo-thumb.webp" width="1920" height="1080">
+                        <source src="/media/nymbot-promo.mp4" type="video/mp4">
+                    </video>
+                    <button type="button" class="video-play" aria-labelledby="promoHook promoCaption"><span class="video-play-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8.2 4.9v14.2a1 1 0 0 0 1.53.85l11.3-7.1a1 1 0 0 0 0-1.7L9.73 4.05a1 1 0 0 0-1.53.85Z"></path></svg></span><span class="video-hook" id="promoHook" lang="en" dir="ltr" data-i18n-skip><span>Your AI knows who you are.</span> <span class="video-hook-turn">This one doesn&rsquo;t ask.</span></span><span class="video-time" data-i18n-skip aria-hidden="true">0:55</span></button>
+                </div>
+                <figcaption id="promoCaption">A minute of Nymbot. Every screen is the real app.</figcaption>
+            </figure>
+            <figure class="showcase-panel" id="show-chat" role="tabpanel" aria-labelledby="showTab-chat">
                 <div class="showcase-window">
                     <div class="window-bar" aria-hidden="true"><span class="window-dots"><i></i><i></i><i></i></span><code class="window-title">nymbot.ai/app</code></div>
                     <picture>
@@ -253,14 +262,6 @@
                     </picture>
                 </div>
                 <figcaption>Choose the model for a chat, and see roughly what a reply will cost before you send it.</figcaption>
-            </figure>
-            <figure class="showcase-panel" id="show-video" role="tabpanel" aria-labelledby="showTab-video">
-                <div class="showcase-window">
-                    <video controls preload="none" playsinline poster="/images/docs/promo-poster.webp" width="1920" height="1080">
-                        <source src="/media/nymbot-promo.mp4" type="video/mp4">
-                    </video>
-                </div>
-                <figcaption>A minute of Nymbot. Every screen is the real app.</figcaption>
             </figure>
         </div>
     </section>

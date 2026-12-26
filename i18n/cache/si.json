@@ -3852,7 +3852,7 @@
   "The list is sorted by most recent activity. Search filters it by title and by the text of the\n                messages inside, which is possible only because the decryption happens on your device\n                — the search never leaves it.": "මෙම ලැයිස්තුව පසුගිය ක්රියාකාරීත්වය අනුව සකස් කර ඇත. සෙවුම් එය මාතෘකාව හා ඇතුළත පණිවිඩයේ teks අනුව ෆිල්ටර් කරයි, එය හැකි වන්නේ ඔබේ උපාංගය මත විවෘත කිරීම නිසා පමණි - සෙවුම් එය කවදාවත් අතහැර නොලැබේ.",
   "The maximum is held while the run is going.": "තරඟය දිගු වන තුරු උපරිම ප් රමාණය තබා ඇත.",
   "The message itself still reaches Nymbot, encrypted as always; what a ghost chat refuses is the copy that exists to bring a conversation back later. Auto-delete clears ordinary chats off your devices on a timer.": "පණිවිඩයම තවමත් Nymbot වෙත ළඟා වේ, සෑම විටම සංකීර්ණ වේ; ආත්ම චැට් ප්රතික්ෂේප කරන දේ පසුකාලීන සංවාදයක් නැවත ගෙන යාම සඳහා පවතින පිටපතයි.",
-  "The messenger on the same key, on a domain of its own.": "ඔබේ නාම යෝජනා (අදාල ලින්ක් ද සහිතව) කොමෙන්ටු තීරයේ සඳහන් කරන්න.",
+  "The messenger on the same key, on a domain of its own.": "එම යතුරම භාවිත කරන පණිවිඩ යෙදුම, එහිම වසමක.",
   "The microphone could not be started.": "මයික්රොෆෝනය ආරම්භ කළ නොහැක.",
   "The microphone is blocked. Allow it for Nymbot in your device settings, then try again.": "ඔබගේ ජංගම දුරකථනය මයික්රොෆෝනය තහනම් කර ඇත.ඔබගේ ජංගම දුරකථනයේ සැකසුම් වලදී Nymbot සඳහා ඉඩ දෙන්න, ඉන්පසු නැවත උත්සාහ කරන්න.",
   "The microphone is blocked. Allow it for this site in your browser settings, then try again.": "ඔබගේ මයික්රොෆෝනය බාගත කර ඇත.ඔබගේ බ්රවුසරයේ සැකසුම් වලදී මෙම වෙබ් අඩවියට ඉඩ දෙන්න, පසුව නැවත උත්සාහ කරන්න.",

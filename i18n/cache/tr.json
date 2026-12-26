@@ -3876,7 +3876,7 @@
   "The list is sorted by most recent activity. Search filters it by title and by the text of the\n                messages inside, which is possible only because the decryption happens on your device\n                — the search never leaves it.": "Arama, içindeki mesajların başlığı ve metniyle filtrelenir, bu sadece şifre çözme cihazınızda gerçekleştiği için mümkündür - arama asla bırakmaz.",
   "The maximum is held while the run is going.": "Koşmaya devam ederken maksimum tutuluyor.",
   "The message itself still reaches Nymbot, encrypted as always; what a ghost chat refuses is the copy that exists to bring a conversation back later. Auto-delete clears ordinary chats off your devices on a timer.": "Mesaj kendisi hala her zaman olduğu gibi şifrelenmiş Nymbot'a ulaşır; bir hayalet sohbetinin reddettiği şey, daha sonra bir konuşmayı geri getirmek için var olan kopyadır.",
-  "The messenger on the same key, on a domain of its own.": "Peygamber Efendimiz (s.a.v) kendine ait bir alan üzerinde",
+  "The messenger on the same key, on a domain of its own.": "Aynı anahtarla çalışan mesajlaşma uygulaması, kendi alan adında.",
   "The microphone could not be started.": "Mikrofonun açılması mümkün değildi.",
   "The microphone is blocked. Allow it for Nymbot in your device settings, then try again.": "Mikrofon kilitlendi. Cihazınızın ayarlarında Nymbot'a izin verin ve daha sonra tekrar deneyin.",
   "The microphone is blocked. Allow it for this site in your browser settings, then try again.": "Mikrofon engellenmiştir. tarayıcınızın ayarlarında bu siteye izin verin ve daha sonra tekrar deneyin.",

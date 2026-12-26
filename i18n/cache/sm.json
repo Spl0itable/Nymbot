@@ -4117,7 +4117,7 @@
   "The maximum is held while the run is going.": "O le tulaga maualuga o loʻo taofia a o faʻasolo le faʻatauga.",
   "The message itself still reaches Nymbot, encrypted as always; what a ghost chat refuses is the copy that exists to bring a conversation back later. Auto-delete clears ordinary chats off your devices on a timer.": "O le feau lava ia e o'o atu i Nymbot, ua fa'ataga pei o taimi uma; o le mea e lē taliaina ai e le ghost chat, o le kopi lea e iai e fa'afo'i ai se talanoaga i se taimi mulimuli ane. O le auto-delete e aveese ai talanoaga masani mai au masini i se taimi fa'atulagaina.",
   "The messenger Nymbot is also built into.": "O le feau Nymbot o lo'o iai fo'i i totonu.",
-  "The messenger on the same key, on a domain of its own.": "O le nu'uaga i le mita lava e tasi, i se vaega faapitoa lava a ia.",
+  "The messenger on the same key, on a domain of its own.": "The messenger on the same key, on a domain of its own.",
   "The microphone could not be started.": "E lē mafai ona amata le mitifoni.",
   "The microphone is blocked. Allow it for Nymbot in your device settings, then try again.": "Ua tapuni le masini fa'alogo. Fa'atagaina le Nymbot i totonu o au fa'atulagaga o le masini, ona toe taumafai ai.",
   "The microphone is blocked. Allow it for this site in your browser settings, then try again.": "Ua tapuni le microphone. Fa'atagain mo lenei upega tafa'ilagi i au fa'atulagaga o le browser, ona toe taumafai lea.",
