@@ -123,7 +123,7 @@
                 <strong>Discard</strong> throws them away. Applying costs nothing.</p>
 
             <h2 id="task-branches">A branch for each task</h2>
-            <p>With <strong>Each task gets its own branch</strong> on, which it is for every repository
+            <p>With <strong>Each job gets its own branch</strong> on, which it is for every repository
                 unless you turn it off, a task that writes commits to a branch of its own, named
                 <code>nymbot/</code> and a short id. Nymbot makes it from the head of the working branch
                 when the task makes its first commit, so a task that only reads makes no branch at all.
@@ -162,6 +162,27 @@
             <p>Turn the option off to commit straight to the working branch. A task then has the
                 repository to itself, and a second one on the same branch only reads it until the first
                 has finished. Older versions of the app work that way too.</p>
+
+            <h2 id="plan-first">Seeing the plan first</h2>
+            <p>With <strong>Plan first, then approve</strong> on, Nymbot shows you what it will do and which files
+                it will touch, and changes nothing until you answer. You can approve the plan, edit its steps,
+                send it back with a note, or reject it. A plan nobody answers within 24 hours stops the task.</p>
+            <p>Set it for one chat under <strong>Permissions</strong> in the chat's menu, or for all of them under
+                Standing permissions in Settings: never, when the task can change things, or for every task that
+                uses tools. The same place decides whether read-only tool calls and server runs may go ahead
+                without asking. Anything that deletes, pushes, or could cost more than the reply holds always
+                asks.</p>
+
+            <h2 id="watching-prs">Watching a pull request</h2>
+            <p>When a task opens a pull request, Nymbot can watch it and post in the chat when its checks fail,
+                when a reviewer comments, and when it is merged or closed, even while the app is closed. That is
+                on unless you turn it off, in Settings or for one repository, and <strong>Watch PR</strong> under
+                a reply does it by hand. You can watch up to five at a time.</p>
+            <p>When something fails or a reviewer comments, Nymbot offers to fix it. You can have it start on its
+                own instead, or not offer at all. A fix run works on the pull request's branch, spends no more
+                than the credits you set for one, and runs at most three times for each pull request.</p>
+            <p>To watch, Nymbot's server keeps that repository's token sealed for up to 7 days and only reads
+                from the forge with it. Pull requests cannot be watched from an anonymous chat.</p>
 
             <h2 id="undo">Undoing what a run changed</h2>
             <p>A reply that wrote to your repository says what it touched: the repository, the branch, and
@@ -209,7 +230,8 @@
                     the reply you asked for, unless you have set a budget.</p>
             </div>
             <p>Normally your device sends each leg, so a task only carries on while the app is open. With
-                <a href="/docs/chats/#background">background runs</a> turned on, the server sends the next
+                <a href="/docs/chats/#background">background runs</a> on, which they are for repository tasks
+                unless you turn them off, the server sends the next
                 legs itself while the app is closed, within the same budget, at most 40 legs and 6 hours,
                 and tells you once when the task is done. To do that it keeps the repository token sealed
                 with a key only it holds while the task is working, and deletes it when the task ends and

@@ -2,7 +2,7 @@
     'use strict';
 
     const P = window.NymbotConfig.storagePrefix;
-    const NAMES = ['identity', 'signer', 'anon', 'anonStopped', 'anonChats', 'anon_balances', 'chan:live', 'repos', 'connectors', 'shares', 'giftCodes', 'pendingInvoices', 'skills'];
+    const NAMES = ['identity', 'signer', 'anon', 'anonStopped', 'anonChats', 'anon_balances', 'chan:live', 'repos', 'connectors', 'shares', 'giftCodes', 'nwc', 'ecash', 'pendingInvoices', 'skills'];
     const PREFIX = 'enc:v1:';
     const CHECK = 'nymbot-vault-ok';
     const ROUNDS = 310000;
@@ -247,6 +247,24 @@
         },
 
         settled() { return this._chain; },
+
+        async pull(name) {
+            await this._chain;
+            const key = this._key;
+            if (!key || !this._mem) return;
+            const raw = getRaw(P + name);
+            if (raw == null) { this._mem.delete(name); return; }
+            const text = sealed(raw) ? await open(key, raw) : raw;
+            if (this._key === key && this._mem) this._mem.set(name, text);
+        },
+
+        async saved(name) {
+            await this._chain;
+            const raw = getRaw(P + name);
+            const held = this._mem && this._mem.has(name) ? this._mem.get(name) : null;
+            if (raw == null || held == null) return raw == null && held == null;
+            try { return (sealed(raw) ? await open(this._key, raw) : raw) === held; } catch (_) { return false; }
+        },
 
         async _verified(passphrase) {
             const salt = getRaw(SALT);

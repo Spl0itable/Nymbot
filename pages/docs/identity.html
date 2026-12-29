@@ -55,19 +55,24 @@
             <p>Your identity is a Nostr keypair. The public half (an <code>npub</code>) is what the service
                 knows you by; the private half (an <code>nsec</code>) stays on your device and signs on your
                 behalf.</p>
-            <p>Your nym &mdash; the display name you picked &mdash; is decoration. The four characters after
-                it are derived from your public key, and they are the part that actually distinguishes one
-                <code>alice</code> from another.</p>
+            <p>Your nickname is decoration. Until you set one the app shows a name made from your public key,
+                and only you see either: a nickname syncs between your devices encrypted, and is never
+                published or sent to the model. What identifies you is the key.</p>
             <div class="docs-note is-warning">
                 <span class="docs-note-label">Back it up</span>
                 <p>Nobody can reissue your key. Lose it and you lose your history and any credits on it.
-                    Copy the <code>nsec</code> somewhere offline the first day you use the app.</p>
+                    Copy the <code>nsec</code> somewhere offline the first day you use the app, or
+                    <a href="#key-backup">keep an encrypted backup</a>.</p>
             </div>
 
             <h2 id="signing-in">Ways to sign in</h2>
             <ul>
-                <li><strong>Generate one.</strong> The default on a fresh install.</li>
-                <li><strong>Paste an <code>nsec</code>.</strong> Brings an existing identity &mdash; from
+                <li><strong>Create a key.</strong> One press, and the key is made on your device.</li>
+                <li><strong>Continue with Google, Apple or a passkey</strong>, where your device offers them.
+                    The key is still made on your device; they only
+                    <a href="#key-backup">hold an encrypted copy of it</a>, so you can sign in again
+                    elsewhere.</li>
+                <li><strong>Paste an <code>nsec</code></strong>, under <strong>I already have one</strong>. Brings an existing identity &mdash; from
                     <a href="https://nymchat.app">Nymchat</a> or any other Nostr app &mdash; with its
                     credits and its Nymbot history.</li>
                 <li><strong>A browser extension</strong> (NIP-07). The key stays in the extension and never
@@ -97,6 +102,26 @@
                 <a href="/docs/anonymous/">Anonymous mode</a> still uses its own throwaway key, never the
                 signer.</p>
 
+            <h2 id="key-backup">Backing up your key</h2>
+            <p>Besides writing down the <code>nsec</code>, you can keep an encrypted copy that brings the key
+                back on another device. Set one up in <strong>Identity</strong>, or when you sign in. Which
+                ones you see depends on your device and browser.</p>
+            <ul>
+                <li><strong>Google or Apple.</strong> Your key and your post-quantum recovery code are encrypted
+                    on your device with a PIN of 4 to 8 digits that you choose, and the encrypted copy goes to a
+                    hidden app folder in your Google Drive or to your iCloud. Neither company can read it without
+                    the PIN, and it never reaches our servers.</li>
+                <li><strong>A passkey.</strong> No PIN to remember: the passkey protects the copy, which is kept
+                    on Nostr relays under a separate key that is not linked to your account. Only your passkey can
+                    find it and open it.</li>
+            </ul>
+            <p>On the other device, choose the same button on the sign-in screen, enter the PIN or confirm the
+                passkey, and you are signed in. The same backups work in
+                <a href="https://nymchat.app">Nymchat</a>. If you link a new post-quantum recovery code
+                later, back up again.</p>
+            <p>Google and Apple do not learn what you do in Nymbot, but whoever has both your Google or Apple
+                account and your PIN has your key, so pick a PIN nobody would guess.</p>
+
             <h2 id="encryption-at-rest">Identity encryption</h2>
             <p>Optional, and off until you turn it on from the <strong>Identity</strong> sheet. With it
                 on, the secrets Nymbot keeps on the device are encrypted, so they cannot be read out of the
@@ -106,7 +131,10 @@
                 <li>the <a href="/docs/anonymous/">Anonymous Mode</a> throwaway key and its vouchers,</li>
                 <li>your <a href="/docs/git/#token-safety">repository</a> and
                     <a href="/docs/connectors/#secrets">connector</a> tokens,</li>
-                <li>the keys to chats you <a href="/docs/chats/#sharing">shared by link</a>,</li>
+                <li>the keys to chats you <a href="/docs/chats/#sharing">shared by link</a>, and the codes of gifts
+                    you made,</li>
+                <li>your <a href="/docs/credits/#wallet">linked wallet and ecash pocket</a>,</li>
+                <li>your saved skills,</li>
                 <li>and, in the Android and iOS app, the keys used to upload pictures.</li>
             </ul>
             <p>Nymbot then opens on an unlock screen, and nothing loads, syncs or sends until you unlock it.
@@ -143,12 +171,14 @@
             <h2 id="synced-settings">What syncs between your devices</h2>
             <p>Your settings travel between the devices you sign in on inside a record that is end-to-end
                 encrypted with your own key, so the server stores a sealed copy it cannot read. That includes
-                your workspaces, bots, memory, saved prompts, schedules and folders, and your repository and
-                connector tokens, so a chat that uses them works on a new device without setting them up
+                your workspaces, bots, memory, saved prompts, skills, schedules and folders, your
+                <a href="/docs/credits/#wallet">linked Lightning wallet</a>, and your repository and connector
+                tokens, so a chat that uses them works on a new device without setting them up
                 again.</p>
             <p>When a token was changed on two devices, the newer change wins, so disconnecting a repository
                 on one device clears its token on the others. Removing a connector removes it everywhere.</p>
-            <p>What stays on each device is how you unlock identity encryption, and anything in a
+            <p>What stays on each device is how you unlock identity encryption, the money in an
+                <a href="/docs/credits/#wallet">ecash pocket</a>, and anything in a
                 <a href="/docs/chats/#ghost-mode">ghost chat</a>.</p>
 
             <h2 id="panic">Deleting your account</h2>

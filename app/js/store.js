@@ -181,7 +181,7 @@
         }
     }
 
-    const QUIET = /^(?:draft_|thread_|sync_|free_|view_|chan:|runs_inflight$)/;
+    const QUIET = /^(?:draft_|thread_|sync_|free_|view_|chan:|runs_inflight$|ecash$)/;
     const watchers = [];
 
     // Applying server data is not a local change; without this the sync fed itself.

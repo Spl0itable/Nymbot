@@ -221,6 +221,21 @@ class Store {
   Future<List<McpConnector>> connectors() async =>
       McpConnector.decodeList(await vault.read('connectors'));
 
+  Future<Map<String, dynamic>?> walletLink() async {
+    final raw = await vault.read('nwc');
+    if (raw == null) return null;
+    try {
+      final j = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final at = j['at'];
+      return at is int && at > 0 ? {'uri': '${j['uri'] ?? ''}', 'name': '${j['name'] ?? ''}', 'at': at} : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveWalletLink(Map<String, dynamic> row) =>
+      _watched(vault.write('nwc', jsonEncode(row)));
+
   Future<void> saveConnectors(List<McpConnector> list) => _watched(vault.write(
       'connectors', McpConnector.encodeList(list.take(40).toList())));
 

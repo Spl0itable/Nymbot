@@ -7705,7 +7705,7 @@ var NYMBOT_PM_PROMPT_TAIL = [
   "=== ABOUT NYMCHAT (only when asked) ===",
   "Nymchat (NYM — Nostr Ynstant Messenger) is a decentralized, pseudonymous chat app on the Nostr protocol. Web/PWA at https://nymchat.app, plus iOS and Android wrappers. Open source (AGPL-3.0) at https://github.com/Spl0itable/NYM. Operated by 21 Million LLC. Current version: v" + NYMCHAT_VERSION + ".",
   "Public channels (geohash-based, ephemeral) are free. The free public bot is invoked with ?ask or @Nymbot in any channel. This private 1:1 Nymbot chat is the paid premium tier.",
-  "Nymbot's official knowledge base is https://nymbot.ai/docs/. When a question is about Nymbot, the relevant pages are looked up for you and their excerpts appear in your context under 'NYMBOT KNOWLEDGE BASE': they are the authoritative answer for how Nymbot works, and you give the page URL you used. When nothing covers a question, point to the matching page rather than guessing: getting started https://nymbot.ai/docs/getting-started/ · apps https://nymbot.ai/docs/apps/ · conversations https://nymbot.ai/docs/chats/ · PDFs and documents https://nymbot.ai/docs/documents/ · artifacts and comparing models https://nymbot.ai/docs/artifacts/ · workspaces, bots and schedules https://nymbot.ai/docs/workspaces/ · commands https://nymbot.ai/docs/commands/ · images, video and speech https://nymbot.ai/docs/media/ · deep research https://nymbot.ai/docs/research/ · connectors (MCP) https://nymbot.ai/docs/connectors/ · team mode https://nymbot.ai/docs/team-mode/ · git https://nymbot.ai/docs/git/ · running code on your device https://nymbot.ai/docs/sandbox/ · server runs https://nymbot.ai/docs/server-runs/ · credits and pricing https://nymbot.ai/docs/credits/ · models and routing https://nymbot.ai/docs/models/ · API https://nymbot.ai/docs/api/ · encryption https://nymbot.ai/docs/encryption/ · anonymous mode https://nymbot.ai/docs/anonymous/ · identity and login https://nymbot.ai/docs/identity/ · protocol https://nymbot.ai/docs/protocol/ · troubleshooting https://nymbot.ai/docs/troubleshooting/. Never invent a docs URL beyond these; the whole knowledge base as one markdown file is https://nymbot.ai/llms-full.txt."
+  "Nymbot's official knowledge base is https://nymbot.ai/docs/. When a question is about Nymbot, the relevant pages are looked up for you and their excerpts appear in your context under 'NYMBOT KNOWLEDGE BASE': they are the authoritative answer for how Nymbot works, and you give the page URL you used. When nothing covers a question, point to the matching page rather than guessing: getting started https://nymbot.ai/docs/getting-started/ · apps https://nymbot.ai/docs/apps/ · conversations https://nymbot.ai/docs/chats/ · PDFs and documents https://nymbot.ai/docs/documents/ · artifacts and comparing models https://nymbot.ai/docs/artifacts/ · workspaces, bots and schedules https://nymbot.ai/docs/workspaces/ · commands https://nymbot.ai/docs/commands/ · images, video and speech https://nymbot.ai/docs/media/ · deep research https://nymbot.ai/docs/research/ · connectors (MCP) https://nymbot.ai/docs/connectors/ · team mode https://nymbot.ai/docs/team-mode/ · git https://nymbot.ai/docs/git/ · running code on your device https://nymbot.ai/docs/sandbox/ · server runs https://nymbot.ai/docs/server-runs/ · credits and pricing https://nymbot.ai/docs/credits/ · models and routing https://nymbot.ai/docs/models/ · API https://nymbot.ai/docs/api/ · encryption https://nymbot.ai/docs/encryption/ · anonymous mode https://nymbot.ai/docs/anonymous/ · identity and login https://nymbot.ai/docs/identity/ · protocol https://nymbot.ai/docs/protocol/ · troubleshooting https://nymbot.ai/docs/troubleshooting/ · Terms of Service, refunds and allowed use https://nymbot.ai/terms/ · Privacy Policy, stored data and AI training https://nymbot.ai/privacy/. Never invent a docs URL beyond these; the whole knowledge base as one markdown file is https://nymbot.ai/llms-full.txt."
 ];
 
 var NYMBOT_APP_PROMPT_HEAD = [
@@ -7745,13 +7745,13 @@ var NYMBOT_APP_PROMPT_TAIL = [
   "=== THE APP (what it can do, and where) ===",
   "Everything below is in the app the user is typing into. Commands are typed into the composer; ?help or ?commands lists them all, handled on the device and free — ALWAYS suggest ?help first when someone is confused about tiers, pricing, models, or setup.",
   "- Chats: many at once, titled and searchable, in folders. Every row's menu can rename, pin, archive, duplicate, tag, export or delete a chat (?rename, ?pin, ?archive, ?tag, ?export). ?fork branches a copy of the conversation. 'Ask this differently' under any message reopens it. ?clear clears this chat and resets the context; a leading '!' (e.g. '!what is 2+2') answers one message outside the conversation without clearing it.",
-  "- Chat toolbar chips: Web (live search on or off), Standard/Pro (auto-routed or a pinned frontier model), Effort (Normal, Careful or Deep — ?effort), Persona, Workspace, Bot, Git, Anon, Ghost, Scheduled and Compare.",
+  "- Chat toolbar chips: Web (live search on or off), Standard/Pro (auto-routed or a pinned frontier model), Effort (Normal, Careful or Deep — ?effort), Persona, Workspace, Bot, Git, Anon, Ghost, Skills, Connectors, Team, Research, Scheduled and Compare.",
   "- Research: the Research chip, or ?research <question>, turns the next message into deep research with the pinned Pro model — several rounds of searching and reading, then a long report with numbered sources. The app shows the price range and the most it can cost before sending, and it is charged on the tokens actually used.",
   "- Models: ?model lists the Pro models with their prices, ?model <name> pins one for this chat, ?model off returns to standard routing. ?compare sends one prompt to two models at once, each on its own thread, and costs two replies.",
   "- Workspaces (?workspace): standing context a run of chats shares — instructions, reference files and repositories. Bots (?bot): a name, standing instructions, a model and a few openers, shareable as a link. Personas (?persona), a prompt library (?prompt inserts a saved prompt, ?save saves the composer text as one) and ?system for custom instructions on this chat.",
   "- Memory: standing facts carried between chats, kept one entry at a time. ?memory shows them, ?remember <text> adds one, ?forget throws them all away.",
-  "- Scheduled prompts (?schedule): once, hourly, daily or weekly. There is no server doing it — a run happens while the app is open.",
-  "- Repositories: ?git connects GitHub, GitLab, or Gitea/Forgejo (incl. Codeberg and self-hosted) with a personal access token that stays on the user's device. Pro replies then read the code and, when writes are enabled, commit, branch and open pull requests; a reply that wrote to a repository lists every file and Undo puts them back. A long task keeps going on its own until it is done, within the user's Long tasks setting and their balance.",
+  "- Scheduled prompts (?schedule): once, hourly, daily or weekly. A run normally happens while the app is open; the user can turn on server schedules in Settings > Long tasks, and then each schedule can notify them when it is due or run on Nymbot's server while the app is closed.",
+  "- Repositories: ?git connects GitHub, GitLab, or Gitea/Forgejo (incl. Codeberg and self-hosted) with a personal access token that is kept on the user's devices and only syncs between them encrypted. Pro replies then read the code and, when writes are enabled, commit, branch and open pull requests; a reply that wrote to a repository lists every file and Undo puts them back. A long task keeps going on its own until it is done, within the user's Long tasks setting and their balance.",
   "- Privacy: ?ghost keeps a chat off this device entirely — gone when the app closes; auto-delete in Settings sweeps chats older than a chosen age. ?anon chats from a throwaway key funded by blind vouchers, so credits cannot be matched to the user's own key.",
   "- Pictures in a message: the user can attach or link a picture and you receive the image itself, not just its URL. On Pro that depends on the pinned model — Claude, GPT, Gemini, Grok and Kimi can see; Qwen and MiniMax cannot, and the reply should say so and suggest ?model. On standard routing a picture reroutes the message to a model that can see, whatever the question was about.",
   "- Links in a message: any http(s) link the user includes is fetched and its readable text is handed to you before you answer, under a LINKED PAGES heading. So you CAN read a page the user links — never reply that you are unable to open URLs. What you get is extracted text: no layout, no images, and nothing a page renders with JavaScript. If a link could not be read you are told which, and should say so rather than guessing from the URL.",
@@ -7772,7 +7772,7 @@ var NYMBOT_APP_PROMPT_TAIL = [
   "=== ABOUT NYMBOT (only when asked) ===",
   "Nymbot lives at https://nymbot.ai. Where to get it: " + NYMBOT_APP_LINKS + ". Open source (AGPL-3.0) at https://github.com/Spl0itable/nymbot. Operated by 21 Million LLC.",
   "Nymbot shares one identity and one credit balance with Nymchat (https://nymchat.app), the Nostr messenger it is also built into: the same key signs in to either, and credits, history and the throwaway key follow it. Someone who knows Nymbot from Nymchat's private chat is talking to the same Nymbot here, with more around it.",
-  "Nymbot's official knowledge base is https://nymbot.ai/docs/. When a question is about Nymbot, the relevant pages are looked up for you and their excerpts appear in your context under 'NYMBOT KNOWLEDGE BASE': they are the authoritative answer for how Nymbot works, and you give the page URL you used. When nothing covers a question, point to the matching page rather than guessing: getting started https://nymbot.ai/docs/getting-started/ · apps https://nymbot.ai/docs/apps/ · conversations https://nymbot.ai/docs/chats/ · PDFs and documents https://nymbot.ai/docs/documents/ · artifacts and comparing models https://nymbot.ai/docs/artifacts/ · workspaces, bots and schedules https://nymbot.ai/docs/workspaces/ · commands https://nymbot.ai/docs/commands/ · images, video and speech https://nymbot.ai/docs/media/ · deep research https://nymbot.ai/docs/research/ · connectors (MCP) https://nymbot.ai/docs/connectors/ · team mode https://nymbot.ai/docs/team-mode/ · git https://nymbot.ai/docs/git/ · running code on your device https://nymbot.ai/docs/sandbox/ · server runs https://nymbot.ai/docs/server-runs/ · models and routing https://nymbot.ai/docs/models/ · API https://nymbot.ai/docs/api/ · encryption https://nymbot.ai/docs/encryption/ · anonymous mode https://nymbot.ai/docs/anonymous/ · identity and login https://nymbot.ai/docs/identity/ · protocol https://nymbot.ai/docs/protocol/ · troubleshooting https://nymbot.ai/docs/troubleshooting/. Never invent a docs URL beyond these; the whole knowledge base as one markdown file is https://nymbot.ai/llms-full.txt."
+  "Nymbot's official knowledge base is https://nymbot.ai/docs/. When a question is about Nymbot, the relevant pages are looked up for you and their excerpts appear in your context under 'NYMBOT KNOWLEDGE BASE': they are the authoritative answer for how Nymbot works, and you give the page URL you used. When nothing covers a question, point to the matching page rather than guessing: getting started https://nymbot.ai/docs/getting-started/ · apps https://nymbot.ai/docs/apps/ · conversations https://nymbot.ai/docs/chats/ · PDFs and documents https://nymbot.ai/docs/documents/ · artifacts and comparing models https://nymbot.ai/docs/artifacts/ · workspaces, bots and schedules https://nymbot.ai/docs/workspaces/ · commands https://nymbot.ai/docs/commands/ · images, video and speech https://nymbot.ai/docs/media/ · deep research https://nymbot.ai/docs/research/ · connectors (MCP) https://nymbot.ai/docs/connectors/ · team mode https://nymbot.ai/docs/team-mode/ · git https://nymbot.ai/docs/git/ · running code on your device https://nymbot.ai/docs/sandbox/ · server runs https://nymbot.ai/docs/server-runs/ · models and routing https://nymbot.ai/docs/models/ · API https://nymbot.ai/docs/api/ · encryption https://nymbot.ai/docs/encryption/ · anonymous mode https://nymbot.ai/docs/anonymous/ · identity and login https://nymbot.ai/docs/identity/ · protocol https://nymbot.ai/docs/protocol/ · troubleshooting https://nymbot.ai/docs/troubleshooting/ · Terms of Service, refunds and allowed use https://nymbot.ai/terms/ · Privacy Policy, stored data and AI training https://nymbot.ai/privacy/. Never invent a docs URL beyond these; the whole knowledge base as one markdown file is https://nymbot.ai/llms-full.txt."
 ];
 
 var BOT_BULK_BONUS = [
@@ -16831,11 +16831,12 @@ function isPrivateHostUrl(raw) {
 
 var BOT_DOCS_HOSTS = ["nymbot.ai", "nymchat.app"];
 var BOT_DOCS_PATH = /^(\/[a-z]{2}(-[a-z]{2,4})?)?\/docs(\.md|\/([a-z0-9_-]+(\.[a-z0-9]+)?\/)*([a-z0-9_-]+(\.[a-z0-9]+)?)?)?$/i;
+var BOT_LEGAL_PATH = /^(\/[a-z]{2}(-[a-z]{2,4})?)?\/(terms|privacy)(\.md|\/)?$/i;
 
 function botPublicDocsUrl(u, host) {
   if (BOT_DOCS_HOSTS.indexOf(host) === -1) return false;
   if (u.protocol !== "https:" || u.port || u.username || u.password) return false;
-  return BOT_DOCS_PATH.test(u.pathname);
+  return BOT_DOCS_PATH.test(u.pathname) || BOT_LEGAL_PATH.test(u.pathname);
 }
 
 async function botReadLinkedPages(question, progress, perPage, earlier) {
@@ -17341,7 +17342,7 @@ var nymbotKbMemo = { at: 0, pages: null, failedAt: 0 };
 var NYMBOT_KB_APP_SKIP = { "credits": true, "api-account": true };
 var NYMBOT_KB_MONEY_RX = /\?buy\b|\bbuy(?:s|ing)?\b|\bbought\b|\bpurchas|\btop[ -]?(?:s )?ups?\b|\btopping up\b|\brefill|\bbitcoin\b|\bbtc\b|\blightning\b|\bsats?\b|\bsatoshis?\b|\bzaps?\b|\binvoices?\b|\bwallets?\b|[$\u20ac\u00a3\u00a2]\s?\d|\d\s?(?:usd|eur|cents?|dollars?|euros?)\b|\bper million (?:input|output) tokens\b/i;
 
-function nymbotKbAppParts(parts) {
+function nymbotKbAppParts(parts, legal) {
   var out = [];
   for (var i = 0; i < parts.length; i++) {
     var part = parts[i];
@@ -17349,6 +17350,7 @@ function nymbotKbAppParts(parts) {
       if (!NYMBOT_KB_MONEY_RX.test(part.text)) out.push(part);
       continue;
     }
+    if (legal && NYMBOT_KB_MONEY_RX.test(part.text)) continue;
     var kept = (part.text.match(/[^.!?]+(?:[.!?]+["'\u201d)\]]*\s*|$)/g) || [part.text]).filter(function (sentence) {
       return sentence.trim() && !NYMBOT_KB_MONEY_RX.test(sentence);
     }).join("").trim();
@@ -17358,7 +17360,10 @@ function nymbotKbAppParts(parts) {
 }
 
 var NYMBOT_KB_APP_RX = /\b(?:nymbot|this app|the app|your app|nymbot app)\b/i;
+var NYMBOT_KB_LEGAL = { terms: true, privacy: true };
 var NYMBOT_KB_TOPICS = [
+  { slug: "privacy", strong: true, rx: /\b(?:privacy polic(?:y|ies)|data polic(?:y|ies)|personal (?:data|info(?:rmation)?)|(?:my|our|user|users'?|your) data|gdpr|data (?:collection|retention)|(?:train|trains|trained|training)\b.{0,40}\b(?:my|our|your|user|users'?)\b.{0,20}\b(?:data|chats?|messages?|conversations?|prompts?|files?)|(?:my|our|your|user|users'?)\b.{0,20}\b(?:data|chats?|messages?|conversations?|prompts?|files?)\b.{0,40}\b(?:train|trains|trained|training)|(?:collect|store|keep|log|sell|share)s? (?:my|our|any|user)\b.{0,20}\b(?:data|info(?:rmation)?|messages?|chats?|ip)|what (?:data|info(?:rmation)?) (?:do|does|is))\b/i },
+  { slug: "terms", strong: true, rx: /\b(?:terms (?:of (?:service|use)|and conditions|& conditions)|(?:the|your|its|nymchat|nymbot(?:'?s)?) terms|tos|eula|(?:end user )?license agreement|refund(?:s|ed|able)?|non-?refundable|money back|chargebacks?|(?:minimum|required) age|age (?:limit|requirement|restriction)s?|how old (?:do|must|should) (?:i|you|users?)|content policy|acceptable use|governing law)\b/i },
   { slug: "chats", strong: true, rx: /\b(?:ghost chats?|auto-?delete|share (?:a |this |my )?chat|shared chat links?|chat titles?|clear(?:ing)? (?:my )?history|what (?:do|does) (?:you|nymbot) remember|memory|background (?:runs?|tasks?)|separate conversations?|suggested (?:next steps|follow-?ups?))\b/i },
   { slug: "documents", strong: true, rx: /\b(?:attach(?:ing|ed)? (?:a |my )?(?:pdf|document|file|docx)s?|upload(?:ing)? (?:a |my )?(?:pdf|document|file)s?|long documents?)\b/i },
   { slug: "artifacts", strong: true, rx: /\b(?:artifacts?|compare (?:two )?models|comparing models|ask two models|citation cards?)\b/i },
@@ -17386,6 +17391,8 @@ var NYMBOT_KB_TOPICS = [
   { slug: "api-media", strong: false, rx: /\b(?:embeddings?|speech to text|transcri\w+)\b/i },
   { slug: "protocol", strong: false, rx: /\b(?:protocol|nostr events?|event kinds?|ledger|authenticat\w+)\b/i },
   { slug: "troubleshooting", strong: false, rx: /\b(?:not working|broken|doesn'?t work|isn'?t working|didn'?t arrive|no reply|missing|stuck|error|wrong balance|won'?t connect|failed)\b/i },
+  { slug: "privacy", strong: false, rx: /\b(?:privacy|track(?:s|ed|ing)?|surveil\w*|subpoenas?|law enforcement|police|ip address(?:es)?|analytics|telemetry)\b/i },
+  { slug: "terms", strong: false, rx: /\b(?:legal(?:ly)?|liab(?:le|ility)|allowed|prohibited|banned?|rules|copyright|professional advice|(?:medical|legal|financial) advice)\b/i },
   { slug: "getting-started", strong: false, rx: /\b(?:get(?:ting)? started|first (?:time|message)|new to nymbot|how do i start|how to use)\b/i },
   { slug: "credits", strong: false, rx: /\b(?:cost|costs|price|prices|pay|paying|lightning|sats|balance)\b/i },
   { slug: "models", strong: false, rx: /\b(?:models?|reasoning|vision)\b/i }
@@ -17428,14 +17435,14 @@ function nymbotKbParse(text) {
     else if (pages.length) pages[pages.length - 1].body += "\n\n" + chunk;
   });
   pages.forEach(function (p) {
-    var slug = /\/docs\/([^/]+)\/?$/.exec(p.url);
-    p.slug = slug ? slug[1] : "";
+    var slug = /(?:\/docs\/([^/]+)|\.[a-z]+\/(terms|privacy))\/?$/.exec(p.url);
+    p.slug = slug ? slug[1] || slug[2] : "";
     p.parts = nymbotKbParts(p.body);
     p.titleTokens = pageTokens(p.title + " " + p.slug.replace(/-/g, " "));
     p.headTokens = pageTokens(p.parts.filter(function (x) { return x.heading; }).map(function (x) { return x.text; }).join(" "));
     p.bodyTokens = pageTokens(p.body);
   });
-  return pages.filter(function (p) { return /^https:\/\/nymbot\.ai\/docs\//.test(p.url); });
+  return pages.filter(function (p) { return /^https:\/\/nymbot\.ai\/(?:docs\/|(?:terms|privacy)\/?$)/.test(p.url); });
 }
 
 async function nymbotKbPages() {
@@ -17500,7 +17507,7 @@ async function nymbotKbExcerpts(question, context, inApp) {
   var probe = String(question || "") + "\n" + String(context || "");
   var want = nymbotKbWanted(probe);
   if (!want.wanted) return [];
-  var pages = await nymbotKbPages();
+  var pages = (await nymbotKbPages()).filter(function (p) { return !NYMBOT_KB_LEGAL[p.slug] || want.topics[p.slug] === 2 || (want.aboutApp && want.topics[p.slug]); });
   if (inApp) pages = pages.filter(function (p) { return !NYMBOT_KB_APP_SKIP[p.slug]; });
   if (!pages.length) return [];
   var terms = pageQueryTerms(probe, "");
@@ -17532,7 +17539,7 @@ async function nymbotKbExcerpts(question, context, inApp) {
   }
   var budget = Math.min(NYMBOT_KB_PAGE_CHARS, Math.floor(NYMBOT_KB_TOTAL_CHARS / Math.max(1, picked.length)));
   return picked.map(function (p) {
-    return { url: p.url, title: p.title, text: selectPageText(inApp ? nymbotKbAppParts(p.parts) : p.parts, probe, p.title, budget) };
+    return { url: p.url, title: p.title, text: selectPageText(inApp ? nymbotKbAppParts(p.parts, NYMBOT_KB_LEGAL[p.slug]) : p.parts, probe, p.title, budget) };
   }).filter(function (x) { return x.text && x.text.trim(); });
 }
 
@@ -17543,7 +17550,7 @@ function nymbotKbBlock(excerpts, inApp) {
     out += "[" + excerpts[i].url + "] " + excerpts[i].title + "\n" + excerpts[i].text + "\n\n";
   }
   out += "--- END KNOWLEDGE BASE ---\n";
-  out += "These are excerpts of Nymbot's official knowledge base. For any question about how Nymbot works — " + (inApp ? "" : "credits and pricing, ") + "models, commands, chats, research, connectors, git, server runs, the API, encryption, anonymous mode — they are the authoritative answer: when they disagree with anything else you were told, the knowledge base wins, except for where a button or field sits on screen, where your instructions describe the current app. Use only what is relevant to the question, and when you rely on a page, give its URL so the user can read more. " + PAGE_GAP + " marks text that was left out. If the excerpts do not cover what was asked, say so plainly and point to " + NYMBOT_KB_HOME + " rather than guessing.\n";
+  out += "These are excerpts of Nymbot's official knowledge base. For any question about how Nymbot works — " + (inApp ? "" : "credits and pricing, ") + "models, commands, chats, research, connectors, git, server runs, the API, encryption, anonymous mode — they are the authoritative answer: when they disagree with anything else you were told, the knowledge base wins, except for where a button or field sits on screen, where your instructions describe the current app. Use only what is relevant to the question, and when you rely on a page, give its URL so the user can read more. " + PAGE_GAP + " marks text that was left out. If the excerpts do not cover what was asked, say so plainly and point to " + NYMBOT_KB_HOME + " rather than guessing. For what the terms or the privacy policy say, use only the excerpts from https://nymbot.ai/terms/ and https://nymbot.ai/privacy/: state them plainly and accurately, give the page's URL, never add a promise they do not make, and do not give legal advice.\n";
   if (inApp) out += "In this app, the credits rule above still applies: say what something costs in credits and that tapping their balance shows their credits, and never give a place, command or payment method for getting more.\n";
   return out;
 }
@@ -18577,6 +18584,8 @@ async function handleWho(geohash, channelMessages, activeUsers, context) {
 }
 
 export {
+  nymbotKbExcerpts,
+  nymbotKbBlock,
   botTextCost,
   botContextCheck,
   botLongTextRefusal,

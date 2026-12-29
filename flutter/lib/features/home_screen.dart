@@ -62,6 +62,7 @@ import '../services/rewind.dart';
 import 'run_output.dart';
 import 'sheets/help_sheet.dart';
 import 'sheets/schedules_sheet.dart';
+import 'sheets/wallet_sheet.dart';
 import 'sheets/workspaces_sheet.dart';
 import 'sheets/sheet.dart';
 import 'command_palette.dart';
@@ -253,6 +254,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           mounted ? await offerAsMessage(context) : null;
       app.onBuy = () {
         if (mounted) unawaited(showCreditsSheet(context));
+      };
+      app.wallet.say = (text) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: UiText(text)));
       };
       unawaited(Incoming.listen(_incoming));
       _focusComposer();
@@ -1486,6 +1491,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             await showShortcutsSheet(context);
           case 'credits':
             await showCreditsSheet(context);
+          case 'wallet':
+            await showWalletSheet(context);
           case 'anon':
             await showAnonSheet(context);
           case 'identity':
@@ -2520,6 +2527,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           label: t('About Nymbot'),
           onTap: () => showAboutSheet(context),
         ),
+        if (!creditPurchasesDisabled)
+          DuoRailButton(
+            key: const ValueKey('duo-wallet'),
+            icon: const NymGlyph('wallet', size: 20),
+            label: t('Wallet'),
+            onTap: () => showWalletSheet(context),
+          ),
         DuoRailButton(
           key: const ValueKey('duo-menu'),
           icon: const NymGlyph('menu', size: 20),
@@ -3726,7 +3740,6 @@ class _ChatDrawerState extends State<_ChatDrawer> {
   static const double _headEnd = 24;
   static const double _headGap = 16;
   static const double _markSize = 26;
-  static const double _markGap = 6;
   bool _libraryOpen = false;
   int? _artifactCount;
   late final TextEditingController _search;
@@ -3926,14 +3939,6 @@ class _ChatDrawerState extends State<_ChatDrawer> {
     }
 
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 3.0);
-    final brand = TextStyle(
-      fontFamily: NymFonts.sansFamily,
-      fontSize: NymType.lg,
-      fontWeight: FontWeight.w700,
-      letterSpacing: -0.02 * NymType.lg,
-      height: 1,
-      color: Theme.of(context).colorScheme.primary,
-    );
     final head = <Widget>[
       LayoutBuilder(builder: (context, box) {
         final fresh = t('New');
@@ -3941,32 +3946,19 @@ class _ChatDrawerState extends State<_ChatDrawer> {
             _headStart -
             _headEnd -
             _headGap -
-            kMinInteractiveDimension -
-            _markSize -
-            _markGap -
-            LabelButton.textWidth(context, 'Nymbot', brand);
+            kMinInteractiveDimension * (creditPurchasesDisabled ? 1 : 2) -
+            _markSize;
         return ListTile(
           contentPadding: const EdgeInsetsDirectional.only(
               start: _headStart, end: _headEnd),
           horizontalTitleGap: _headGap,
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const NymbotMark(size: _markSize),
-              const SizedBox(width: _markGap),
-              // Nudged optically: the antennae push the drawn body below its box's center.
-              Flexible(
-                child: Transform.translate(
-                  offset: const Offset(0, 1.5),
-                  child: Text(
-                    'Nymbot',
-                    key: const ValueKey('drawer-brand'),
-                    overflow: TextOverflow.ellipsis,
-                    style: brand,
-                  ),
-                ),
-              ),
-            ],
+          title: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Semantics(
+              label: 'Nymbot',
+              image: true,
+              child: const NymbotMark(key: ValueKey('drawer-brand'), size: _markSize),
+            ),
           ),
           trailing: widget.railed ? null : Row(
             mainAxisSize: MainAxisSize.min,
@@ -3976,6 +3968,13 @@ class _ChatDrawerState extends State<_ChatDrawer> {
                 tooltip: t('About Nymbot'),
                 onPressed: () => showAboutSheet(context),
               ),
+              if (!creditPurchasesDisabled)
+                IconButton(
+                  key: const ValueKey('drawer-wallet'),
+                  icon: const NymGlyph('wallet', size: 20),
+                  tooltip: t('Wallet'),
+                  onPressed: () => showWalletSheet(context),
+                ),
               LabelButton(
                 key: const ValueKey('drawer-new-chat'),
                 icon: const NymGlyph('plus', size: 20),

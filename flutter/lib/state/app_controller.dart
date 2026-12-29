@@ -16,6 +16,7 @@ import '../features/ai_consent.dart';
 import '../features/credit_notes.dart';
 import '../features/i18n/i18n.dart';
 import '../features/purchase_policy.dart';
+import '../features/wallet/wallet_service.dart';
 import '../models/artifact.dart';
 import '../models/bot.dart';
 import '../models/compare.dart';
@@ -169,6 +170,8 @@ class AppController extends ChangeNotifier {
   final RelayPool relays;
   final PqAnnounce pq;
   final NymbotApi api;
+
+  late final WalletService wallet = WalletService(store)..addListener(notifyListeners);
 
   late final TranscriptBook transcripts = TranscriptBook(store)
     ..fetchLog = _transcriptLog
@@ -4450,6 +4453,7 @@ class AppController extends ChangeNotifier {
         } catch (_) {}
       }
       await refreshBalance();
+      if (!creditPurchasesDisabled) unawaited(wallet.start());
       await resumeInvoice();
       await anon.flush(identity: identity.signer);
       unawaited(resumeClaims());
@@ -4475,6 +4479,7 @@ class AppController extends ChangeNotifier {
     }
     if (touched.contains('repos')) unawaited(_loadRepos());
     if (touched.contains('connectors')) unawaited(_loadConnectors());
+    if (touched.contains('nwc')) unawaited(wallet.reload());
     if (touched.contains('skills')) unawaited(_loadSkills());
     if (touched.contains('favouriteModels')) {
       favouriteModels = store.favouriteModels();
@@ -4525,6 +4530,7 @@ class AppController extends ChangeNotifier {
     _buries.clear();
     _deletedTimer?.cancel();
     transcripts.dispose();
+    wallet.dispose();
     _pendingTimer?.cancel();
     _runsTimer?.cancel();
     _runsSettle?.cancel();
@@ -9730,6 +9736,38 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  bool invoicePaying = false;
+  String _invoiceSent = '';
+  bool get invoiceSent => invoice != null && _invoiceSent == invoice!.id;
+
+  void invoicePaid(PendingInvoice inv) {
+    _invoiceSent = inv.id;
+    if (invoice != inv) return;
+    _invoiceSay(t('Paid. Waiting for confirmation…'));
+    if (_invoicePoll == null) _pollInvoice();
+  }
+
+  Future<void> payInvoice() async {
+    final inv = invoice;
+    final w = wallet.wallet;
+    if (inv == null || w == null || invoicePaying) return;
+    invoicePaying = true;
+    _invoiceSay(t('Paying…'));
+    try {
+      if (await w.client.pay(inv.pr)) {
+        invoicePaid(inv);
+      } else {
+        invoicePaid(inv);
+        if (invoice == inv) _invoiceSay(walletUnsure, warn: true);
+      }
+    } catch (e) {
+      if (invoice == inv) _invoiceSay(walletErrorText(e), warn: true);
+    } finally {
+      invoicePaying = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> resumeInvoice() async {
     final inv = invoice;
     if (inv == null) return;
@@ -10567,6 +10605,7 @@ class AppController extends ChangeNotifier {
     _supportDepositFails = 0;
     _supportSeen = null;
     _supportWraps.clear();
+    await wallet.stop();
     await store.wipe();
     identity.forget();
     relays.close();

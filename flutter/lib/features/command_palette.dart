@@ -44,6 +44,7 @@ List<(String, String, String)> paletteActions() => [
       ('shortcuts', t('Keyboard shortcuts'), ''),
       ('about', t('About Nymbot'), ''),
       ('credits', creditPurchasesDisabled ? t('Credits') : t('Buy credits'), ''),
+      if (!creditPurchasesDisabled) ('wallet', t('Wallet'), ''),
       ('api', t('API keys'), ''),
       ('anon', t('Anonymous chat'), ''),
       ('identity', t('Identity'), ''),

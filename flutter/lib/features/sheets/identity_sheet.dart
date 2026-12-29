@@ -757,11 +757,16 @@ class _IdentitySheetState extends State<_IdentitySheet> {
   }
 
   Future<void> _disconnect(AppController app) async {
+    final money = await app.wallet.leaveLine();
+    if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(t('Disconnect your signer?')),
-        content: Text(t('This device forgets the connection and everything it saved. Your synced settings and conversations stay with your account and come back when you sign in again. Keep your post-quantum recovery code: you will need it on the way back in.')),
+        content: Text([
+          t('This device forgets the connection and everything it saved. Your synced settings and conversations stay with your account and come back when you sign in again. Keep your post-quantum recovery code: you will need it on the way back in.'),
+          if (money.isNotEmpty) money,
+        ].join('\n\n')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),

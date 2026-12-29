@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../state/app_controller.dart';
 import '../../app.dart';
 import 'i18n.dart';
+import '../gate_backdrop.dart';
 import '../nym_glyph.dart';
 import '../sheets/sheet.dart';
 import '../../core/theme/theme.dart';
@@ -15,39 +16,49 @@ class LanguageSelectScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+    final short = MediaQuery.sizeOf(context).height < 480;
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Choose your language',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'You can change this anytime in Settings.',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 16),
-                  Expanded(
-                    child: LanguagePickerList(
-                      selected: I18n.lang,
-                      onSelected: (code) async {
-                        await app.setLanguage(code);
-                        await app.markLanguageChosen();
-                        onDone();
-                      },
+      body: GateBackdrop(
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520, maxHeight: 760),
+              child: Padding(
+                padding: EdgeInsets.all(short ? 14 : 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!short) ...[
+                      const GateWordmark(),
+                      const SizedBox(height: 20),
+                    ],
+                    Text(
+                      'Choose your language',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 6),
+                    Text(
+                      'You can change this anytime in Settings.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color:
+                              Theme.of(context).colorScheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 18),
+                    Expanded(
+                      child: LanguagePickerList(
+                        gate: true,
+                        selected: I18n.lang,
+                        onSelected: (code) async {
+                          await app.setLanguage(code);
+                          await app.markLanguageChosen();
+                          onDone();
+                        },
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -57,15 +68,23 @@ class LanguageSelectScreen extends StatelessWidget {
   }
 }
 
+Color _gateChip(bool light) =>
+    Colors.white.withValues(alpha: light ? 0.7 : 0.04);
+
+Color _gateEdge(bool light) =>
+    light ? const Color(0x290F172A) : const Color(0x24FFFFFF);
+
 class LanguagePickerList extends StatefulWidget {
   const LanguagePickerList({
     super.key,
     required this.selected,
     required this.onSelected,
+    this.gate = false,
   });
 
   final String selected;
   final ValueChanged<String> onSelected;
+  final bool gate;
 
   @override
   State<LanguagePickerList> createState() => _LanguagePickerListState();
@@ -88,6 +107,11 @@ class _LanguagePickerListState extends State<LanguagePickerList> {
 
   @override
   Widget build(BuildContext context) {
+    final light = Theme.of(context).brightness == Brightness.light;
+    final edge = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(NymRadius.lg),
+      borderSide: BorderSide(color: _gateEdge(light)),
+    );
     final q = _query.trim().toLowerCase();
     final items = q.isEmpty
         ? _options
@@ -104,6 +128,10 @@ class _LanguagePickerListState extends State<LanguagePickerList> {
           controller: _search,
           decoration: InputDecoration(
             isDense: true,
+            filled: widget.gate ? true : null,
+            fillColor: widget.gate ? _gateChip(light) : null,
+            border: widget.gate ? edge : null,
+            enabledBorder: widget.gate ? edge : null,
             prefixIcon: const NymGlyph('search', size: 18),
             hintText: t('Search languages'),
           ),
@@ -121,6 +149,7 @@ class _LanguagePickerListState extends State<LanguagePickerList> {
                       label: o.label,
                       subtitle: o.label == o.name ? '' : o.name,
                       selected: o.code == widget.selected,
+                      gate: widget.gate,
                       onTap: () => widget.onSelected(o.code),
                     );
                   },
@@ -137,28 +166,40 @@ class _LanguageRow extends StatelessWidget {
     required this.subtitle,
     required this.selected,
     required this.onTap,
+    this.gate = false,
   });
 
   final String label;
   final String subtitle;
   final bool selected;
+  final bool gate;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final light = Theme.of(context).brightness == Brightness.light;
+    final radius = BorderRadius.circular(gate ? NymRadius.lg : NymRadius.md);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: EdgeInsets.symmetric(vertical: gate ? 4 : 2),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(NymRadius.md),
+        borderRadius: radius,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
-            color: selected ? scheme.primary.withValues(alpha: 0.12) : null,
-            borderRadius: BorderRadius.circular(NymRadius.md),
+            color: selected
+                ? scheme.primary.withValues(alpha: 0.12)
+                : gate
+                    ? _gateChip(light)
+                    : null,
+            borderRadius: radius,
             border: Border.all(
-              color: selected ? scheme.primary : scheme.outlineVariant,
+              color: selected
+                  ? scheme.primary
+                  : gate
+                      ? _gateEdge(light)
+                      : scheme.outlineVariant,
               width: selected ? 1.5 : 1,
             ),
           ),
@@ -172,8 +213,9 @@ class _LanguageRow extends StatelessWidget {
                     Text(
                       label,
                       style: TextStyle(
-                        fontWeight:
-                            selected ? FontWeight.w600 : FontWeight.w400,
+                        fontWeight: selected || gate
+                            ? FontWeight.w600
+                            : FontWeight.w400,
                       ),
                     ),
                     if (subtitle.isNotEmpty)

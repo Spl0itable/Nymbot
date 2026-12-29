@@ -144,7 +144,7 @@ for (const doc of site.documents) {
 }
 
 for (const asset of staticAssets) {
-  await cp(asset, path.join(outDir, asset), { recursive: true });
+  await cp(asset, path.join(outDir, asset), { recursive: true, filter: (src) => src !== path.join("images", "readme") });
 }
 
 // Not a localized page (noindex, no sitemap), but it needs the hashed stylesheet name.

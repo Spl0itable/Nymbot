@@ -189,17 +189,28 @@
         </div>
     </section>
 
-    <div class="modal" id="modalFirstLang" hidden>
-        <div class="modal-card">
-            <header>
-                <h2>Choose your language</h2>
-                <button class="icon-btn" type="button" data-act="first-lang-skip" aria-label="Close">&times;</button>
-            </header>
-            <p class="modal-lede">You can change this anytime in Settings.</p>
+    <section class="gate gate-lang" id="modalFirstLang" role="dialog" aria-modal="true" aria-labelledby="firstLangTitle" hidden>
+        <button class="icon-btn gate-lang-close" type="button" data-act="first-lang-skip" aria-label="Close">&times;</button>
+        <div class="gate-card">
+            <pre class="wordmark" aria-label="Nymbot">
+                                  ##\                  ##\
+                                  ## |                 ## |
+#######\  ##\   ##\ ######\####\  #######\   ######\ ######\
+##  __##\ ## |  ## |##  _##  _##\ ##  __##\ ##  __##\\_##  _|
+## |  ## |## |  ## |## / ## / ## |## |  ## |## /  ## | ## |
+## |  ## |## |  ## |## | ## | ## |## |  ## |## |  ## | ## |##\
+## |  ## |\####### |## | ## | ## |#######  |\######  | \####  |
+\__|  \__| \____## |\__| \__| \__|\_______/  \______/   \____/
+          ##\   ## |
+          \######  |
+           \______/
+</pre>
+            <h1 class="gate-title" id="firstLangTitle">Choose your language</h1>
+            <p class="gate-lede">You can change this anytime in Settings.</p>
             <input data-i18n-skip type="search" id="firstLangSearch" placeholder="Search languages" autocomplete="off" spellcheck="false">
             <div class="lang-list" id="firstLangList"></div>
         </div>
-    </div>
+    </section>
 
     <section class="gate" id="reveal" hidden>
         <div class="gate-card">
@@ -257,8 +268,12 @@
                     <button class="icon-btn" type="button" data-act="open-palette" aria-label="Command palette">
                         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                     </button>
-                    <button class="icon-btn" type="button" data-act="new-chat" aria-label="New chat">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    <button class="icon-btn" type="button" data-act="open-wallet" id="walletBtn" aria-label="Wallet">
+                        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2"></path><rect x="3" y="7" width="18" height="13" rx="2"></rect><circle cx="16.5" cy="13.5" r="1.2"></circle></svg>
+                    </button>
+                    <button class="icon-btn new-btn" type="button" data-act="new-chat" id="newChatBtn" aria-label="New chat">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        <span>New</span>
                     </button>
                     <button class="icon-btn only-narrow" type="button" data-act="close-sidebar" aria-label="Close chats">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>
@@ -1936,6 +1951,13 @@
         </div>
     </div>
 
+    <div class="modal" id="modalWallet" hidden>
+        <div class="modal-card">
+            <header><h2 id="walletTitle">Wallet</h2><button class="icon-btn" data-act="close-modal" aria-label="Close">&times;</button></header>
+            <div id="walletBody"></div>
+        </div>
+    </div>
+
     <div class="modal" id="modalCredits" hidden>
         <div class="modal-card">
             <header>
@@ -1981,11 +2003,14 @@
                     </details>
                 </div>
                 <div class="invoice" id="invoiceBox" hidden>
+                    <div class="invoice-pay" id="invoicePay" hidden></div>
+                    <div class="invoice-other" id="invoiceOther">
                     <canvas id="invoiceQr" width="240" height="240"></canvas>
                     <textarea id="invoiceText" readonly rows="3"></textarea>
                     <div class="gate-actions">
                         <button class="btn btn-small" type="button" data-act="copy" data-target="invoiceText">Copy invoice</button>
                         <a class="btn btn-small" id="invoiceOpen" href="#">Open in wallet</a>
+                    </div>
                     </div>
                 </div>
                 <p class="modal-status" id="creditStatus"></p>
@@ -1993,6 +2018,7 @@
                     <button class="btn" type="button" data-act="credit-check" id="creditCheck" hidden>I&rsquo;ve paid</button>
                     <button class="btn btn-primary" type="button" data-act="credit-buy" id="creditBuy">Create invoice</button>
                 </footer>
+                <p class="hint" id="creditFinalNote">Purchases are final and non-refundable.</p>
                 <p class="hint" id="creditPricingNote"></p>
             </div>
         </div>
@@ -2320,6 +2346,13 @@
     <script src="/app/js/research.js"></script>
     <script src="/app/js/team.js"></script>
     <script src="/app/js/gift.js"></script>
+    <script src="/app/js/ln-invoice.js"></script>
+    <script src="/app/js/nwc.js"></script>
+    <script src="/app/js/bip39-words.js"></script>
+    <script src="/app/js/cashu-token.js"></script>
+    <script src="/app/js/cashu.js"></script>
+    <script src="/app/js/ecash.js"></script>
+    <script src="/app/js/wallet.js"></script>
     <script src="/app/js/connectors.js"></script>
     <script src="/app/js/gitrun.js"></script>
     <script src="/app/js/prwatch.js"></script>

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -10,7 +12,9 @@ import '../../state/app_controller.dart';
 import '../i18n/i18n.dart';
 import '../purchase_policy.dart';
 import 'gift_sheet.dart';
+import '../wallet/wallet_service.dart';
 import 'sheet.dart';
+import 'wallet_sheet.dart';
 import '../nym_glyph.dart';
 
 Future<void> showCreditsSheet(BuildContext context,
@@ -42,6 +46,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
   String _tier = 'standard';
   int _step = 1;
   bool _other = false;
+  bool _byHand = false;
   late bool _toAnon = widget.toAnon;
 
   @override
@@ -422,9 +427,60 @@ class _CreditsSheetState extends State<_CreditsSheet> {
           child: Text(t('Create invoice')),
         ),
         const SizedBox(height: 10),
+        _finalNote(theme),
+        const SizedBox(height: 6),
         Text(_pricingNote(), style: TextStyle(fontSize: NymType.xs, color: theme.hintColor)),
       ],
     );
+  }
+
+  Widget _finalNote(ThemeData theme) => Text(
+        t('Purchases are final and non-refundable.'),
+        key: const ValueKey('credits-final'),
+        style: TextStyle(fontSize: NymType.xs, color: theme.hintColor),
+      );
+
+  bool _pocketPays(AppController app) =>
+      app.wallet.pocket.ready && app.wallet.pocket.balance >= (app.invoice?.sats ?? 0);
+
+  bool _showQr(AppController app) =>
+      _byHand || (app.wallet.wallet == null && !_pocketPays(app)) || (app.invoice?.paid ?? false);
+
+  List<Widget> _quickPay(BuildContext context, AppController app) {
+    final inv = app.invoice;
+    if (inv == null || inv.paid) return const [];
+    final linked = app.wallet.wallet;
+    final cash = _pocketPays(app);
+    final off = app.invoicePaying || app.invoiceSent || app.invoiceBusy;
+    void pocket() => unawaited(showWalletSheet(context, pay: inv));
+    final cashLabel = Text(t('Pay from ecash pocket ({sats})', {'sats': satsLabel(app.wallet.pocket.balance)}));
+    return [
+      const SizedBox(height: 12),
+      if (linked != null) ...[
+        FilledButton(
+          key: const ValueKey('credits-pay-linked'),
+          onPressed: off ? null : app.payInvoice,
+          child: Text(t('Pay {sats} with {wallet}', {'sats': satsLabel(inv.sats), 'wallet': linked.label})),
+        ),
+        const SizedBox(height: 6),
+      ],
+      if (cash)
+        linked == null
+            ? FilledButton(key: const ValueKey('credits-pay-pocket'), onPressed: off ? null : pocket, child: cashLabel)
+            : OutlinedButton(key: const ValueKey('credits-pay-pocket'), onPressed: off ? null : pocket, child: cashLabel),
+      if ((linked != null || cash) && !_byHand)
+        TextButton(
+          key: const ValueKey('credits-by-hand'),
+          onPressed: () => setState(() => _byHand = true),
+          child: Text(t('Pay with another wallet')),
+        ),
+      if (linked == null)
+        TextButton(
+          key: const ValueKey('credits-link-wallet'),
+          onPressed: () => unawaited(showWalletSheet(context, link: true)),
+          child: Text(t('Link your wallet to pay in one tap')),
+        ),
+    ];
   }
 
   Widget _invoice(BuildContext context, AppController app, String invoice) {
@@ -443,6 +499,10 @@ class _CreditsSheetState extends State<_CreditsSheet> {
             })),
         const SizedBox(height: 4),
         Text(_priceLine(app), style: const TextStyle(fontSize: NymType.sm)),
+        const SizedBox(height: 4),
+        _finalNote(theme),
+        ..._quickPay(context, app),
+        if (_showQr(app)) ...[
         const SizedBox(height: 12),
         Center(
           child: Container(
@@ -484,6 +544,7 @@ class _CreditsSheetState extends State<_CreditsSheet> {
             ),
           ],
         ),
+        ],
         if (status != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),

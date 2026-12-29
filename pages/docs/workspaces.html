@@ -47,7 +47,8 @@
         <main id="docs-main" class="docs-main">
         <!--DOCS-CRUMBS-->
             <h1>Workspaces, bots and schedules</h1>
-            <p class="docs-lede">Three ways to stop repeating yourself: context a group of chats shares, a bot that answers the way you want, and a question that asks itself.</p>
+            <p class="docs-lede">Ways to stop repeating yourself: context a group of chats shares, a bot that
+                answers the way you want, instructions you save and reuse, and a question that asks itself.</p>
             <p class="legal-note" data-i18n-translated-only>This page is machine-translated for convenience. The English original is the version that applies.</p>
 
             <h2 id="workspaces">Workspaces</h2>
@@ -104,18 +105,34 @@
                     instructions in full first &mdash; read them before you use it.</p>
             </div>
 
+            <h2 id="skills">Personas and skills</h2>
+            <p>A <strong>persona</strong> is one standing instruction for a chat, such as &ldquo;review like a
+                careful senior engineer&rdquo;. It is sent with every message until you take it off. Pick one from
+                the <strong>Persona</strong> chip, or write your own there.</p>
+            <p>A <strong>skill</strong> is a saved set of instructions you call up when you need it. Type
+                <code>/</code> and its name in front of a message to run it on that message, attach it to a chat
+                so it applies to every message, or start a new chat with it. Four come built in: summarize this
+                thread, code review, write release notes, and explain like I'm new. You can keep up to 100, each
+                with up to 8,000 characters of instructions, and they sync to your other devices.</p>
+            <p>The text of a persona or skill travels with the messages it applies to, so it counts toward what
+                they cost.</p>
+
             <h2 id="scheduled">Scheduled prompts</h2>
             <p>A scheduled prompt is a question Nymbot asks for you: once, hourly, daily or weekly, into a
                 new chat or into one you name. A morning digest, a weekly look over a repository, a standing
                 check on something you would otherwise forget.</p>
-            <p>There is no server doing this. A run happens in the app while it is open, and a run that came
-                due while the app was shut fires once when you come back rather than catching up on every
-                slot it went past. Each run costs a reply, the same as asking by hand.</p>
-        <!--DOCS-PAGER-->
+            <p>Normally a run happens in the app while it is open, and a run that came due while the app was shut
+                fires once when you come back rather than catching up on every slot it went past. Each run costs
+                a reply, the same as asking by hand.</p>
+            <p>You can also let a schedule use Nymbot's server, either to notify you when it is due or to run
+                while the app is closed. It is off until you turn it on in Settings and then for that schedule.
+                <a href="/docs/chats/#schedules">What the server keeps, and the limits</a>, are set out with
+                conversations.</p>
             <figure class="docs-shot">
                 <img src="/images/docs/wide-schedules.webp" width="1280" height="800" loading="lazy" alt="The Scheduled prompts modal, listing prompts that run on their own.">
                 <figcaption>Scheduled prompts run without you and send the answer back.</figcaption>
             </figure>
+        <!--DOCS-PAGER-->
         </main>
         <!--DOCS-TOC-->
         </div>

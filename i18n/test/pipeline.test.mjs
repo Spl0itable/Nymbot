@@ -463,7 +463,9 @@ ok(!es.includes(JSON.stringify('[es]Private. Paid in sats. Yours alone.')),
       ok(full.length > 20000, 'llms-full.txt carries the whole knowledge base', full.length);
       ok(DOCS_PAGES.every((p) => full.includes(`Source: ${SITE}${pathFor('en', p.slug)}`)),
          'with every page attributed to the URL it came from');
-      ok(full.includes('## Blind credit vouchers') && full.includes('Last Updated:') === false,
+      ok(['terms', 'privacy'].every((x) => new RegExp(`\\nSource: ${SITE}/${x}/\\n\\n# `).test(full)),
+         'and the terms and privacy policy after them, so Nymbot can answer from them');
+      ok(full.includes('## Blind credit vouchers') && !full.includes(`Source: ${SITE}/dmca/`) && !full.includes(`Source: ${SITE}/contact/`),
          'it is the knowledge base, in markdown, and not the pages outside it');
 
       const anonMd = await readFile(path.join(root, 'dist/docs/anonymous.md'), 'utf8');

@@ -15,6 +15,7 @@ import '../models/workspace.dart';
 import '../state/identity.dart';
 import '../state/store.dart';
 import 'anon.dart';
+import '../features/wallet/nwc.dart';
 import 'connectors.dart';
 import 'skills.dart';
 import 'nostr/event_signer.dart';
@@ -796,6 +797,23 @@ class AccountSync {
     ];
   }
 
+  Future<bool> _mergeWallet(Object? got) async {
+    if (got is! Map) return false;
+    final at = got['at'];
+    final uri = '${got['uri'] ?? ''}';
+    if (at is! int ||
+        at <= 0 ||
+        at > DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch ||
+        (uri.isNotEmpty && NwcLink.parse(uri) == null)) {
+      return false;
+    }
+    final mine = await _store.walletLink();
+    if (mine == null ? uri.isEmpty : (mine['at'] as int) >= at) return false;
+    final name = String.fromCharCodes('${got['name'] ?? ''}'.runes.take(40));
+    await _store.saveWalletLink({'uri': uri, 'name': name, 'at': at});
+    return true;
+  }
+
   static Map<String, dynamic> _overlay(Object? raw, Map<String, dynamic> mine) {
     if (raw is! Map) return mine;
     final out = <String, dynamic>{};
@@ -993,6 +1011,8 @@ class AccountSync {
       for (final c in await _store.connectors())
         _overlay(_remoteRecord('library.connectors', c.id), c.toSyncJson())
     ];
+    final nwc = await _store.walletLink();
+    if (nwc != null) library['nwc'] = nwc;
     out['library'] = library;
 
     final chats = _store
@@ -1224,6 +1244,8 @@ class AccountSync {
             Connectors.keepSecrets(mine, merged, _maps(connectors)));
         touched.add('connectors');
       }
+
+      if (await _mergeWallet(library['nwc'])) touched.add('nwc');
     }
 
     final chats = remote['chats'];

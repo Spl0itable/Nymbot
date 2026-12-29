@@ -944,6 +944,8 @@
                 return copy;
             });
             if (window.NymbotConnectors) library.connectors = window.NymbotConnectors.syncCopy();
+            const nwc = window.NymbotWallet && window.NymbotWallet.syncCopy();
+            if (nwc) library.nwc = nwc;
             out['library'] = library;
 
             const chats = Store.conversations()
@@ -1067,6 +1069,7 @@
                     Connectors.syncMerge(mergeById(Connectors.list(), remote.library.connectors, graves), remote.library.connectors);
                     touched.push('connectors');
                 }
+                if (remote.library.nwc && window.NymbotWallet && window.NymbotWallet.syncMerge(remote.library.nwc)) touched.push('nwc');
             }
 
             if (Array.isArray(remote.chats)) {

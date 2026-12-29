@@ -57,10 +57,15 @@
                 address bar on a desktop &mdash; and works the same either way. There are also
                 <a href="/docs/apps/">Android and iOS apps</a>: iOS is on the
                 <a href="https://apps.apple.com/app/nymbot-private-ai-chat/id6811539453">App Store</a>, and Android is on
-                <a href="https://play.google.com/store/apps/details?id=ai.nymbot">Google Play</a>.</p>
-            <p>The first time it opens it generates a keypair and asks you to pick a nym: a display name,
-                not a username. Nobody checks it and nobody reserves it, because it is not what identifies
-                you. Your public key is.</p>
+                <a href="https://play.google.com/store/apps/details?id=ai.nymbot">Google Play</a> and
+                <a href="https://zapstore.dev/apps/ai.nymbot">Zapstore</a>.</p>
+            <p>The first time it opens, press <strong>Create a key</strong> and you are in: the key is made on
+                your device. <strong>I already have one</strong> signs you in with a key you use elsewhere,
+                and depending on your device there are buttons to continue with Google, Apple or a passkey,
+                which <a href="/docs/identity/#key-backup">keep an encrypted copy of the key</a> for you.</p>
+            <p>You can add a nickname, or leave it empty. It is only the name you see for yourself in the
+                app: it is never published or sent to the model, and it is not what identifies you. Your
+                public key is.</p>
 
             <h2 id="your-key">Your key is your account</h2>
             <p>Nymbot has no user table. The private key sitting in your browser's storage is the whole
@@ -71,9 +76,10 @@
                 <li>Your credit balance is filed under its public half.</li>
                 <li>Your conversation history is encrypted to it, so only that key can read it back.</li>
             </ul>
-            <p>Which means two things worth taking seriously. <strong>Back it up.</strong> Settings &rarr;
-                Identity shows your <code>nsec</code> &mdash; write it down somewhere offline, because
-                nobody can reissue it. And <strong>protect it on the device</strong>: turn on
+            <p>Which means two things worth taking seriously. <strong>Back it up.</strong> Tap your name at the bottom of the chat list to open
+                Identity, which shows your <code>nsec</code>. Write it down somewhere offline, or
+                <a href="/docs/identity/#key-backup">keep an encrypted backup</a>, because nobody can
+                reissue it. And <strong>protect it on the device</strong>: turn on
                 <a href="/docs/identity/#encryption-at-rest">identity encryption</a> so the key is unreadable
                 in storage without your passphrase, biometric or hardware key.</p>
             <p>If you already use <a href="https://nymchat.app">Nymchat</a> or any other Nostr app, sign in
@@ -86,10 +92,10 @@
             </div>
 
             <h2 id="first-conversation">Your first conversation</h2>
-            <p>Press <strong>New chat</strong> and type. The first thing you say names the conversation
+            <p>Press <strong>New</strong> at the top of the chat list and type. The first thing you say names the conversation
                 &mdash; see <a href="/docs/chats/#titles">where the titles come from</a> &mdash; and
                 everything after it is one continuous thread the model can see.</p>
-            <p>Above the composer is the toolbar:</p>
+            <p>Above the conversation is the toolbar. These are the controls you will reach for first:</p>
             <div class="docs-table-wrap">
                 <table>
                     <thead><tr><th>Control</th><th>What it does</th></tr></thead>
@@ -97,11 +103,18 @@
                         <tr><td><strong>Standard / Pro</strong></td><td>Which <a href="/docs/credits/#two-balances">balance</a> this conversation spends.</td></tr>
                         <tr><td><strong>Model</strong></td><td>Auto-routed, or one frontier model you pin. See <a href="/docs/models/">models</a>.</td></tr>
                         <tr><td><strong>Git</strong></td><td>Connects a <a href="/docs/git/">repository</a> Pro replies can read and edit.</td></tr>
+                        <tr><td><strong>Web</strong></td><td>Lets replies search the web, in every chat.</td></tr>
                         <tr><td><strong>Anon</strong></td><td>Moves the chat onto a <a href="/docs/anonymous/">throwaway key</a>.</td></tr>
-                        <tr><td><strong>Buy</strong></td><td>Tops up over Lightning.</td></tr>
+                        <tr><td><strong>Connectors</strong></td><td>Lets a Pro reply use <a href="/docs/connectors/">tools from other services</a>.</td></tr>
+                        <tr><td><strong>Persona</strong> and <strong>Skills</strong></td><td>Standing instructions, and <a href="/docs/workspaces/#skills">saved ones you run when you need them</a>.</td></tr>
+                        <tr><td><strong>Effort</strong> and <strong>Research</strong></td><td><a href="/docs/models/#effort">How hard to think</a> about each reply, and <a href="/docs/research/">deep research</a> for the next one.</td></tr>
+                        <tr><td><strong>Your balance</strong></td><td>What is left to spend. Tap it to see both balances and add credits.</td></tr>
                     </tbody>
                 </table>
             </div>
+            <p>Scroll the row for the rest: <a href="/docs/workspaces/#scheduled">scheduled prompts</a>,
+                <a href="/docs/chats/#ghost-mode">ghost chats</a>, <a href="/docs/workspaces/">bots and
+                workspaces</a>, and <a href="/docs/artifacts/#compare">comparing two models</a>.</p>
             <p>On a phone, one button shows the balance and model in use, and the rest is under
                 <strong>This chat</strong>.</p>
             <p>Anything starting with <code>?</code> is a command rather than a question &mdash;
@@ -113,18 +126,21 @@
             </figure>
 
             <h2 id="buying-credits">Buying credits</h2>
-            <p>Replies cost credits, and you start with none. <code>?buy</code>, or the <strong>Buy</strong>
-                button, opens a Lightning invoice; pay it from any Lightning wallet and the balance lands in
-                a few seconds.</p>
+            <p>You do not have to buy anything to start: with an empty balance you get
+                <a href="/docs/credits/#free">10 free replies a day</a>. After that, replies cost credits.
+                <code>?buy</code>, or a tap on the balance in the toolbar, lets you pick an amount and gives
+                you a Lightning invoice. Pay it from any Lightning wallet and the balance lands in a few
+                seconds, or link a wallet in <a href="/docs/credits/#wallet">the wallet</a> and pay with one
+                press.</p>
             <p>Standard credits are 10 sats each and buy auto-routed replies. Pro credits are 100 sats each
                 and buy replies from a specific frontier model. They are separate balances and neither
                 converts into the other. <a href="/docs/credits/">Credits and pricing</a> has the detail,
                 including what an individual reply actually costs.</p>
-        <!--DOCS-PAGER-->
             <figure class="docs-shot">
                 <img src="/images/docs/wide-buy-amount.webp" width="1280" height="800" loading="lazy" alt="Adding Pro credits: preset amounts, the price in sats and the bulk bonus.">
                 <figcaption>Buying credits. The sats figure says what the invoice costs and what it actually credits.</figcaption>
             </figure>
+        <!--DOCS-PAGER-->
         </main>
         <!--DOCS-TOC-->
         </div>

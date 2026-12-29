@@ -66,7 +66,7 @@
     <main class="legal-page brand-page">
         <a href="/" class="legal-back"><span aria-hidden="true">&larr;</span> Back to Nymbot</a>
         <h1>Nymbot Press Kit and Brand Assets</h1>
-        <p class="brand-updated">Last Updated: December 25th, 2026</p>
+        <p class="brand-updated">Last Updated: December 28th, 2026</p>
         <p class="legal-note" data-i18n-translated-only>This page is machine-translated for convenience. The English original is the version that applies.</p>
 
         <p>Here you will find the Nymbot brand assets, the guidelines for using them, and what you need to
@@ -126,7 +126,7 @@
                     <tr><td>What it is</td><td>An end-to-end encrypted AI assistant with no accounts, built on Nostr, with replies paid for in Bitcoin over Lightning.</td></tr>
                     <tr><td>Developer</td><td>21 Million LLC</td></tr>
                     <tr><td>Platforms</td><td>Web app (PWA) at nymbot.ai/app; iOS on the <a href="https://apps.apple.com/app/nymbot-private-ai-chat/id6811539453" target="_blank" rel="noopener">App Store</a>; Android on <a href="https://play.google.com/store/apps/details?id=ai.nymbot" target="_blank" rel="noopener">Google Play</a> and <a href="https://zapstore.dev/apps/ai.nymbot" target="_blank" rel="noopener">Zapstore</a>. Also built into <a href="https://nymchat.app" target="_blank" rel="noopener">Nymchat</a>.</td></tr>
-                    <tr><td>Price</td><td>Ten free replies a day. Beyond that, credits bought over Lightning: 10 sats a standard reply, 100 sats a Pro credit. No subscription, no advertising, no data sold.</td></tr>
+                    <tr><td>Price</td><td>Ten free replies a day. Beyond that, credits bought over Lightning: 10 sats a standard credit, 100 sats a Pro credit. No subscription, no advertising, no data sold.</td></tr>
                     <tr><td>License</td><td>AGPL-3.0. The web app and the Flutter app for Android and iOS are both published.</td></tr>
                     <tr><td>Accounts</td><td>None. An identity is a Nostr keypair generated on the device, or one you already have.</td></tr>
                     <tr><td>Models</td><td>Auto-routed by default; a specific frontier model can be pinned. Claude, GPT, Gemini, Grok, Kimi, Qwen, MiniMax and DeepSeek models are in the catalog, which moves as models ship and retire.</td></tr>
@@ -149,7 +149,7 @@
                 across as blind vouchers the server signs without being able to read, so it charges a message
                 it cannot attribute to a nym. See <a href="/docs/anonymous/">Anonymous mode</a>.</li>
             <li><strong>Replies are bought in Bitcoin, one at a time.</strong> Ten a day are free. After that
-                a standard reply is ten sats and a pinned frontier model is metered on the tokens it actually
+                every reply is metered on the tokens it actually
                 reads and writes. There is no subscription, no card and no invoice with a name on it. See
                 <a href="/docs/credits/">Credits and pricing</a>.</li>
             <li><strong>The encryption is already post-quantum.</strong> An ML-KEM key encapsulation runs
@@ -178,8 +178,10 @@
             <li><strong>There is no published third-party security audit.</strong> What Nymbot offers instead
                 is open source apps and a <a href="/docs/protocol/">protocol page</a> written against them,
                 so the client can be checked rather than trusted.</li>
-            <li><strong>Scheduled prompts are not a server.</strong> A scheduled run happens in the app while
-                it is open, and one that came due while the app was shut fires when you come back.</li>
+            <li><strong>Work done while the app is closed is not invisible to the server.</strong> A schedule
+                or a long task that runs on Nymbot's server keeps what it needs there, sealed with a key the
+                server holds, until it ends. Schedules run on the device unless you choose otherwise. See
+                <a href="/docs/encryption/#what-the-server-sees">what the server sees</a>.</li>
         </ul>
 
         <h3>Screenshots and video</h3>

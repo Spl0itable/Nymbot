@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import 'app.dart';
+import 'features/ai_consent.dart';
 import 'features/i18n/i18n.dart';
 import 'features/sheets/credits_sheet.dart';
 import 'features/sheets/models_sheet.dart';
@@ -142,6 +143,8 @@ Future<void> main() async {
   final shot = Uri.base.queryParameters['shot'] ?? 'chat';
   final light = Uri.base.queryParameters['theme'] == 'light';
 
+  AiConsent.instance.assumeAllowed = true;
+
   final c = await AppController.boot();
 
   // Through the app's own import path so `signedIn` is genuine.
@@ -153,6 +156,7 @@ Future<void> main() async {
     theme: light ? ChatTheme.light : ChatTheme.dark,
     showCostEstimate: true,
     showProgress: true,
+    tutorialSeen: true,
   ));
 
   // Fractional on purpose: a metered reply costs a fraction of a credit.

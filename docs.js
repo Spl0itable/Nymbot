@@ -7,6 +7,7 @@
 
     var toggle = document.querySelector('.docs-nav-toggle');
     var scrim = null;
+    var openedBySearch = false;
 
     // The scrim must sit inside `.docs-shell`, a stacking context, or it covers the drawer and swallows its clicks.
     var scrimHost = document.querySelector('.docs-shell') || document.body;
@@ -16,6 +17,7 @@
     };
 
     var closeNav = function () {
+        openedBySearch = false;
         nav.classList.remove('is-open');
         if (toggle) toggle.setAttribute('aria-expanded', 'false');
         if (scrim) {
@@ -113,12 +115,33 @@
             if (empty) empty.hidden = hits > 0;
         };
 
-        search.addEventListener('input', runFilter);
+        var showResults = function () {
+            if (!isOffCanvas()) return;
+            if (search.value.trim()) {
+                if (!nav.classList.contains('is-open')) {
+                    openNav();
+                    openedBySearch = true;
+                }
+                nav.scrollTop = 0;
+            } else if (openedBySearch) {
+                closeNav();
+            }
+        };
+
+        search.addEventListener('input', function () {
+            runFilter();
+            showResults();
+        });
+        search.addEventListener('focus', showResults);
         search.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' && isOffCanvas()) search.blur();
             if (e.key !== 'Escape') return;
             search.value = '';
             runFilter();
         });
+        nav.addEventListener('touchmove', function () {
+            if (document.activeElement === search) search.blur();
+        }, { passive: true });
 
         // `/` focuses search unless the reader is typing elsewhere.
         document.addEventListener('keydown', function (e) {

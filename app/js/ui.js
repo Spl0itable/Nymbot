@@ -230,7 +230,6 @@
             this.favourites = Store.read('favouriteModels', []) || [];
             const brand = $('brand');
             brand.appendChild(Icons.wordmark({ size: 26 }));
-            brand.appendChild(el('span', 'brand-name', 'Nymbot'));
             this.applyAppearance();
             this.bind();
             this.watchKeyboard();
@@ -370,6 +369,7 @@
             this.startScheduler();
             setTimeout(() => this.runDueSchedules().catch(() => { }), 4000);
             this.watchDeleted();
+            window.NymbotWallet.start();
             this.startSync();
             this.startNotices();
             this.maybeTour();
@@ -11425,6 +11425,7 @@
             $('creditPick').hidden = true;
             $('creditCheck').hidden = false;
             $('creditBuy').textContent = invoice.paid ? t('Add my credits') : t('New invoice');
+            window.NymbotWallet.paintPay();
         },
 
         resetInvoice() {
@@ -11615,6 +11616,7 @@
             invoice.paid = true;
             if (this.keptInvoices().some(x => x.invoiceId === invoice.id)) this.keepInvoice(invoice);
             if (this.invoice === invoice) $('creditBuy').textContent = t('Add my credits');
+            window.NymbotWallet.paintPay();
         },
 
         async pollInvoice(invoice) {
@@ -11842,6 +11844,8 @@
                     t('Other devices signed in to this account will also be wiped the next time they connect.'),
                     t('This cannot be undone.')
                 ];
+                const money = window.NymbotWallet.leaveLine();
+                if (money) parts.unshift(money);
                 if (local) parts.push(t('Your private key is only on this device. Copy it first if you want to sign in again later.'));
                 ok = await this.ask({
                     title: t('Delete account data and wipe device?'),
@@ -12171,6 +12175,7 @@
                 { label: t('About Nymbot'), hint: '', run: () => this.openAbout() },
                 { label: t('API keys'), hint: '', run: () => this.openApi() },
                 { label: t('Credits'), hint: '', run: () => this.openCredits() },
+                { label: t('Wallet'), hint: '', run: () => window.NymbotWallet.open(this) },
                 { label: t('Anonymous chat'), hint: '', run: this.paidOnly(() => this.openAnon(), true) },
                 { label: t('Identity'), hint: '', run: () => this.openSettings() },
                 { label: t('Chat statistics'), hint: '', run: () => this.openStats() },
@@ -12560,7 +12565,7 @@
             if (this.languageChosen()) return;
             if (!I18n || !(I18n.available || []).length) return;
             this.renderFirstLanguages();
-            $('scrim').hidden = false;
+            $('gate').inert = true;
             $('modalFirstLang').hidden = false;
             setTimeout(() => { try { $('firstLangSearch').focus(); } catch (_) { } }, 60);
         },
@@ -12594,13 +12599,19 @@
         },
 
         pickFirstLanguage(code) {
-            this.markLanguageChosen();
             const I18n = window.NymbotI18n;
             if (!code || code === I18n.lang) {
-                this.closeModals();
+                this.skipFirstLanguage();
                 return;
             }
+            this.markLanguageChosen();
             I18n.setLang(code);
+        },
+
+        skipFirstLanguage() {
+            this.markLanguageChosen();
+            $('modalFirstLang').hidden = true;
+            $('gate').inert = false;
         },
 
         openModal(id, opts) {
@@ -13176,7 +13187,7 @@
                     this.renderModels();
                     $('modelSearch').focus();
                 },
-                'first-lang-skip': () => { this.markLanguageChosen(); this.closeModals(); },
+                'first-lang-skip': () => this.skipFirstLanguage(),
                 'model-off': () => {
                     const picking = this.modelPick;
                     if (picking && picking.none) {
@@ -13283,6 +13294,7 @@
                 window.NymbotTasks ? window.NymbotTasks.handlers(this) : {},
                 window.NymbotTranscripts ? window.NymbotTranscripts.handlers(this) : {},
                 window.NymbotGift.handlers(this),
+                window.NymbotWallet.handlers(this),
                 window.NymbotApiKeys ? window.NymbotApiKeys.handlers(this) : {},
                 window.NymbotVault ? window.NymbotVault.handlers(this) : {});
 
@@ -13357,6 +13369,7 @@
                     if (this._appleCancel) { this.cancelAppleSignIn(); return; }
                     if (this.dictation && !this.dialogOpen()) { this.cancelDictation(); return; }
                     if (this.dialogOpen()) this.settleDialog(false);
+                    else if (!$('modalFirstLang').hidden) this.skipFirstLanguage();
                     else if (!$('palette').hidden) this.closePalette();
                     else if (document.querySelector('.modal:not([hidden])')) this.closeTop();
                     else if (!$('msgMenu').hidden) this.closeMessageMenu(true);
@@ -14382,7 +14395,7 @@
             if (!Identity.isRemote) return;
             const ok = await this.ask({
                 title: t('Disconnect signer'),
-                body: t('Disconnect your signer and wipe this device? Your conversations and settings here are removed from this device only. Your synced copy stays on the server, and signing back in with the same signer brings it back.'),
+                body: [t('Disconnect your signer and wipe this device? Your conversations and settings here are removed from this device only. Your synced copy stays on the server, and signing back in with the same signer brings it back.'), window.NymbotWallet.leaveLine()].filter(Boolean).join('\n\n'),
                 confirm: t('Disconnect'),
                 danger: true
             });

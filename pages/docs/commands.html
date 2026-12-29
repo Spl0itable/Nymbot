@@ -54,8 +54,8 @@
             <h2 id="how-commands-work">How commands work</h2>
             <p>Type a command as an ordinary message. Some are handled entirely on your device and cost
                 nothing &mdash; <code>?help</code>, <code>?balance</code>, <code>?buy</code>,
-                <code>?model</code>, <code>?git</code>, <code>?anon</code>, <code>?clear</code>. The rest go
-                to the server and are charged like any other reply.</p>
+                <code>?model</code>, <code>?git</code>, <code>?anon</code>, <code>?clear</code>, and everything under
+                <a href="#chat-setup">this chat</a> and <a href="#organizing">organizing chats</a>. The rest go to the server and are charged like any other reply.</p>
             <p>Commands work in your own language: if the app is running in Spanish, the Spanish form of a
                 command is recognized and folded back to its canonical name before it is sent.</p>
             <p>Anything that is <em>not</em> a command is simply a question, answered by whichever
@@ -91,8 +91,57 @@
                         <tr><td><code>?model off</code></td><td>Back to standard auto-routing.</td></tr>
                         <tr><td><code>?git</code></td><td>Connects a <a href="/docs/git/">repository</a>.</td></tr>
                         <tr><td><code>?git writes on</code></td><td>Lets it commit, branch and open pull requests.</td></tr>
+                        <tr><td><code>?compare</code></td><td><a href="/docs/artifacts/#compare">Asks two models the same thing</a>.</td></tr>
+                        <tr><td><code>?effort [normal|careful|deep]</code></td><td><a href="/docs/models/#effort">How hard to think</a> about each reply.</td></tr>
+                        <tr><td><code>?repo [name]</code></td><td>Turns a connected repository on or off for this chat.</td></tr>
                         <tr><td><code>!question</code></td><td>Not a command &mdash; a leading <code>!</code> sends this message with no history.</td></tr>
                         <tr><td><code>@model question</code></td><td>Not a command either &mdash; <a href="/docs/models/#mentions">asks that one model</a> this message, from your Pro balance.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h2 id="chat-setup">This chat</h2>
+            <p>All free, and handled on your device.</p>
+            <div class="docs-table-wrap">
+                <table>
+                    <thead><tr><th>Command</th><th>Does</th></tr></thead>
+                    <tbody>
+                        <tr><td><code>?persona [name|off]</code></td><td>Applies a <a href="/docs/workspaces/#skills">persona</a> to this chat.</td></tr>
+                        <tr><td><code>?system [text]</code></td><td>Sets this chat's custom instructions.</td></tr>
+                        <tr><td><code>?workspace [name|off]</code></td><td>Puts this chat in a <a href="/docs/workspaces/">workspace</a>.</td></tr>
+                        <tr><td><code>?bot [name|off]</code></td><td>Answers this chat as one of your <a href="/docs/workspaces/#bots">bots</a>.</td></tr>
+                        <tr><td><code>?skills [name]</code></td><td>Runs, attaches or edits your <a href="/docs/workspaces/#skills">saved skills</a>.</td></tr>
+                        <tr><td><code>?prompt [title]</code></td><td>Inserts a saved prompt.</td></tr>
+                        <tr><td><code>?save [title]</code></td><td>Saves what is in the composer as a prompt.</td></tr>
+                        <tr><td><code>?remember [text]</code></td><td>Keeps a <a href="/docs/chats/#memory">standing fact</a> between chats.</td></tr>
+                        <tr><td><code>?memory</code></td><td>Shows what Nymbot remembers about you.</td></tr>
+                        <tr><td><code>?forget</code></td><td>Throws away what Nymbot remembers.</td></tr>
+                        <tr><td><code>?schedule [prompt]</code></td><td>Has Nymbot ask something <a href="/docs/chats/#schedules">on a schedule</a>.</td></tr>
+                        <tr><td><code>?ghost</code></td><td>Keeps this chat <a href="/docs/chats/#ghost-mode">off this device entirely</a>.</td></tr>
+                        <tr><td><code>?retry</code></td><td>Asks the last question again. The new reply costs what a reply costs.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h2 id="organizing">Organizing chats</h2>
+            <p>Also free, and handled on your device.</p>
+            <div class="docs-table-wrap">
+                <table>
+                    <thead><tr><th>Command</th><th>Does</th></tr></thead>
+                    <tbody>
+                        <tr><td><code>?search [text]</code></td><td>Searches every conversation.</td></tr>
+                        <tr><td><code>?rename [title]</code></td><td>Renames this conversation.</td></tr>
+                        <tr><td><code>?pin</code></td><td>Pins it to the top of the list.</td></tr>
+                        <tr><td><code>?archive</code></td><td>Archives it.</td></tr>
+                        <tr><td><code>?tag [name]</code></td><td>Tags it.</td></tr>
+                        <tr><td><code>?folder [name]</code></td><td>Files it in a folder.</td></tr>
+                        <tr><td><code>?fork</code></td><td>Branches a copy of it.</td></tr>
+                        <tr><td><code>?export [md|json|txt]</code></td><td>Downloads it.</td></tr>
+                        <tr><td><code>?stats</code></td><td>Shows what it has cost so far.</td></tr>
+                        <tr><td><code>?theme [dark|light|system]</code></td><td>Switches the theme.</td></tr>
+                        <tr><td><code>?settings</code></td><td>Opens Settings.</td></tr>
+                        <tr><td><code>?shortcuts</code></td><td>Lists the keyboard shortcuts.</td></tr>
+                        <tr><td><code>?guide [topic]</code></td><td>Opens the help guide.</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -123,6 +172,10 @@
                     <tbody>
                         <tr><td><code>?ask &lt;question&gt;</code></td><td>Asks the AI. Plain text does the same.</td></tr>
                         <tr><td><code>?research &lt;question&gt;</code></td><td><a href="/docs/research/">Deep research</a> with the pinned Pro model: a long report with numbered sources.</td></tr>
+                        <tr><td><code>?web &lt;query&gt;</code></td><td>Searches the web and answers from what it finds.</td></tr>
+                        <tr><td><code>?summarize &lt;text&gt;</code></td><td>Summarizes something.</td></tr>
+                        <tr><td><code>?code &lt;task&gt;</code></td><td>Writes code.</td></tr>
+                        <tr><td><code>?review</code></td><td>Reviews the connected repositories.</td></tr>
                         <tr><td><code>?define &lt;word&gt;</code></td><td>Definition, part of speech and example usage.</td></tr>
                         <tr><td><code>?translate &lt;text&gt;</code></td><td>Translates, detecting the source language.</td></tr>
                         <tr><td><code>?news</code></td><td>Breaking news headlines.</td></tr>

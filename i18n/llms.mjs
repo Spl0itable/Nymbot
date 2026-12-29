@@ -74,7 +74,7 @@ export function renderLlmsTxt(documents) {
     '',
     '## Getting this as markdown',
     '',
-    `- [${SITE}/llms-full.txt](${SITE}/llms-full.txt): the entire knowledge base as one markdown file.`,
+    `- [${SITE}/llms-full.txt](${SITE}/llms-full.txt): the entire knowledge base, the terms and the privacy policy as one markdown file.`,
     '- Every page above also has a markdown twin at the same path with `.md`',
     `  instead of the trailing slash — ${SITE}/docs/anonymous/ is also`,
     `  ${SITE}/docs/anonymous.md.`,
@@ -91,7 +91,8 @@ export function renderLlmsFull(documents) {
     '',
     `> ${describe(landing.html)}`,
     '',
-    'The complete knowledge base from ' + SITE + '/docs/, in reading order.',
+    'The complete knowledge base from ' + SITE + '/docs/, in reading order,',
+    'then the Terms of Service and the Privacy Policy.',
     'Generated from the pages themselves. Each section below is one page, and the',
     'URL above it is where that page lives.',
     '',
@@ -102,6 +103,11 @@ export function renderLlmsFull(documents) {
       parts.push('---', '', `Source: ${SITE}${pathFor('en', page.slug)}`, '');
       parts.push(articleMarkdown(bySlug.get(page.slug).html, { site: SITE }).trim(), '');
     }
+  }
+  for (const slug of ['terms', 'privacy']) {
+    if (!bySlug.has(slug)) continue;
+    parts.push('---', '', `Source: ${SITE}${pathFor('en', slug)}`, '');
+    parts.push(articleMarkdown(bySlug.get(slug).html, { site: SITE }).trim().replace(/^\[←[^\n]*\n+/, ''), '');
   }
   return parts.join('\n');
 }

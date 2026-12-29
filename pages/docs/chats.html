@@ -52,7 +52,7 @@
             <p class="legal-note" data-i18n-translated-only>This page is machine-translated for convenience. The English original is the version that applies.</p>
 
             <h2 id="separate-chats">Each chat is its own thread</h2>
-            <p>Press <strong>New chat</strong> and you get an empty conversation. Nothing said in one chat is
+            <p>Press <strong>New</strong> and you get an empty conversation. Nothing said in one chat is
                 visible to the model in another &mdash; a debugging session and a recipe do not bleed into
                 each other, and the older one costs you nothing while it sits there.</p>
             <p>Every chat is a private message thread in its own right: the messages are
@@ -149,12 +149,13 @@
                 run right away and never start a request.</p>
 
             <h2 id="background">Letting a task carry on without the app</h2>
-            <p>A long task, such as work in a repository, deep research or a team of models, runs in steps. By
-                default your device sends each next step, so the task only moves while the app is open. If you
-                turn on <strong>Carry on in the background</strong> in Settings (off until you choose it), a
-                task that runs out of room is handed to the server instead, which sends the next steps itself
-                while your app is closed and tells you once when it is done, needs your approval, pauses or
-                fails.</p>
+            <p>A long task, such as work in a repository, deep research or a team of models, runs in steps. Nymbot's
+                server can send each next step itself, so the task carries on while your app is closed, and it
+                tells you once when it is done, needs your approval, pauses or fails.</p>
+            <p>The setting is <strong>Keep long tasks going on the server while the app is closed</strong>,
+                under Long tasks in Settings. It is on for repository, research and Team tasks unless you turn
+                it off; any other long task asks you first. With it off, your device sends each step, so the
+                task only moves while the app is open.</p>
             <ul>
                 <li>It only applies to paid requests, never to the free daily replies or to
                     <a href="/docs/anonymous/">anonymous chats</a>.</li>
@@ -260,6 +261,15 @@
                 attachment instead of filling the composer, measured in lines rather than bytes. The
                 question you are asking about it stays readable, and it reaches the model fenced as a block.
                 A short paste is left where you put it.</p>
+            <p>The microphone in the composer takes dictation, up to two minutes at a time. The recording
+                goes to Nymbot to be turned into text, and the text lands in the composer for you to check
+                before you send it. In the other direction, <strong>Read every reply aloud</strong> in Settings
+                has your device speak each answer, in a voice and at a speed you pick.</p>
+            <p>Type <code>/</code> to run a <a href="/docs/workspaces/#skills">saved skill</a>, and
+                <code>@</code> to mention a model, a bot or a repository. On a computer,
+                <code>Ctrl/Cmd+K</code> opens the command palette, <code>Ctrl/Cmd+Shift+O</code> starts a new
+                chat, <code>Ctrl/Cmd+F</code> finds text in this one and <code>Ctrl/Cmd+Shift+F</code> searches
+                them all. The full list is under Keyboard shortcuts in Settings.</p>
 
             <h2 id="attachments">Sending pictures</h2>
             <p>Attach a picture from your device, or put an image link in your message, and ask about it.

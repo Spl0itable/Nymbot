@@ -9,6 +9,10 @@ release needs a block here and a matching `version:` in `pubspec.yaml`.
 
 Added
 - Save to a file, next to the recovery keys shown when a key is created.
+- A wallet, opened from the menu. Link a Lightning wallet over Nostr Wallet
+  Connect and pay for credits with one tap, or keep a little ecash in a pocket
+  on the device: top it up, buy credits, hand some over as a code, claim a code
+  or cash out. Not available on iPhone and iPad.
 
 Changed
 - A reply shows Copy, Ask again, Read aloud and the two ratings. Quote, Branch
@@ -22,6 +26,8 @@ Changed
   until it is wanted.
 - The smallest labels are larger, and gray text in the light theme is darker.
 - The examples in an empty chat are everyday ones.
+- The payment screen says that purchases are final and non-refundable.
+- The menu header shows the logo alone, with a wallet button and a New button.
 
 - New recovery keys start hidden, with a button to show each one. Screenshots
   and screen recordings are blocked only while a key is showing, so creating a

@@ -86,7 +86,7 @@
             </figure>
 
             <h2 id="buying">Buying over Lightning</h2>
-            <p><code>?buy</code>, or the <strong>Buy</strong> button, opens your two balances. Pick the one to
+            <p><code>?buy</code>, or a tap on your balance, opens your two balances. Pick the one to
                 add to and an amount, and you get a Lightning invoice. Pay it from any Lightning wallet &mdash; scan the QR, or copy the
                 invoice &mdash; and the balance updates within seconds of the payment settling.</p>
             <p>The invoice is not addressed to you in any meaningful sense: it is a payment request, it
@@ -94,6 +94,31 @@
                 ledger. Nothing about the purchase has to be true about you.</p>
             <p>If the app closes between paying and crediting, the claim is idempotent &mdash; reopen it and
                 the credit lands once, not twice.</p>
+
+            <h2 id="wallet">The wallet</h2>
+            <p>The wallet button at the top of the chat list, next to <strong>New</strong>, holds two
+                ways to pay without scanning a code. Both are optional, and neither is your credit
+                balance: this is your own money, and nothing is paid until you press a pay button.</p>
+            <ul>
+                <li><strong>A linked Lightning wallet.</strong> Paste a Nostr Wallet Connect link from a
+                    wallet such as Alby Hub, and invoices in the Buy window can be paid with one press.
+                    Make a separate connection for Nymbot in your wallet, with a spending limit.</li>
+                <li><strong>An ecash pocket.</strong> A small amount of digital cash kept on your device.
+                    Top it up over Lightning, buy credits with it, hand some to a friend as a code, claim
+                    a code you were given, or cash out to any Lightning invoice or address.</li>
+            </ul>
+            <p>The linked wallet follows you to your other devices if sync is on, encrypted like your
+                other settings. The pocket stays on the one device. If that device is lost, only the 12
+                recovery words and the address of the mint bring the money back, so write both down.</p>
+            <p>Ecash is issued by a mint, a separate service that you choose. The mint holds the bitcoin
+                behind your ecash, so if it shuts down or refuses to pay, the money is gone and Nymbot
+                cannot return it. Keep only small amounts in the pocket.</p>
+            <figure class="docs-shot">
+                <img src="/images/docs/wide-wallet.webp" width="1280" height="800" loading="lazy" alt="The Wallet window: link a Lightning wallet, or set up an ecash pocket.">
+                <figcaption>The wallet, before anything is set up in it.</figcaption>
+            </figure>
+            <p>The wallet is in the web app and the Android app. It is not in the iPhone and iPad app,
+                where credits are not sold.</p>
 
             <h2 id="what-a-reply-costs">What a reply costs</h2>
             <p><strong>Standard replies</strong> are metered the same way, on the tokens the routed model

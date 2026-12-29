@@ -399,9 +399,8 @@ console.log(reply.choices[0].message.content);</code></pre>
                     and a hashed refund token for 30 days, linked to no nym. Charges a balance could not
                     cover are kept as owed until a top-up pays them.</li>
                 <li><strong>Wiping the app deletes it.</strong> A
-                    <a href="/docs/identity/#panic">device wipe</a> revokes and deletes every API key, and
-                    deletes the query history, usage records, wallet connection and video jobs. The balance
-                    and any charges still owed remain on the nym.</li>
+                    <a href="/docs/identity/#panic">device wipe</a> revokes and deletes every API key, and deletes the query history, usage records, wallet connection and video jobs, along with the
+                    credit balance and any charges still owed.</li>
                 <li><strong>The model's provider sees your request</strong>, as it does from the app. Catalog
                     models run at their makers; standard routes and embeddings run on Cloudflare.</li>
                 <li><strong>Generated media is public.</strong> Pictures and video delivered as links are

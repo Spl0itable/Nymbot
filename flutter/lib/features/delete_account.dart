@@ -7,7 +7,8 @@ import 'i18n/i18n.dart';
 
 String deleteAccountLabel() => t('Delete account data and wipe device');
 
-String deleteAccountConfirmText({required bool iOS}) => [
+String deleteAccountConfirmText({required bool iOS, String money = ''}) => [
+      if (money.isNotEmpty) money,
       t('On this device: your key, every conversation, your settings and your library.'),
       t('On our servers: your synced chats, settings and library, your Nymbot '
           'conversation history, API keys, background tasks and schedules, '
@@ -29,13 +30,15 @@ String deleteAccountConfirmText({required bool iOS}) => [
     ].join('\n\n');
 
 Future<void> confirmDeleteAccount(BuildContext context, AppController app) async {
+  final money = await app.wallet.leaveLine();
+  if (!context.mounted) return;
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       scrollable: true,
       title: Text('${deleteAccountLabel()}?'),
       content: Text(deleteAccountConfirmText(
-          iOS: defaultTargetPlatform == TargetPlatform.iOS)),
+          iOS: defaultTargetPlatform == TargetPlatform.iOS, money: money)),
       actions: [
         TextButton(
             onPressed: () => Navigator.pop(context, false),
