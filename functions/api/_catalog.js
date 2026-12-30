@@ -117,6 +117,29 @@ export function catalogTiers(override, stored) {
   return out.length ? out : null;
 }
 
+var OUT_MAX_FAMILIES = [
+  [/^google\/gemini-(?:2\.5|[3-9]|\d{2}|helium)/i, 65536],
+  [/^anthropic\/claude-(?:fable|mythos)-/i, 128000],
+  [/^anthropic\/claude-(?:opus-(?:4[.-][6-9]|[5-9])|sonnet-[5-9])/i, 128000],
+  [/^anthropic\/claude-haiku-(?:5[.-][5-9]|[6-9])/i, 128000],
+  [/^anthropic\/claude-(?:haiku|sonnet|opus)-4/i, 64000],
+  [/^openai\/gpt-(?:[5-9]|\d{2})/i, 128000],
+  [/^openai\/gpt-4\.1/i, 32768]
+];
+
+export function catalogOutMax(id, listed, context) {
+  var key = String(id || "");
+  var n = Math.floor(Number(listed) || 0);
+  var ctx = Math.floor(Number(context) || 0);
+  if (n > 0 && /^google\/gemini-/i.test(key)) n = Math.min(n, 65536);
+  if (!(n > 0)) {
+    for (var i = 0; i < OUT_MAX_FAMILIES.length && !(n > 0); i++) {
+      if (OUT_MAX_FAMILIES[i][0].test(key)) n = OUT_MAX_FAMILIES[i][1];
+    }
+  }
+  return ctx > 0 ? Math.min(n, ctx) : n;
+}
+
 export async function catalogProModels(env, opts) {
   var now = Date.now();
   if (!(opts && opts.fresh) && cache.data && now - cache.at < CACHE_MS) return cache.data;
@@ -185,7 +208,7 @@ export async function catalogProModels(env, opts) {
       outTokensPerCredit: pc.outTokensPerCredit != null ? pc.outTokensPerCredit
         : (r.out_tokens_per_credit != null ? r.out_tokens_per_credit : 0),
       maxTokens: maxTokens > 0 ? maxTokens : 4096,
-      outMax: r.max_output_tokens || 0,
+      outMax: catalogOutMax(r.id, r.max_output_tokens, r.context_window),
       vision: patch.vision != null ? !!patch.vision : !!r.vision,
       visionPinned: patch.vision != null,
       reasoning: !!r.reasoning,

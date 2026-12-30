@@ -1056,18 +1056,22 @@ export class NymLedger {
     if (moved > 0) {
       const dest = await this._getCredits(to);
       const arrives = this._moveDust(from, to, "standard", moved);
+      const paidMoved = Math.min(Math.max(0, source.totalPurchased || 0), arrives);
       dest.balance = (dest.balance || 0) + arrives;
-      dest.totalPurchased = (dest.totalPurchased || 0) + arrives;
+      dest.totalPurchased = (dest.totalPurchased || 0) + paidMoved;
       source.balance = (source.balance || 0) - moved;
+      source.totalPurchased = Math.max(0, (source.totalPurchased || 0) - paidMoved);
       writes.push({ pk: from, data: source }, { pk: to, data: dest });
       targetBalance = dest.balance;
     }
     if (proMoved > 0) {
       const proDest = await this._getCredits(to, "pro");
       const proArrives = this._moveDust(from, to, "pro", proMoved);
+      const proPaidMoved = Math.min(Math.max(0, proSource.totalPurchased || 0), proArrives);
       proDest.balance = (proDest.balance || 0) + proArrives;
-      proDest.totalPurchased = (proDest.totalPurchased || 0) + proArrives;
+      proDest.totalPurchased = (proDest.totalPurchased || 0) + proPaidMoved;
       proSource.balance = (proSource.balance || 0) - proMoved;
+      proSource.totalPurchased = Math.max(0, (proSource.totalPurchased || 0) - proPaidMoved);
       writes.push({ pk: from, data: proSource, tier: "pro" }, { pk: to, data: proDest, tier: "pro" });
       targetProBalance = proDest.balance;
     }
@@ -1088,7 +1092,9 @@ export class NymLedger {
   async _giftRefund(row, state, now) {
     const tier = giftTier(row.tier);
     const rec = await this._getCredits(row.owner, tier);
-    rec.balance = (rec.balance || 0) + (Number(row.amount) || 0);
+    const amount = Number(row.amount) || 0;
+    rec.balance = (rec.balance || 0) + amount;
+    rec.totalPurchased = (rec.totalPurchased || 0) + amount;
     await this._putCredits(row.owner, rec, tier);
     this.sql.exec("UPDATE credit_gifts SET state = ?, done_at = ? WHERE id = ? AND state = 'open';", state, now, row.id);
     return rec.balance;
@@ -1135,13 +1141,16 @@ export class NymLedger {
     const unpaid = await this._payDebt(owner, tier);
     const rec = await this._getCredits(owner, tier);
     const held = this._holdsOf(owner, tier, null);
-    const free = unpaid > 0 ? 0 : (rec.balance || 0) - held;
+    const dust = this._dustOf(owner, tier);
+    const free = unpaid > 0 ? 0 : (rec.balance || 0) - held - (dust > 0 ? 1 : 0);
     if (free < amount) {
       const short = { ok: false, insufficient: true, balance: rec.balance || 0, held, available: Math.max(0, free), required: amount, tier };
+      if (dust > 0) short.dust = dust;
       if (unpaid > 0) short.debt = unpaid;
       return short;
     }
     rec.balance -= amount;
+    rec.totalPurchased = Math.max(0, (rec.totalPurchased || 0) - amount);
     await this._putCredits(owner, rec, tier);
     this.sql.exec(
       "INSERT INTO credit_gifts (id, owner, tier, amount, created, exp, state, redeemer, done_at) VALUES (?, ?, ?, ?, ?, ?, 'open', NULL, NULL);",
@@ -1357,7 +1366,8 @@ export class NymLedger {
     const unpaid = await this._payDebt(pubkey, tierKey);
     const rec = await this._getCredits(pubkey, tierKey);
     const held = this._holdsOf(pubkey, tierKey, null);
-    const free = (rec.balance || 0) - held;
+    const dustCarry = a.whole && this._dustOf(pubkey, tierKey) > 0 ? 1 : 0;
+    const free = (rec.balance || 0) - held - dustCarry;
     if (unpaid > 0) return { ok: false, balance: rec.balance || 0, held: held, required: amount, debt: unpaid };
     if (free < amount) return { ok: false, balance: rec.balance || 0, held: held, required: amount };
     const charge = this._expireMilli(a.expireMilli);
@@ -1681,23 +1691,24 @@ export class NymLedger {
     const counted = spent ? true : (hold ? this._takeHold(hold, pubkey, tierKey) : false);
     const heldByOthers = this._holdsOf(pubkey, tierKey, null);
     const owed = Math.max(0, Math.floor(Number(milli) || 0));
-    let dust = 0;
-    let nextDust = 0;
+    const dust = this._dustOf(pubkey, tierKey);
+    let nextDust = dust;
     if (owed > 0) {
-      dust = this._dustOf(pubkey, tierKey);
       const total = dust + owed;
       cost += Math.floor(total / 1000);
       nextDust = total % 1000;
     }
+    const need = (cost > 0 || owed > 0) ? cost + (nextDust > 0 ? 1 : 0) : 0;
     const rec = await this._getCredits(pubkey, tier);
     const blocked = unpaid > 0 && !counted && (cost > 0 || owed > 0);
-    if (blocked || (rec.balance || 0) - heldByOthers < cost) {
+    if (blocked || (rec.balance || 0) - heldByOthers < need) {
       if (owe && (cost > 0 || owed > 0)) {
         const owing = await this._consumeOwing(pubkey, tierKey, rec, blocked ? 0 : heldByOthers, blocked, cost * 1000 + nextDust, dust, unpaid);
         if (spent) owing.spentMilli = spent.expired;
         return owing;
       }
-      const short = { ok: false, balance: rec.balance || 0, required: cost };
+      const short = { ok: false, balance: rec.balance || 0, required: need };
+      if (dust > 0) short.dust = dust;
       if (unpaid > 0) short.debt = unpaid;
       return short;
     }

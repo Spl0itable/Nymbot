@@ -262,7 +262,7 @@ async function agentHttp(env, o) {
     }
     await new Promise(function (r) { setTimeout(r, pollMs); });
   }
-  return agentJson({ error: "The step is still running.", retry: true }, 503);
+  return o.pending ? agentJson({ pending: true }, 202) : agentJson({ error: "The step is still running.", retry: true }, 503);
 }
 
 export { agentIo, agentBindings, agentStrings, agentReady, agentOriginOf, agentSend, agentHttp, ioPack, ioUnpack, metaIn, metaOut, AGENT_TEXT_MAX };

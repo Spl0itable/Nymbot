@@ -699,6 +699,7 @@ export async function runMcpToolLoop(ctx) {
   var usage = d.botUsageZero();
   var priorCalls = Math.max(0, Math.floor(Number(ctx.priorCalls) || 0));
   var budget = Math.max(1, Math.floor(Number(ctx.maxCalls) || 6));
+  var stepBy = Number(ctx.stepBy) || 0;
   var perTurn = Math.max(1, Math.floor(Number(ctx.maxToolsPerTurn) || 12));
   var resultCap = Math.max(1000, Math.floor(Number(ctx.maxResultChars) || MCP_MAX_RESULT_CHARS));
   var queue = Array.isArray(ctx.queue) ? ctx.queue.slice() : [];
@@ -916,6 +917,12 @@ export async function runMcpToolLoop(ctx) {
         if (e.usage) outputTokens += Number(e.usage.out) || 0;
         return outOfCredits(e.outCredits);
       }
+      if (e && e.legTime && calls > 1) {
+        calls--;
+        d.botUsageAdd(usage, e.usage);
+        if (e.usage) outputTokens += Number(e.usage.out) || 0;
+        return done({ reply: String(sofar || "").trim() || MCP_CHECKPOINT_NOTE, truncated: true, checkpointed: true, convo: convo });
+      }
       if (retried !== calls && typeof d.proTransient === "function" && d.proTransient(e)) {
         retried = calls;
         calls--;
@@ -983,7 +990,7 @@ export async function runMcpToolLoop(ctx) {
       var tail = convo[convo.length - 1];
       if (nudged && tail && tail.role === "tool") tail.content = String(tail.content) + nudged;
     }
-    if (calls >= budget) {
+    if (calls >= budget || (stepBy && Date.now() >= stepBy)) {
       return done({ reply: String(sofar || "").trim() || MCP_CHECKPOINT_NOTE, truncated: true, checkpointed: true, convo: convo });
     }
   }

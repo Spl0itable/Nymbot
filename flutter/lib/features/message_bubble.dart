@@ -1426,10 +1426,12 @@ class _DotState extends State<_Dot> with SingleTickerProviderStateMixin {
     duration: const Duration(milliseconds: 1000),
   );
 
+  Timer? _start;
+
   @override
   void initState() {
     super.initState();
-    Future.delayed(Duration(milliseconds: widget.delayMs), () {
+    _start = Timer(Duration(milliseconds: widget.delayMs), () {
       if (mounted && !reducedMotion(context)) _c.repeat();
     });
   }
@@ -1446,6 +1448,7 @@ class _DotState extends State<_Dot> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    _start?.cancel();
     _c.dispose();
     super.dispose();
   }

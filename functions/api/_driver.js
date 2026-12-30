@@ -1,9 +1,9 @@
-const DRIVER_LEASE_MS = 10 * 60 * 1000;
+const DRIVER_LEASE_MS = 15 * 60 * 1000;
 const DRIVER_BACKOFF_MS = [30000, 120000, 600000];
 const DRIVER_POLL_MS = 30000;
 const DRIVER_MAX_MS = 6 * 3600 * 1000;
 const DRIVER_WAIT_MS = 24 * 3600 * 1000;
-const DRIVER_CALL_MS = 11 * 60 * 1000;
+const DRIVER_CALL_MS = 14 * 60 * 1000;
 const DRIVER_SCHED_MAX = 10;
 const DRIVER_SCHED_RETRY_MS = 5 * 60 * 1000;
 const DRIVER_SCHED_FAIL_MAX = 3;
@@ -738,9 +738,17 @@ export class NymRunDriver {
       await this.failOrEnd(r, now);
       return;
     }
-    const lease = r.state === "polling" && Number(r.lease_until) > now ? Number(r.lease_until) : now + DRIVER_LEASE_MS;
+    const polling = r.state === "polling";
+    const left = polling ? Number(r.lease_until) - now : 0;
+    const kept = left >= DRIVER_CALL_MS;
+    const tries = Number(r.tries) + (polling && !kept ? 1 : 0);
+    if (tries > DRIVER_BACKOFF_MS.length) {
+      await this.endRun(r.run_id, r.blob, now);
+      return;
+    }
+    const lease = kept ? Number(r.lease_until) : now + DRIVER_LEASE_MS;
     const tok = driverTok();
-    this.sql.exec("UPDATE runs SET state = 'leased', lease_until = ?, tok = ?, claim = 0 WHERE run_id = ?", lease, tok, r.run_id);
+    this.sql.exec("UPDATE runs SET state = 'leased', lease_until = ?, tries = ?, tok = ?, claim = 0 WHERE run_id = ?", lease, tries, tok, r.run_id);
     if (!(await this.enqueue("leg", r.run_id, String(r.leg), tok))) await this.failOrEnd(r, now);
   }
 
@@ -862,12 +870,13 @@ export class NymRunDriver {
       return { ok: true };
     }
     if (out.status === 202) {
-      if (now >= Number(r.lease_until)) {
+      const alive = d.pending === true;
+      if (!alive && now >= Number(r.lease_until)) {
         await this.failOrEnd(r, now);
         return { ok: true };
       }
-      this.sql.exec("UPDATE runs SET state = 'polling', next_at = ?, tok = '', claim = 0 WHERE run_id = ?",
-        now + driverNum(this.env.DRIVER_POLL_MS, DRIVER_POLL_MS), r.run_id);
+      this.sql.exec("UPDATE runs SET state = 'polling', next_at = ?, lease_until = ?, tries = ?, tok = '', claim = 0 WHERE run_id = ?",
+        now + driverNum(this.env.DRIVER_POLL_MS, DRIVER_POLL_MS), alive ? now + DRIVER_LEASE_MS : Number(r.lease_until), alive ? 0 : Number(r.tries), r.run_id);
       return { ok: true };
     }
     if (DRIVER_FATAL[out.status] && d.fatal) {

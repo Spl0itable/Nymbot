@@ -8,7 +8,7 @@ import { mediaUsd, mediaRate, mediaSeconds, mediaTier as mediaResTier, mediaTier
 import { audioSeconds } from "./_audiolen.js";
 import { voucherConfigured, voucherKeysetPublic, voucherIssue, voucherRedeem } from "./_voucher.js";
 import { translateText, PUBLIC_CACHE_TTL } from "./_translate.js";
-import { catalogProModels, catalogAliases, catalogSortKeys, catalogMediaParams,
+import { catalogProModels, catalogOutMax, catalogAliases, catalogSortKeys, catalogMediaParams,
   catalogGenerators, catalogMergeGenerators } from "./_catalog.js";
 import { mediaEditBody, mediaEditChoose, mediaEditIntent, mediaEditPrompt, mediaEditListLine,
   MEDIA_EDIT_NEEDS_PRO } from "./_mediaedit.js";
@@ -2822,11 +2822,13 @@ function proErrorDetail(data) {
   try { return JSON.stringify(e); } catch (x) { return ""; }
 }
 
-async function proHttpChat(url, headers, body, draft, shape) {
+async function proHttpChat(url, headers, body, draft, shape, stopAt) {
+  if (stopAt && Date.now() >= stopAt) throw proLegTimeUp();
   if (!/^https:\/\/api\.cloudflare\.com\//.test(String(url))) headers = Object.assign({}, headers, { "cf-aig-collect-log": "false" });
   var streaming = !!(body && body.stream === true);
   var ctl = typeof AbortController === "function" ? new AbortController() : null;
   var limit = Math.max(1, Number(streaming ? PRO_CALL_TIMING.openMs : PRO_CALL_TIMING.maxMs) || 0);
+  if (stopAt) limit = Math.max(1, Math.min(limit, stopAt - Date.now()));
   var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) { } }, limit) : null;
   var settle = function () {
     if (timer) clearTimeout(timer);
@@ -2834,7 +2836,7 @@ async function proHttpChat(url, headers, body, draft, shape) {
   };
   var late = function (e) {
     settle();
-    if (ctl && ctl.signal.aborted) return proCallTimedOut();
+    if (ctl && ctl.signal.aborted) return stopAt && Date.now() >= stopAt - 50 ? proLegTimeUp() : proCallTimedOut();
     if (e && typeof e === "object") e.network = true;
     return e;
   };
@@ -2854,8 +2856,8 @@ async function proHttpChat(url, headers, body, draft, shape) {
     var streamed;
     try {
       streamed = shape === "anthropic"
-        ? await botCollectAnthropicStream(res.body, onText, onDelta, draft ? 0 : PRO_CALL_TIMING.idleMs)
-        : await botCollectChatStream(res.body, onText, onDelta);
+        ? await botCollectAnthropicStream(res.body, onText, onDelta, draft ? 0 : PRO_CALL_TIMING.idleMs, stopAt)
+        : await botCollectChatStream(res.body, onText, onDelta, draft ? 0 : PRO_CALL_TIMING.idleMs, stopAt);
     } catch (e) {
       throw proStreamSpent(e, body);
     }
@@ -2866,6 +2868,7 @@ async function proHttpChat(url, headers, body, draft, shape) {
     if (streamed.content) return proCheckedMessage(streamed);
     var message = { role: "assistant", content: streamed.text };
     if (streamed.reasoning) message.reasoning_content = streamed.reasoning;
+    if (streamed.tool_calls) message.tool_calls = streamed.tool_calls;
     var shaped = { choices: [{ message: message }] };
     if (streamed.finish) shaped.choices[0].finish_reason = streamed.finish;
     if (streamed.usage) shaped.usage = streamed.usage;
@@ -2902,7 +2905,7 @@ async function proHttpChat(url, headers, body, draft, shape) {
 var PRO_CALL_TIMING = { maxMs: 480000, openMs: 120000, idleMs: 300000 };
 
 function proTransient(e) {
-  if (!e || typeof e !== "object" || e.botStopped || e.clientGone || e.holdLost || proRateLimited(e)) return false;
+  if (!e || typeof e !== "object" || e.botStopped || e.clientGone || e.holdLost || e.legTime || proRateLimited(e)) return false;
   if (e.timedOut || e.streamed || e.network) return true;
   return typeof e.httpStatus === "number" && e.httpStatus >= 500;
 }
@@ -2928,7 +2931,7 @@ function proFailReason(e) {
     return "the model declined this step under its provider's usage policy" +
       (e.refusalCategory ? " (" + e.refusalCategory + ")" : "") + ". It is likely to decline again, so switch to another model before carrying on";
   }
-  if (e.outOfRoom) return "the model reached its output limit while still thinking, before it answered";
+  if (e.outOfRoom) return "the model used all the output one step can have while still thinking, before it answered";
   if (e.reasoning) return "the model spent its reply reasoning and gave no answer";
   if (e.timedOut) return "the model took too long to answer";
   if (e.streamed) return "the model's reply was cut off part-way";
@@ -2958,28 +2961,65 @@ function proOutOfRoomError(usage) {
   return proUsageCarry(err, usage);
 }
 
-var PRO_LEG_OUT_TOKENS = 32000;
+var PRO_OUT_TRY_TOKENS = 65536;
+var PRO_OUT_USUAL_TOKENS = 8192;
+var PRO_OUT_SEEN_MAX = 200;
+var PRO_GEMINI_UNSTREAMED_TOKENS = 32768;
+var BOT_LEG_MS = 13 * 60000;
+var BOT_LEG_STEP_MS = 4 * 60000;
+var BOT_AGENT_HAND_MS = 10 * 60000;
+var proOutSeen = new Map();
 
 function proOutRoom(o) {
   return function (model, messages, tools, usage) {
     var usual = Math.floor(Number(model && model.maxTokens) || 0);
-    var most = Math.floor(Number(model && model.outMax) || 0);
-    if (o.leg) most = Math.min(most, PRO_LEG_OUT_TOKENS);
-    if (!(most > usual) || !botMeteredModel(model)) return { tokens: usual, credits: "" };
+    var ctx = Math.floor(Number(model && model.context) || 0);
+    var most = Math.floor(Number(model && model.outMax) || 0) || catalogOutMax(model && model.model, 0, ctx) || (ctx > 0 ? PRO_OUT_TRY_TOKENS : 0);
+    var metered = botMeteredModel(model);
+    var perCredit = Number(model && model.outTokensPerCredit) || 0;
+    if (!(most > usual) || (!metered && !(perCredit > 0))) return { tokens: usual, credits: "" };
     var next = capNextUsage(messages, tools, 1, null);
-    var ctx = Math.floor(Number(model.context) || 0);
     var input = Math.ceil(next.fresh * 4 / BOT_CONTEXT_CHARS_PER_TOKEN);
     if (ctx > 0) most = Math.min(most, ctx - input);
-    var priced = function (out) {
-      return botMeteredCharge(model, botUsageTier(model, { fresh: 0, read: 0, wrote: input, out: out }), o.btcUsd, BOT_PRO_SATS_PER_CREDIT) || 0;
+    var priced = function (use) {
+      if (!metered) return (Number(model.baseCredits) || 0) * BOT_MILLI_PER_CREDIT + use.out * BOT_MILLI_PER_CREDIT / perCredit;
+      return botMeteredCharge(model, use, o.btcUsd, BOT_PRO_SATS_PER_CREDIT) || 0;
     };
-    var spent = botUsageBilled(usage) ? botMeteredCharge(model, usage, o.btcUsd, BOT_PRO_SATS_PER_CREDIT) || 0 : 0;
-    var inMilli = priced(0);
-    var perToken = (priced(1000000) - inMilli) / 1000000;
+    var asked = function (out) { return priced(botUsageTier(model, { fresh: 0, read: 0, wrote: input, out: out })); };
+    var spent = botUsageBilled(usage) ? priced(usage) : 0;
+    var inMilli = asked(0);
+    var perToken = (asked(1000000) - inMilli) / 1000000;
     if (!(perToken > 0)) return { tokens: usual, credits: "" };
     var afford = Math.floor((o.milli() - spent - inMilli) / perToken);
     return { tokens: Math.max(usual, Math.min(most, afford)), credits: afford < most ? o.why || "balance" : "" };
   };
+}
+
+function proOutLower(e, maxTokens) {
+  if (!e || typeof e !== "object" || e.noRetry || !(maxTokens > PRO_OUT_USUAL_TOKENS)) return 0;
+  var status = Number(e.httpStatus) || 0;
+  if (status && status !== 400 && status !== 422) return 0;
+  var text = String(e.message || "");
+  if (!/max[ _]?(?:completion|output|new)?[ _]?tokens|output[ _]?tokens?|completion tokens/i.test(text)) return 0;
+  var best = 0;
+  if (!proContextOver(e)) {
+    (text.replace(/(\d),(?=\d{3}\b)/g, "$1").match(/\d{4,}/g) || []).forEach(function (raw) {
+      var n = Number(raw);
+      if (!best && n >= PRO_OUT_USUAL_TOKENS && n < maxTokens) best = n;
+    });
+  }
+  return best || PRO_OUT_USUAL_TOKENS;
+}
+
+function proOutLearn(modelId, tokens) {
+  if (proOutSeen.size >= PRO_OUT_SEEN_MAX) proOutSeen.clear();
+  proOutSeen.set(modelId, tokens);
+}
+
+function proLegTimeUp() {
+  var err = proCallTimedOut();
+  err.legTime = true;
+  return err;
 }
 
 function proCallTimedOut() {
@@ -3132,14 +3172,25 @@ async function proGeminiVideoChat(env, model, messages, maxTokens) {
 
 // Throws on failure so the runner can decide whether the next transport is worth trying.
 async function proAttempt(env, step, messages, maxTokens, tools, draft, cacheAt, params) {
-  if (!draft) return proAttemptOnce(env, step, messages, maxTokens, tools, null, cacheAt, params);
+  if (!draft) {
+    try {
+      return await proAttemptOnce(env, step, messages, maxTokens, tools, null, cacheAt, params);
+    } catch (e) {
+      if (!e || !e.streamEmpty) throw e;
+      try {
+        return proUsageFold(await proAttemptOnce(env, Object.assign({}, step, { noStream: true }), messages, maxTokens, tools, null, cacheAt, params), e.usage);
+      } catch (again) {
+        throw proUsageCarry(again, e.usage);
+      }
+    }
+  }
   try {
     return await proAttemptOnce(env, step, messages, maxTokens, tools, draft, cacheAt, params);
   } catch (e) {
     if (!e || !e.streamEmpty || draft.committed) throw e;
     draft.reset();
     try {
-      return proUsageFold(await proAttemptOnce(env, step, messages, maxTokens, tools, null, cacheAt, params), e.usage);
+      return proUsageFold(await proAttemptOnce(env, Object.assign({}, step, { noStream: true }), messages, maxTokens, tools, null, cacheAt, params), e.usage);
     } catch (again) {
       throw proUsageCarry(again, e.usage);
     }
@@ -3158,7 +3209,7 @@ function botStreamEmpty(got) {
     if (got.stop_reason === "refusal") return false;
     return !got.content.some(function (b) { return b && ((b.text && b.text.trim()) || (b.thinking && b.thinking.trim()) || b.type === "tool_use"); });
   }
-  return !String(got.text || "").trim() && !String(got.reasoning || "").trim();
+  return !String(got.text || "").trim() && !String(got.reasoning || "").trim() && !(got.tool_calls && got.tool_calls.length);
 }
 
 function botStreamEmptyError() {
@@ -3182,7 +3233,11 @@ async function proAttemptOnce(env, step, messages, maxTokens, tools, draft, cach
   }
   if (/^(?:workers-ai\/)?@cf\//.test(String(step.model || ""))) messages = await botInlineVisionImages(messages);
   var canStream = !!draft && !(tools && tools.length) && step.apiPath !== "responses";
-  var toolStream = !draft && !!(tools && tools.length);
+  var toolStream = !draft && !step.noStream && step.apiPath !== "responses" && (maxTokens > PRO_OUT_USUAL_TOKENS ||
+    (!!(tools && tools.length) && (step.kind === "anthropic" || step.apiPath === "messages")));
+  if (/^google\/gemini-/i.test(String(step.model || "")) && (step.kind === "bound" || !(canStream || toolStream))) {
+    maxTokens = Math.min(maxTokens, PRO_GEMINI_UNSTREAMED_TOKENS);
+  }
   if (step.kind === "bound") {
     // Anthropic needs its own request shape even behind the binding, or content blocks are lost.
     var boundReq;
@@ -3245,7 +3300,7 @@ async function proAttemptOnce(env, step, messages, maxTokens, tools, draft, cach
     return proHttpChat(proAnthropicNativeUrl(env),
       nativeHeaders,
       Object.assign({ model: proAnthropicModelId(step.model) }, nativeReq),
-      canStream ? draft : null, "anthropic");
+      canStream ? draft : null, "anthropic", step.stopAt);
   }
 
   // Unified endpoints take the catalog id verbatim; only the provider-native route wants a bare name.
@@ -3263,11 +3318,9 @@ async function proAttemptOnce(env, step, messages, maxTokens, tools, draft, cach
   var compatExtra = proExtraParams(params, step.apiPath === "responses" ? "responses"
     : (step.apiPath === "messages" ? "anthropic" : "chat"), step);
   if (compatExtra) Object.assign(req, compatExtra);
-  if (canStream) {
+  if (canStream || toolStream) {
     req.stream = true;
     if (step.apiPath !== "messages") req.stream_options = { include_usage: true };
-  } else if (toolStream && step.apiPath === "messages") {
-    req.stream = true;
   }
 
   var endpoints = proCompatEndpoints(env);
@@ -3289,7 +3342,7 @@ async function proAttemptOnce(env, step, messages, maxTokens, tools, draft, cach
       return proUsageFold(await proHttpChat(proSwapApiPath(endpoints[i].url, step.apiPath),
         proCompatHeaders(env, endpoints[i].kind, step.model),
         Object.assign({ model: step.model }, req),
-        canStream ? draft : null, step.apiPath === "messages" ? "anthropic" : "chat"), spent);
+        canStream ? draft : null, step.apiPath === "messages" ? "anthropic" : "chat", step.stopAt), spent);
     } catch (e) {
       lastErr = e;
       if (e && (e.httpStatus === 401 || e.httpStatus === 403) && endpoints.length > 1) {
@@ -3468,6 +3521,8 @@ async function proGatewayChat(env, proModel, messages, maxTokens, tools, watch) 
   var routes = [];
   var network = false;
   var wasted = botUsageZero();
+  if (watch && watch.stopAt) plan.forEach(function (st) { st.stopAt = watch.stopAt; });
+  if (proOutSeen.has(modelId)) maxTokens = Math.min(maxTokens, proOutSeen.get(modelId));
   var cacheAt = watch && watch.cacheAt ? watch.cacheAt : null;
   var provider = paceProviderOf(modelId);
   var estimate = paceEstimateTokens(messages, tools, maxTokens);
@@ -3512,6 +3567,12 @@ async function proGatewayChat(env, proModel, messages, maxTokens, tools, watch) 
         await proWait(hinted ? hint : PRO_BUSY_WAITS_MS[held]);
         if (clock) clock.since("gate", busyFrom);
         held++;
+        continue;
+      }
+      var lower = proOutLower(failure, maxTokens);
+      if (lower) {
+        maxTokens = lower;
+        if (!proContextOver(failure)) proOutLearn(modelId, lower);
         continue;
       }
       if (!proWorthRetrying(failure) && !proCacheRejected(failure)) throw proUsageCarry(failure, wasted);
@@ -3566,6 +3627,7 @@ function proCheckedMessage(payload) {
     thought.noRetry = true;
     thought.userFacing = true;
     thought.reasoning = proMessageReasoning(msg);
+    if (proOutOfRoom(payload)) thought.outOfRoom = true;
     throw proUsageCarry(thought, proCallUsage(payload));
   }
   if (proOutOfRoom(payload)) throw proOutOfRoomError(proCallUsage(payload));
@@ -3974,6 +4036,11 @@ async function runProGatewayModel(env, proModel, messages, maxTokens, progress, 
 // Git repo mode: a per-request token (GitHub, GitLab, Gitea/Forgejo) lets Pro read/write a repo; never persisted.
 var BOT_GIT_MAX_TURNS = 6;
 var BOT_AGENT_MAX_TURNS = 40;
+
+function botStepBy(runOpts) {
+  var until = Number(runOpts && runOpts.legUntil) || 0;
+  return until ? until - BOT_LEG_MS + BOT_LEG_STEP_MS : 0;
+}
 
 function botLegTurns(env) {
   return env && env.NYM_IN_AGENT ? BOT_AGENT_MAX_TURNS : BOT_GIT_MAX_TURNS;
@@ -6669,6 +6736,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
   // A resumed run keeps counting so credit figures cover the whole task.
   var priorCalls = Math.max(0, Math.floor(Number(opts.priorCalls) || 0));
   var budget = Math.max(1, Math.floor(Number(opts.maxCalls) || BOT_GIT_MAX_TURNS));
+  var stepBy = Number(opts.stepBy) || 0;
   var sofar = "";
   var lastUsage = null;
   var gitChat = typeof opts.chat === "function" ? opts.chat : proGatewayChat;
@@ -6757,6 +6825,19 @@ async function runProGitChat(env, proModel, repos, messages, options) {
         botUsageAdd(usage, e.usage);
         if (e.usage) outputTokens += Number(e.usage.out) || 0;
         return await outOfCredits(e.outCredits);
+      }
+      if (e && e.legTime && calls > 1) {
+        botUsageAdd(usage, e.usage);
+        if (e.usage) outputTokens += Number(e.usage.out) || 0;
+        return await finish({
+          reply: gitCheckpointReply(sofar),
+          modelCalls: calls - 1,
+          outputTokens: outputTokens,
+          usage: usage,
+          truncated: true,
+          checkpointed: true,
+          convo: gitParkable(convo)
+        });
       }
       if (retried !== calls && proTransient(e)) {
         retried = calls;
@@ -6894,7 +6975,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
         convo: convo
       });
     }
-    if (calls >= budget) {
+    if (calls >= budget || (stepBy && Date.now() >= stepBy)) {
       return await finish({
         reply: gitCheckpointReply(sofar),
         modelCalls: calls,
@@ -7440,6 +7521,7 @@ async function runPmConnectors(context, proModel, messages, ghConfig, runOpts) {
     progress: runOpts.progress,
     priorCalls: prior,
     maxCalls: botLegTurns(context.env),
+    stepBy: botStepBy(runOpts),
     maxToolsPerTurn: BOT_GIT_MAX_TOOLS_PER_TURN,
     queue: waiting ? resume.mcpQueue : null,
     approve: typeof runOpts.runApprove === "string" && runOpts.runApprove ? runOpts.runApprove
@@ -8211,7 +8293,8 @@ function botRunChat(runOpts) {
   var ctl = runOpts && runOpts.run;
   var progress = runOpts && typeof runOpts.progress === "function" ? runOpts.progress : null;
   var outRoom = runOpts && typeof runOpts.outRoom === "function" ? runOpts.outRoom : null;
-  if (!ctl && !progress && !outRoom) return proGatewayChat;
+  var stopAt = Number(runOpts && runOpts.legUntil) || 0;
+  if (!ctl && !progress && !outRoom && !stopAt) return proGatewayChat;
   var told = 0;
   var used = botUsageZero();
   return async function (env, model, messages, maxTokens, tools, watch) {
@@ -8220,6 +8303,7 @@ function botRunChat(runOpts) {
     if (ctl && ctl.stopped()) throw botStopError();
     var room = outRoom && maxTokens === model.maxTokens ? outRoom(model, sent, tools, used) : null;
     var got;
+    if (stopAt) watch = Object.assign({}, watch, { stopAt: stopAt });
     try {
       got = await proGatewayChat(env, model, sent, room ? room.tokens : maxTokens, tools, watch);
     } catch (e) {
@@ -9203,7 +9287,7 @@ function botStreamStalled() {
   return err;
 }
 
-async function botReadSse(body, onData, deadline, idleMs) {
+async function botReadSse(body, onData, deadline, idleMs, stopAt) {
   var reader = body.getReader();
   var dec = new TextDecoder();
   var buf = "";
@@ -9224,9 +9308,15 @@ async function botReadSse(body, onData, deadline, idleMs) {
       var until = deadline ? deadline() : 0;
       var idleAt = idleMs > 0 ? Date.now() + idleMs : 0;
       var waitTo = until && idleAt ? Math.min(until, idleAt) : (until || idleAt);
+      if (stopAt) waitTo = waitTo ? Math.min(waitTo, stopAt) : stopAt;
+      if (stopAt && Date.now() >= stopAt) {
+        try { reader.cancel(); } catch (x) { }
+        throw proLegTimeUp();
+      }
       var chunk = waitTo ? await botReadBefore(reader, waitTo) : await reader.read();
       if (!chunk) {
         try { reader.cancel(); } catch (x) { }
+        if (stopAt && waitTo === stopAt) throw proLegTimeUp();
         if (idleAt && (!until || idleAt < until)) throw botStreamStalled();
         finished = false;
         break;
@@ -9270,7 +9360,44 @@ function botStreamCut(err, chars, usage, complete) {
   return err;
 }
 
-async function botCollectChatStream(body, onText, onDelta) {
+function botToolPieces(uses, pieces) {
+  var chars = 0;
+  (Array.isArray(pieces) ? pieces : []).forEach(function (p) {
+    if (!p || typeof p !== "object") return;
+    var fn = p.function && typeof p.function === "object" ? p.function : {};
+    var at = p.index != null ? uses.filter(function (u) { return u.index === p.index; }).pop() : uses[uses.length - 1];
+    if (!at || (p.id && at.call.id && p.id !== at.call.id) || (p.index == null && !p.id && fn.name && at.call.function.name)) {
+      at = { index: p.index, call: { id: "", type: "function", function: { name: "", arguments: "" } } };
+      uses.push(at);
+    }
+    Object.keys(p).forEach(function (k) {
+      if (k !== "index" && k !== "function" && p[k] != null) at.call[k] = p[k];
+    });
+    if (fn.name) at.call.function.name = fn.name;
+    if (fn.arguments != null) {
+      var more = typeof fn.arguments === "string" ? fn.arguments : JSON.stringify(fn.arguments);
+      at.call.function.arguments += more;
+      chars += more.length;
+    }
+  });
+  return chars;
+}
+
+function botToolCallsWhole(uses, cut) {
+  return uses.map(function (u, i) {
+    if (!u.call.id) u.call.id = "call_" + i;
+    if (!u.call.function.arguments) u.call.function.arguments = "{}";
+    return u.call;
+  }).filter(function (c) {
+    if (!c.function.name) return false;
+    if (!cut) return true;
+    try { JSON.parse(c.function.arguments); return true; } catch (e) { return false; }
+  });
+}
+
+async function botCollectChatStream(body, onText, onDelta, idleMs, stopAt) {
+  var uses = [];
+  var useChars = 0;
   var text = "";
   var reasoning = "";
   var finish = "";
@@ -9299,23 +9426,27 @@ async function botCollectChatStream(body, onText, onDelta) {
           if (onDelta && r) onDelta("reasoning", r);
         }
       }
+      if (delta && delta.tool_calls) useChars += botToolPieces(uses, delta.tool_calls);
       if (piece) {
         text += piece;
         if (onText) onText(text);
         if (onDelta) onDelta("text", piece);
       }
-    }, watch.deadline);
+    }, watch.deadline, idleMs, stopAt);
   } catch (e) {
-    throw botStreamCut(e, text.length + reasoning.length, usage);
+    throw botStreamCut(e, text.length + reasoning.length + useChars, usage);
   }
-  if (failure) throw botStreamCut(failure, text.length + reasoning.length, usage);
-  if (watch.gone) throw botStreamCut(watch.gone, text.length + reasoning.length, usage, finished && !!usage);
+  if (failure) throw botStreamCut(failure, text.length + reasoning.length + useChars, usage);
+  if (watch.gone) throw botStreamCut(watch.gone, text.length + reasoning.length + useChars, usage, finished && !!usage);
+  if (uses.length && !finish) throw botStreamCut(botStreamStalled(), text.length + reasoning.length + useChars, usage);
   var out = { text: text, reasoning: reasoning, usage: usage };
   if (finish === "length") out.finish = finish;
+  var whole = botToolCallsWhole(uses, finish === "length");
+  if (whole.length) out.tool_calls = whole;
   return out;
 }
 
-async function botCollectAnthropicStream(body, onText, onDelta, idleMs) {
+async function botCollectAnthropicStream(body, onText, onDelta, idleMs, stopAt) {
   var text = "";
   var thinking = "";
   var uses = [];
@@ -9369,7 +9500,7 @@ async function botCollectAnthropicStream(body, onText, onDelta, idleMs) {
       if (obj.delta && obj.delta.stop_details && typeof obj.delta.stop_details === "object") stopDetails = obj.delta.stop_details;
       if (obj.usage) Object.assign(usage, obj.usage);
     }
-  }, watch.deadline, idleMs);
+  }, watch.deadline, idleMs, stopAt);
   try {
     finished = await reading;
   } catch (e) {
@@ -9432,7 +9563,7 @@ async function botTurnAbort(env, key, context) {
 }
 
 // Stops once the claim isn't ours or the turn outlives its maximum, so a dead claim is never pinned.
-var BOT_TURN_MAX_MS = 600000;
+var BOT_TURN_MAX_MS = 840000;
 var BOT_TURN_MAX_HEARTBEATS = Math.ceil(BOT_TURN_MAX_MS / BOT_TURN_HEARTBEAT_MS);
 var BOT_NOTIFY_RATE_LIMIT = 30;
 var BOT_NOTIFY_RATE_WINDOW_MS = 60000;
@@ -10460,6 +10591,7 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
         progress: runOpts.progress,
         priorCalls: runOpts.resume ? (runOpts.resume.calls || 0) : 0,
         maxCalls: botLegTurns(context.env),
+        stepBy: botStepBy(runOpts),
         handOff: runOpts.handOff === true,
         capGuard: runOpts.capGuard || null,
         stage: runOpts.resume ? runOpts.resume.stage : null,
@@ -10907,6 +11039,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
   if (!userPubkey || !/^[0-9a-f]{64}$/i.test(userPubkey)) {
     return json({ error: "Invalid pubkey" }, 400);
   }
+  userPubkey = userPubkey.toLowerCase();
   // The WebSocket's pinned pubkey replaces per-request signatures; the Ledger DO still enforces money invariants.
   var bgInternal = BOT_BG_INTERNAL[body.action] === true;
   if (bgInternal && !(await bgVerify(env, body))) return json({ error: "Authentication failed", fatal: true }, 401);
@@ -11561,6 +11694,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
   }
 
   var botRunLeg = async function (body, leg) {
+    var legStarted = leg && !env.NYM_IN_AGENT ? Date.now() : 0;
     if (await denied(env, userPubkey)) {
       return json({ error: "Nymbot is temporarily unavailable. Please try again later." }, 503);
     }
@@ -12496,7 +12630,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       var mediaHoldTry = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
       var mediaHeld = await ledgerCall(env, {
         op: "credit-hold", id: mediaHoldTry, pubkey: userPubkey, tier: mediaTier,
-        amount: mediaCost, ttl: BOT_HOLD_TTL_S, rateLimit: BOT_PM_RATE_LIMIT, rateWindowMs: BOT_PM_RATE_WINDOW_MS
+        amount: mediaCost, whole: mediaMilli == null, ttl: BOT_HOLD_TTL_S, rateLimit: BOT_PM_RATE_LIMIT, rateWindowMs: BOT_PM_RATE_WINDOW_MS
       });
       if (mediaHeld && mediaHeld.ok) {
         holdId = mediaHoldTry;
@@ -13038,7 +13172,6 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       var outCap = maxCost != null ? capMilli(maxCost) : Infinity;
       var outMilli = Math.min(outOwn, outCap, outBudget != null ? outBudget : Infinity);
       outRoom = proOutRoom({
-        leg: !!leg,
         why: outMilli === outOwn ? "balance" : (outMilli === outCap ? "cap" : "budget"),
         btcUsd: capBtc,
         milli: function () { return outMilli - capSurcharge - (turnGuard && typeof turnGuard.spent === "function" ? turnGuard.spent() : 0); }
@@ -13149,6 +13282,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         followUps: wantsFollowUps,
         capGuard: turnGuard,
         outRoom: outRoom,
+        legUntil: legStarted ? legStarted + BOT_LEG_MS : 0,
         research: researchRun,
         researchBudget: researchBudget,
         team: teamRun,
@@ -13298,7 +13432,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       : await clock.time("charge", ledgerCall(env, { op: "consume-credits", pubkey: userPubkey, cost: cost, ts: Date.now(), tier: spendTier, milli: costMilli, hold: holdId || undefined }));
     holdId = null;
     if (consumed && !consumed.ok && !consumed._noLedger && heldCapMilli != null && costMilli > heldCapMilli) {
-      var payableMilli = Math.min(costMilli, Math.floor(Math.max(0, Number(consumed.balance) || 0)) * BOT_MILLI_PER_CREDIT);
+      var payableMilli = Math.min(costMilli, Math.max(0, Math.floor(Math.max(0, Number(consumed.balance) || 0)) * BOT_MILLI_PER_CREDIT - Math.max(0, Number(consumed.dust) || 0)));
       if (payableMilli > heldCapMilli) {
         costMilli = payableMilli;
         consumed = await ledgerCall(env, { op: "consume-credits", pubkey: userPubkey, cost: cost, tier: spendTier, milli: costMilli });
@@ -13503,12 +13637,13 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     return { status: res.status, obj: obj && typeof obj === "object" ? obj : null };
   };
 
-  var botAgentHand = async function (run, sendBody) {
+  var botAgentHand = async function (run, sendBody, pending) {
     if (!agentReady(env)) return null;
     return await agentHttp(env, {
       u: String(userPubkey).toLowerCase(), run: run, body: sendBody || body,
       reqUrl: context.request && context.request.url, headers: context.request && context.request.headers,
       ledger: function (a) { return ledgerCall(env, a); },
+      pending: pending === true, waitMs: pending === true ? BOT_AGENT_HAND_MS : undefined,
       pollMs: Number(env.AGENT_POLL_MS) > 0 ? Number(env.AGENT_POLL_MS) : undefined
     });
   };
@@ -13572,7 +13707,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     try { bgPoll = await ledgerCall(env, { op: "turn-poll", key: botTurnKey(bgPk, bgIds.eventId) }); } catch (e) { bgPoll = null; }
     if (bgPoll && bgPoll.state === "running") return json({ pending: true }, 202);
     if (body.action === "pm-bgleg") {
-      var bgHanded = await botAgentHand(bgRun + ":" + bgN);
+      var bgHanded = await botAgentHand(bgRun + ":" + bgN, null, true);
       if (bgHanded) return bgHanded;
     }
     var bgKeepAt = Number(bgEnv.until) + BG_KEEP_AFTER_MS - RUN_RESULT_KEEP_MS;
@@ -18795,6 +18930,8 @@ export {
   botOutCeiling,
   botOutMost,
   proOutRoom,
+  proOutLower,
+  proOutSeen,
   botRunChat,
   botWatchesVideo,
   botWebReserveTokens,

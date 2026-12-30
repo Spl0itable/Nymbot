@@ -693,20 +693,31 @@ async function handleSettingsAction(context, body) {
     // Cap distinct categories per user to bound storage from runaway splitting.
     var prevLen = prevDoc ? (Number(prevDoc.len) || 0) : 0;
     if (!prevDoc || body.blob.length > prevLen) {
+      var cntRow = null;
       try {
-        var cntRow = await env.DB_SETTINGS.prepare(
+        cntRow = await env.DB_SETTINGS.prepare(
           "SELECT COUNT(*) AS n, SUM(LENGTH(blob)) AS bytes, SUM(CASE WHEN category LIKE 'nymbot-%' THEN 1 ELSE 0 END) AS bot FROM settings WHERE pubkey = ?"
         ).bind(userPubkey).first();
-        if (!prevDoc && cntRow && (cntRow.n || 0) >= SETTINGS_MAX_CATEGORIES) {
-          return json({ error: "Too many settings categories." }, 429);
-        }
-        if (!prevDoc && cntRow && /^nymbot-/i.test(cat) && (cntRow.bot || 0) >= SETTINGS_MAX_NYMBOT_CATEGORIES) {
-          return json({ error: "Too many settings categories." }, 429);
-        }
-        if (cntRow && (Number(cntRow.bytes) || 0) - prevLen + body.blob.length > SETTINGS_MAX_BYTES) {
-          return json({ error: "Settings storage is full." }, 413);
-        }
-      } catch (e) { }
+      } catch (e) {
+        return json({ error: "Settings storage is temporarily unavailable." }, 503);
+      }
+      if (!cntRow) return json({ error: "Settings storage is temporarily unavailable." }, 503);
+      if (!prevDoc && (cntRow.n || 0) >= SETTINGS_MAX_CATEGORIES) {
+        return json({ error: "Too many settings categories." }, 429);
+      }
+      if (!prevDoc && /^nymbot-/i.test(cat) && (cntRow.bot || 0) >= SETTINGS_MAX_NYMBOT_CATEGORIES) {
+        return json({ error: "Too many settings categories." }, 429);
+      }
+      if ((Number(cntRow.bytes) || 0) - prevLen + body.blob.length > SETTINGS_MAX_BYTES) {
+        return json({ error: "Settings storage is full." }, 413);
+      }
+    }
+    var setGate = await cacheRateTakeAll([
+      { bucket: "settings-set", who: userPubkey, units: 1, limit: SETTINGS_SET_RATE, windowMs: STORAGE_RATE_WINDOW_MS },
+      { bucket: "settings-set-ip", who: storageRequestIp(context), units: 1, limit: SETTINGS_SET_IP_RATE, windowMs: STORAGE_RATE_WINDOW_MS }
+    ]);
+    if (!setGate.ok) {
+      return json({ error: "Too many settings updates. Try again in a minute." }, 429);
     }
     var updatedAt = Date.now();
     var baseHash = typeof body.baseHash === "string" && (body.baseHash === "" || /^[0-9a-f]{64}$/i.test(body.baseHash))
@@ -1003,13 +1014,20 @@ async function handleProfileAction(context, body) {
     var ev = body.event;
     if (!profileIsValidEvent(ev, userPubkey)) return json({ error: "Invalid profile event." }, 400);
     if (JSON.stringify(ev).length > PROFILE_MAX_EVENT) return json({ error: "Profile too large." }, 413);
+    var profGate = await cacheRateTakeAll([
+      { bucket: "profile-set", who: userPubkey, units: 1, limit: PROFILE_SET_RATE, windowMs: STORAGE_RATE_WINDOW_MS },
+      { bucket: "profile-set-ip", who: storageRequestIp(context), units: 1, limit: PROFILE_SET_IP_RATE, windowMs: STORAGE_RATE_WINDOW_MS }
+    ]);
+    if (!profGate.ok) return json({ error: "Too many profile updates. Try again in a minute." }, 429);
     // Keep only the newest profile, ordered by the event's own created_at.
     try {
       var prev = await env.DB_PROFILES.prepare("SELECT created_at, updated_at FROM profiles WHERE pubkey = ?").bind(userPubkey).first();
       if (prev && (prev.created_at || 0) >= (ev.created_at || 0)) {
         return json({ ok: true, updatedAt: prev.updated_at || 0, stale: true });
       }
-    } catch (e) { }
+    } catch (e) {
+      return json({ error: "Profile storage is temporarily unavailable." }, 503);
+    }
     var updatedAt = Date.now();
     await env.DB_PROFILES.prepare(
       "INSERT INTO profiles (pubkey, created_at, updated_at, event) VALUES (?, ?, ?, ?) " +
@@ -1071,7 +1089,14 @@ function readCachePutRaw(context, path, bodyText, contentType, ttlSeconds) {
 }
 var PM_DEPOSIT_RATE = 600;
 var PM_DEPOSIT_IP_RATE = 3000;
+var PM_PUT_RATE = 600;
+var PM_PUT_IP_RATE = 3000;
+var SETTINGS_SET_RATE = 600;
+var SETTINGS_SET_IP_RATE = 1800;
+var PROFILE_SET_RATE = 30;
+var PROFILE_SET_IP_RATE = 120;
 var ZAP_PUT_RATE = 300;
+var ZAP_PUT_IP_RATE = 1500;
 var STORAGE_RATE_WINDOW_MS = 60000;
 
 function storageRequestIp(context) {
@@ -1321,6 +1346,18 @@ async function handlePmAction(context, body) {
   if (body.action === "pm-put") {
     var events = Array.isArray(body.events) ? body.events.slice(0, 100)
       : (body.event ? [body.event] : []);
+    var putUnits = Math.max(1, events.length);
+    var putGate = await cacheRateTakeAll([
+      { bucket: "pm-put", who: userPubkey, units: putUnits, limit: PM_PUT_RATE, windowMs: STORAGE_RATE_WINDOW_MS },
+      { bucket: "pm-put-ip", who: storageRequestIp(context), units: putUnits, limit: PM_PUT_IP_RATE, windowMs: STORAGE_RATE_WINDOW_MS }
+    ]);
+    if (!putGate.ok) {
+      var putRetry = Math.max(1, Math.ceil(putGate.retryAfterMs / 1000));
+      return new Response(JSON.stringify({ error: "Too many messages stored. Try again in a minute.", retryAfter: putRetry }), {
+        status: 429,
+        headers: { "Content-Type": "application/json", "Retry-After": String(putRetry), ...CLIENT_CORS_HEADERS }
+      });
+    }
     var now = Date.now();
     var stmt = env.DB_PM.prepare("INSERT OR IGNORE INTO pm (pubkey, id, created_at, event, stored_at) VALUES (?, ?, ?, ?, ?)");
     var batch = [];
@@ -1640,14 +1677,25 @@ async function handleChannelAction(context, body) {
     var del = body.deletionEvent;
     if (!name2) return json({ error: "Invalid channel." }, 400);
     if (!del || del.kind !== 5 || typeof del.id !== "string" || typeof del.sig !== "string"
-      || typeof del.pubkey !== "string" || !Array.isArray(del.tags)) {
+      || typeof del.pubkey !== "string" || !/^[0-9a-f]{64}$/.test(del.pubkey) || !/^[0-9a-f]{64}$/.test(del.id)
+      || !Array.isArray(del.tags)) {
       return json({ error: "Invalid deletion event." }, 400);
+    }
+    if (body.pubkey != null || body.auth != null || (context && context._wsAuthedPubkey)) {
+      var delUser = typeof body.pubkey === "string" ? body.pubkey.toLowerCase() : "";
+      if (delUser !== del.pubkey || !clientAuthOk(context, body, del.pubkey)) {
+        return json({ error: "Authentication failed" }, 401);
+      }
     }
     try {
       if (getEventHash(del) !== del.id || !schnorr.verify(del.sig, del.id, del.pubkey)) {
         return json({ error: "Deletion event failed verification." }, 400);
       }
     } catch (e) { return json({ error: "Deletion event failed verification." }, 400); }
+    if (!context._wsAuthedPubkey && !context._storageAuthed && authReplayRequired("channel-delete", env)) {
+      var delRp = await enforceAuthReplay(ledgerCall, env, del.id);
+      if (!delRp.ok) return json({ error: delRp.error }, delRp.status);
+    }
     var targets = del.tags.filter(function (t) { return Array.isArray(t) && t[0] === "e" && typeof t[1] === "string"; })
       .map(function (t) { return t[1].toLowerCase(); }).filter(function (t) { return /^[0-9a-f]{64}$/.test(t); }).slice(0, 100);
     var removed = 0;
@@ -2136,7 +2184,12 @@ async function handleZapAction(context, body) {
     var events = Array.isArray(body.events) ? body.events.slice(0, 100)
       : (body.event ? [body.event] : []);
     var now = Date.now();
-    if (!(await cacheRateTake("zap-put", userPubkey, Math.max(1, events.length), ZAP_PUT_RATE, STORAGE_RATE_WINDOW_MS))) {
+    var zapUnits = Math.max(1, events.length);
+    var zapGate = await cacheRateTakeAll([
+      { bucket: "zap-put", who: userPubkey, units: zapUnits, limit: ZAP_PUT_RATE, windowMs: STORAGE_RATE_WINDOW_MS },
+      { bucket: "zap-put-ip", who: storageRequestIp(context), units: zapUnits, limit: ZAP_PUT_IP_RATE, windowMs: STORAGE_RATE_WINDOW_MS }
+    ]);
+    if (!zapGate.ok) {
       return json({ error: "Too many zap receipts. Try again in a minute." }, 429);
     }
     var chan = [];
@@ -2151,7 +2204,29 @@ async function handleZapAction(context, body) {
       candidates.push({ ev: ev, info: info });
     }
     var verified = candidates.length ? await zapFilterByProvider(context, candidates) : [];
+    var chanTargets = [];
     verified.forEach(function (c) {
+      if (c.info.scope === "channel" && chanTargets.indexOf(c.info.targetId) === -1) chanTargets.push(c.info.targetId);
+    });
+    var chanAuthors = new Map();
+    if (chanTargets.length && hasD1(env.DB_CHANNELS)) {
+      try {
+        var cph = chanTargets.map(function () { return "?"; }).join(",");
+        var cRows = (await replica(env.DB_CHANNELS).prepare(
+          "SELECT id, pubkey FROM events WHERE id IN (" + cph + ")"
+        ).bind(...chanTargets).all()).results || [];
+        cRows.forEach(function (r) {
+          if (r && typeof r.id === "string" && typeof r.pubkey === "string") {
+            chanAuthors.set(r.id.toLowerCase(), r.pubkey.toLowerCase());
+          }
+        });
+      } catch (e) { }
+    }
+    verified.forEach(function (c) {
+      if (c.info.scope === "channel") {
+        var targetAuthor = chanAuthors.get(c.info.targetId);
+        if (targetAuthor && targetAuthor !== c.recipient) return;
+      }
       // Channel and profile zaps live in the channels DB; PM zaps in the PM DB.
       if (c.info.scope === "channel" || c.info.scope === "profile") chan.push({ ev: c.ev, targetId: c.info.targetId });
       else if (c.info.scope === "pm") pm.push({ ev: c.ev, targetId: c.info.targetId });

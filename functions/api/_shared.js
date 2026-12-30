@@ -2726,6 +2726,7 @@ function authReplayRequired(action, env) {
 function verifyClientAuth(auth, expectedPubkey, binding) {
   try {
     if (!auth || typeof auth !== "object") return false;
+    if (typeof auth.pubkey !== "string" || !/^[0-9a-f]{64}$/.test(auth.pubkey)) return false;
     if (auth.pubkey !== expectedPubkey) return false;
     if (auth.kind !== 27235) return false;
     var nowSec = Math.floor(Date.now() / 1000);
