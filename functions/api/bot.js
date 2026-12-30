@@ -2822,13 +2822,13 @@ function proErrorDetail(data) {
   try { return JSON.stringify(e); } catch (x) { return ""; }
 }
 
-async function proHttpChat(url, headers, body, draft, shape, stopAt) {
+async function proHttpChat(url, headers, body, draft, shape, stopAt, waitMs) {
   if (stopAt && Date.now() >= stopAt) throw proLegTimeUp();
   if (!/^https:\/\/api\.cloudflare\.com\//.test(String(url))) headers = Object.assign({}, headers, { "cf-aig-collect-log": "false" });
   var streaming = !!(body && body.stream === true);
   var ctl = typeof AbortController === "function" ? new AbortController() : null;
-  var limit = Math.max(1, Number(streaming ? PRO_CALL_TIMING.openMs : PRO_CALL_TIMING.maxMs) || 0);
-  if (stopAt) limit = Math.max(1, Math.min(limit, stopAt - Date.now()));
+  var limit = Math.max(1, stopAt ? stopAt - Date.now() : waitMs || Number(streaming ? PRO_CALL_TIMING.openMs : PRO_CALL_TIMING.maxMs) || 0);
+  var idle = draft || stopAt ? 0 : waitMs || PRO_CALL_TIMING.idleMs;
   var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) { } }, limit) : null;
   var settle = function () {
     if (timer) clearTimeout(timer);
@@ -2856,8 +2856,8 @@ async function proHttpChat(url, headers, body, draft, shape, stopAt) {
     var streamed;
     try {
       streamed = shape === "anthropic"
-        ? await botCollectAnthropicStream(res.body, onText, onDelta, draft ? 0 : PRO_CALL_TIMING.idleMs, stopAt)
-        : await botCollectChatStream(res.body, onText, onDelta, draft ? 0 : PRO_CALL_TIMING.idleMs, stopAt);
+        ? await botCollectAnthropicStream(res.body, onText, onDelta, idle, stopAt)
+        : await botCollectChatStream(res.body, onText, onDelta, idle, stopAt);
     } catch (e) {
       throw proStreamSpent(e, body);
     }
@@ -2902,7 +2902,7 @@ async function proHttpChat(url, headers, body, draft, shape, stopAt) {
   return proCheckedMessage(data);
 }
 
-var PRO_CALL_TIMING = { maxMs: 480000, openMs: 120000, idleMs: 300000 };
+var PRO_CALL_TIMING = { maxMs: 480000, openMs: 480000, idleMs: 480000, agentMs: 1800000 };
 
 function proTransient(e) {
   if (!e || typeof e !== "object" || e.botStopped || e.clientGone || e.holdLost || e.legTime || proRateLimited(e)) return false;
@@ -2933,6 +2933,7 @@ function proFailReason(e) {
   }
   if (e.outOfRoom) return "the model used all the output one step can have while still thinking, before it answered";
   if (e.reasoning) return "the model spent its reply reasoning and gave no answer";
+  if (e.legTime) return "the model took too long to answer: it was still working after " + Math.round(BOT_LEG_MS / 60000) + " minutes, the longest one step can run here";
   if (e.timedOut) return "the model took too long to answer";
   if (e.streamed) return "the model's reply was cut off part-way";
   if (e.network) return "the connection to the AI gateway was lost";
@@ -3300,7 +3301,7 @@ async function proAttemptOnce(env, step, messages, maxTokens, tools, draft, cach
     return proHttpChat(proAnthropicNativeUrl(env),
       nativeHeaders,
       Object.assign({ model: proAnthropicModelId(step.model) }, nativeReq),
-      canStream ? draft : null, "anthropic", step.stopAt);
+      canStream ? draft : null, "anthropic", step.stopAt, step.waitMs);
   }
 
   // Unified endpoints take the catalog id verbatim; only the provider-native route wants a bare name.
@@ -3342,7 +3343,7 @@ async function proAttemptOnce(env, step, messages, maxTokens, tools, draft, cach
       return proUsageFold(await proHttpChat(proSwapApiPath(endpoints[i].url, step.apiPath),
         proCompatHeaders(env, endpoints[i].kind, step.model),
         Object.assign({ model: step.model }, req),
-        canStream ? draft : null, step.apiPath === "messages" ? "anthropic" : "chat", step.stopAt), spent);
+        canStream ? draft : null, step.apiPath === "messages" ? "anthropic" : "chat", step.stopAt, step.waitMs), spent);
     } catch (e) {
       lastErr = e;
       if (e && (e.httpStatus === 401 || e.httpStatus === 403) && endpoints.length > 1) {
@@ -3522,6 +3523,7 @@ async function proGatewayChat(env, proModel, messages, maxTokens, tools, watch) 
   var network = false;
   var wasted = botUsageZero();
   if (watch && watch.stopAt) plan.forEach(function (st) { st.stopAt = watch.stopAt; });
+  if (env.NYM_IN_AGENT) plan.forEach(function (st) { st.waitMs = PRO_CALL_TIMING.agentMs; });
   if (proOutSeen.has(modelId)) maxTokens = Math.min(maxTokens, proOutSeen.get(modelId));
   var cacheAt = watch && watch.cacheAt ? watch.cacheAt : null;
   var provider = paceProviderOf(modelId);
@@ -9564,6 +9566,7 @@ async function botTurnAbort(env, key, context) {
 
 // Stops once the claim isn't ours or the turn outlives its maximum, so a dead claim is never pinned.
 var BOT_TURN_MAX_MS = 840000;
+var BOT_AGENT_RUN_MS = 6 * 3600000;
 var BOT_TURN_MAX_HEARTBEATS = Math.ceil(BOT_TURN_MAX_MS / BOT_TURN_HEARTBEAT_MS);
 var BOT_NOTIFY_RATE_LIMIT = 30;
 var BOT_NOTIFY_RATE_WINDOW_MS = 60000;
@@ -12030,7 +12033,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       if (claim.state === "running") return turnPending();
       turnKeys.push(key);
       turnStopHeartbeat();
-      turnStopHeartbeat = botTurnHeartbeat(env, turnKeys.slice());
+      turnStopHeartbeat = botTurnHeartbeat(env, turnKeys.slice(), env.NYM_IN_AGENT ? BOT_AGENT_RUN_MS : 0);
       turnArmRelease(turnRelease);
       return null;
     };
