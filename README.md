@@ -222,28 +222,6 @@ curl https://nymbot.ai/api/v1/chat/completions \
 
 There are setup notes for [Claude Code, Codex, Cline and others](https://nymbot.ai/docs/api-tools/). A key can have a spending cap and an expiry date. The free daily replies don't apply to the API.
 
-## Run it yourself
-
-You need Node 20 or newer.
-
-```sh
-git clone https://github.com/Spl0itable/Nymbot
-cd Nymbot
-npm ci
-npm run build
-python3 -m http.server 8080 -d dist
-```
-
-Then open http://localhost:8080/app/. Your copy still sends messages to the Nymbot service at `nymbot.ai`, because that is where the models and credits are. The bot and the API are in `functions/`, written for Cloudflare Pages. To use a backend of your own, change `apiHost` in [`app/js/config.js`](app/js/config.js).
-
-| Path | What it is |
-| --- | --- |
-| [`app/`](app/) | The web app |
-| [`flutter/`](flutter/) | The Android and iOS app |
-| [`functions/`](functions/) | The bot, the credits and the API |
-| [`pages/`](pages/), `index.html` | The website and knowledge base |
-| [`i18n/`](i18n/) | Translations |
-
 ## Verify build
 
 The web app has no build step of its own: the files in [`app/`](app/) are the files your browser runs. So you can check that the site is running the code in this repository.
