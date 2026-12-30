@@ -1,6 +1,6 @@
 import {
   proGatewayChat, proConfigured, botBtcPrice, botMeteredCharge, botMeteredReserveMilli, botProCost, botProMaxCost,
-  botOutCeiling, botStandardRates, botStandardPartsMilli, botStandardRun, botClassify, botCreditsForTask,
+  botOutCeiling, botOutMost, botStandardRates, botStandardPartsMilli, botStandardRun, botClassify, botCreditsForTask,
   botFailedSpendMilli, botUsageZero, botUsageBilled, botWebReserveTokens, botSearchContext, searchCitations,
   searchQueryFor, needsWebSearch, webSearch, sanitizeBotResponse, isPrivateHostUrl, botMilliForUsd,
   BOT_PM_MODELS, BOT_PM_MAX_TOKENS, BOT_PM_VISION_ROUTES, BOT_PM_VISION_MODEL, BOT_IMAGE_RESERVE_TOKENS,
@@ -388,8 +388,8 @@ async function planRun(api, req, btc) {
   if (r.tier === "pro") {
     if (!proConfigured(env)) throw new ApiError(503, "api_error", "Catalog models are not available right now.", { code: "service_unavailable" });
     const m = r.model;
-    const ceiling = botOutCeiling(m);
-    const maxOut = Math.min(req.maxTokens || ceiling, ceiling);
+    const usual = botOutCeiling(m);
+    const maxOut = Math.min(req.maxTokens || usual, botOutMost(m));
     let reserve = botMeteredReserveMilli(Object.assign({}, m, { maxTokens: maxOut }), 1, false, btc, BOT_PRO_SATS_PER_CREDIT, null, inTok);
     if (reserve == null) reserve = botProMaxCost(m, false) * 1000;
     if (req.web) reserve += searchFeeMilli("pro", btc);
@@ -789,7 +789,7 @@ async function chatRun(api, req, sink) {
     } catch (e) {
       failure = e;
     }
-    if (failure && (failure.refusal || failure.reasoning) && !failure.clientGone) {
+    if (failure && (failure.refusal || failure.reasoning || failure.outOfRoom) && !failure.clientGone) {
       let milli = 0;
       try { milli = await botFailedSpendMilli(api.env, failure, plan.model, plan.stdRates); } catch (e) { milli = 0; }
       got = { content: "", reasoning: failure.reasoning || "", toolCalls: null, usage: failure.usage || botUsageZero(), milli,

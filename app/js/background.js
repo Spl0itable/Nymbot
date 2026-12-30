@@ -12,6 +12,8 @@
     const TITLE_MAX = 120;
     const PUSH_WAIT_MS = 4000;
     const RUNS_KEY = 'bg_runs';
+    const JOBS_KEY = 'bg_jobs';
+    const PICKUP_MS = 5000;
     const SEEN_KEY = 'sched_seen';
     const COLLECTED_KEY = 'sched_collected';
     const WRAP_SKEW_MS = 2 * 86400000;
@@ -154,6 +156,84 @@
             const list = this.runs();
             const kept = list.filter(r => r.runId !== runId);
             if (kept.length !== list.length) Store().write(RUNS_KEY, kept);
+            this.jobOver(runId);
+        },
+
+        jobs() {
+            const held = Store().read(JOBS_KEY, null);
+            const out = {};
+            const now = Date.now();
+            for (const [id, j] of Object.entries(held && typeof held === 'object' && !Array.isArray(held) ? held : {})) {
+                if (HEX.test(id) && j && typeof j === 'object' && typeof j.convId === 'string' && now < (Number(j.until) || 0) + KEEP_MS) out[id] = j;
+            }
+            return out;
+        },
+
+        jobKnown(rec) {
+            const conv = Store().conversation(rec.convId);
+            if (!conv || conv.anon || Store().isGhost(conv.id)) return;
+            const all = this.jobs();
+            all[rec.runId] = { convId: rec.convId, asked: rec.asked || null, at: rec.at, until: rec.until, over: 0 };
+            Store().write(JOBS_KEY, all);
+        },
+
+        jobOver(runId) {
+            const all = this.jobs();
+            if (!all[runId] || all[runId].over) return;
+            all[runId] = Object.assign({}, all[runId], { over: Date.now() });
+            Store().write(JOBS_KEY, all);
+        },
+
+        jobsCopy() {
+            const all = this.jobs();
+            return Object.keys(all).length ? all : null;
+        },
+
+        jobsMerge(theirs) {
+            const mine = this.jobs();
+            const out = Object.assign({}, mine);
+            for (const [id, j] of Object.entries(theirs && typeof theirs === 'object' ? theirs : {})) {
+                if (!HEX.test(id) || !j || typeof j !== 'object' || typeof j.convId !== 'string') continue;
+                const own = out[id];
+                if (!own || (Number(j.at) || 0) > (Number(own.at) || 0)) out[id] = j;
+                else if ((Number(j.at) || 0) === (Number(own.at) || 0) && j.over && !own.over) out[id] = Object.assign({}, own, { over: j.over });
+            }
+            if (JSON.stringify(out) === JSON.stringify(mine)) return false;
+            Store().write(JOBS_KEY, out);
+            return true;
+        },
+
+        pickUp(ui) {
+            const conv = ui.conv;
+            if (!conv || conv.anon || conv.support || window.NymbotIdentity.isRemote || document.visibilityState === 'hidden') return;
+            const Live = window.NymbotLive;
+            const shown = new Set(Live ? Live.runs().map(v => v.run) : []);
+            const together = !!(Live && Live.together);
+            const now = Date.now();
+            const seen = this._pickSeen || (this._pickSeen = new Map());
+            const waits = (id) => {
+                if (shown.has(id)) { seen.delete(id); return true; }
+                if (!together) return false;
+                if (!seen.has(id)) {
+                    seen.set(id, now);
+                    setTimeout(() => this.pickUp(ui), PICKUP_MS + 100);
+                }
+                return now - seen.get(id) < PICKUP_MS;
+            };
+            const mine = new Set(this.runs().map(r => r.runId));
+            for (const [runId, j] of Object.entries(this.jobs())) {
+                if (j.convId !== conv.id || j.over || mine.has(runId) || ui.isStoppedRun(conv, runId)) continue;
+                if ([...ui.turns.values()].some(x => x.runId === runId || (j.asked && x.asked === j.asked)) || waits(runId)) continue;
+                const rec = { runId, convId: conv.id, asked: j.asked || null, claimed: [], at: Number(j.at) || now, until: Number(j.until) || now };
+                this.keep(rec);
+                const turn = ui.beginTurn(conv, t('Nymbot is working'), { asked: rec.asked, runId, resumed: true });
+                turn.sent = true;
+                turn.adopted = true;
+                turn.noCarry = together || !this.untilBroke(ui);
+                this.track(ui, turn, rec).catch(() => { }).finally(() => ui.endTurn(turn));
+            }
+            const R = window.NymbotRuns;
+            if (R && R.forConv(ui, conv).some(r => !r.background && !waits(r.replyTo))) ui.recoverReplies(conv, null);
         },
 
         async follow(ui, turn, res) {
@@ -164,6 +244,7 @@
             turn.sent = true;
             const rec = { runId, convId: turn.convId, asked: turn.asked || null, claimed: [], at: Date.now(), until };
             this.keep(rec);
+            this.jobKnown(rec);
             return this.track(ui, turn, rec);
         },
 
@@ -485,7 +566,7 @@
             switch (got.end) {
                 case 'done':
                     turn.outcome = 'done';
-                    ui.runNote(turn, ui.backgroundDoneNote ? ui.backgroundDoneNote(turn) : t('Finished in the background.'));
+                    if (!turn.adopted) ui.runNote(turn, ui.backgroundDoneNote ? ui.backgroundDoneNote(turn) : t('Finished in the background.'));
                     return;
                 case 'approval':
                     turn.outcome = 'approval';
@@ -609,6 +690,7 @@
             rec.until = Number(data && data.until) || (Date.now() + WINDOW_MS);
             rec.at = Date.now();
             this.keep(rec);
+            this.jobKnown(rec);
             const live = [...ui.turns.values()].some(x => x.runId === rec.runId);
             if (live) return;
             const turn = ui.beginTurn(conv, t('Carrying on where it left off'), { asked: rec.asked, runId: rec.runId, resumed: true });

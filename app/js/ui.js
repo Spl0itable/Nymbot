@@ -366,6 +366,7 @@
             this.startSupport();
             window.NymbotGift.fromUrl(this);
             this.watchScrolling();
+            this.watchAvatars();
             this.startScheduler();
             setTimeout(() => this.runDueSchedules().catch(() => { }), 4000);
             this.watchDeleted();
@@ -542,12 +543,13 @@
             if (!Sync.enabled()) return;
             Sync.onChange = (touched) => this.afterSync(touched);
             Sync.follow();
+            const live = () => { if (window.NymbotLive) window.NymbotLive.start(this); };
             this._synced = new Promise((resolve) => setTimeout(() => {
                 Sync.run().then((res) => {
                     if (res && res.blocked) {
                         this.note(t('This account has settings and conversations saved from another device, and this one is holding a key that cannot open them. Open Identity and link the recovery code to read them.'));
                     }
-                }).catch(() => { }).finally(resolve);
+                }).catch(() => { }).finally(() => { live(); resolve(); });
             }, 1200));
             // A device left open for a day should still pick up what another one did.
             if (this._syncTimer) clearInterval(this._syncTimer);
@@ -601,10 +603,9 @@
                 }
             }
             if (set.has('chats')) this.renderList();
+            if (set.has('jobs') && Background) Background.pickUp(this);
             if (this.conv && set.has('chat-' + this.conv.id)) {
-                const at = $('messages').scrollTop;
-                this.renderMessages();
-                $('messages').scrollTop = at;
+                this.renderMessages({ keep: true });
             }
             if (this.conv && set.has('arts-' + this.conv.id)) this.renderArtifactStrip();
             this.refreshToolbar();
@@ -732,6 +733,7 @@
             if (window.NymbotTasks) window.NymbotTasks.switched(this);
             this.renderMessages();
             if (window.NymbotRuns && !conv.anon) window.NymbotRuns.chatOpened(this, fromAnon);
+            if (window.NymbotLive) window.NymbotLive.woke();
             if (!same && Chat.prewarm) Chat.prewarm(conv);
             this.refreshComposer();
             this.renderList();
@@ -1137,6 +1139,7 @@
             const system = m.role === 'note' || m.role === 'error';
             const group = el('div', 'message-group'
                 + (self ? ' group-self' : '')
+                + (m.role === 'bot' ? ' group-bot' : '')
                 + (system ? ' group-system' : ''));
             const avatarBox = el('div', 'message-group-avatar');
             if (!system) {
@@ -2359,7 +2362,7 @@
                 const body = el('span', 'message-content');
                 body.appendChild(el('div', 'msg-text'));
                 msg.appendChild(body);
-                const group = el('div', 'message-group');
+                const group = el('div', 'message-group group-bot');
                 const avatarBox = el('div', 'message-group-avatar');
                 const img = document.createElement('img');
                 img.className = 'avatar-bubble';
@@ -3868,6 +3871,7 @@
             if (had) this.turns.delete(turn.id);
             if (had && turn.context && this.conv && this.conv.id === turn.convId) this.contextChipSoon();
             if (had && window.NymbotRuns) window.NymbotRuns.settled(turn);
+            if (had && window.NymbotLive) window.NymbotLive.ended(turn);
             if (window.NymbotTasks) window.NymbotTasks.ended(this, turn);
             if (had && turn.eventId) {
                 Notify.settled(turn.id, {
@@ -4038,7 +4042,8 @@
             head.appendChild(el('span', 'typing-dot'));
             head.appendChild(el('span', 'typing-dot'));
             node.appendChild(head);
-            node.appendChild(el('div', 'bot-progress run-where', ''));
+            node.appendChild(el('div', 'run-where', ''));
+            node.appendChild(el('div', 'bot-progress', ''));
             const plan = el('ol', 'run-plan');
             plan.hidden = true;
             plan.setAttribute('aria-label', t('Plan'));
@@ -4077,6 +4082,30 @@
             }
         },
 
+        renderStream(node, r) {
+            const v = r.stream;
+            if (!v) {
+                if (node._stream) {
+                    this.dropDraft(node._stream);
+                    node._stream = null;
+                    node.querySelector('.bot-progress').innerHTML = '';
+                }
+                return;
+            }
+            const s = node._stream || (node._stream = { node, convId: node.dataset.conv, runId: r.replyTo });
+            const landed = v.draft && Store.messages(s.convId).some(m => m.role === 'bot' && m.replyTo === r.replyTo
+                && String(m.content || '').trim().startsWith(v.draft.trim().slice(0, 64)));
+            const draft = landed ? '' : v.draft;
+            const redraw = draft !== s.draft || !(s.draftNode && s.draftNode.msg.isConnected);
+            const steps = JSON.stringify(v.steps);
+            Object.assign(s, { steps: v.steps, team: v.team, research: v.research, background: r.background, draft });
+            if (steps !== s.drawn || !node.querySelector('.bot-progress').firstChild) {
+                s.drawn = steps;
+                this.renderProgress(s);
+            }
+            if (redraw) this.renderDraft(s);
+        },
+
         remoteNode(r, convId) {
             if (!this._remoteCards) this._remoteCards = new Map();
             let node = this._remoteCards.get(r.replyTo);
@@ -4098,6 +4127,7 @@
             const live = new Set(runs.map(r => r.replyTo));
             for (const [id, node] of [...this._remoteCards]) {
                 if (live.has(id) && node.dataset.conv === (conv && conv.id)) continue;
+                this.dropDraft(node._stream);
                 node.remove();
                 this._remoteCards.delete(id);
             }
@@ -4122,9 +4152,13 @@
                     if (box.querySelector('.empty')) continue;
                     after = box.lastElementChild;
                 }
-                if (after === node) continue;
-                if (!after) box.appendChild(node);
-                else if (after.nextElementSibling !== node) after.after(node);
+                const draft = node._stream && node._stream.draftNode && node._stream.draftNode.group;
+                if (draft && draft.isConnected && (after === draft || draft.previousElementSibling === after)) after = draft;
+                if (after !== node) {
+                    if (!after) box.appendChild(node);
+                    else if (after.nextElementSibling !== node) after.after(node);
+                }
+                this.renderStream(node, r);
             }
         },
 
@@ -9641,6 +9675,22 @@
                 this._aboutSending = false;
                 button.disabled = false;
             }
+        },
+
+        watchAvatars() {
+            const box = $('messages');
+            const tidy = () => {
+                let taken = false;
+                for (let n = box.lastElementChild; n; n = n.previousElementSibling) {
+                    if (n.classList.contains('group-self')) taken = false;
+                    else if (n.classList.contains('group-bot')) {
+                        n.classList.toggle('avatar-below', taken);
+                        taken = true;
+                    }
+                }
+            };
+            new MutationObserver(tidy).observe(box, { childList: true });
+            tidy();
         },
 
         /// Capture because scroll does not bubble; passive so it never delays scrolling.

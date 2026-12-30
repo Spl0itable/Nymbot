@@ -421,7 +421,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_app?.resumed());
+    if (state == AppLifecycleState.hidden) _app?.onScreen(false);
+    if (state != AppLifecycleState.resumed) return;
+    _app?.onScreen(true);
+    unawaited(_app?.resumed());
   }
 
   Future<void> _incoming(IncomingItem item) async {
@@ -2660,8 +2663,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _runEntry(BuildContext context, AppController app, ChatTurn run,
-      List<ChatMessage> messages, String selfPubkey, bool latest) {
+  Widget _runProgress(BuildContext context, AppController app, ChatTurn run,
+      String selfPubkey, bool latest, bool avatarBelow) {
     final Widget progress;
     if (run.team != null) {
       progress = TeamProgress(
@@ -2718,6 +2721,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onAction: (_, _) {},
           grouped: false,
           avatarGroup: 'reply-draft-${run.key}',
+          avatarBelow: avatarBelow,
           modelCatalog: app.mentionCatalog,
         );
         progress = Column(
@@ -2730,12 +2734,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         );
       }
     }
+    return progress;
+  }
+
+  Widget _runEntry(BuildContext context, AppController app, ChatTurn run,
+      String selfPubkey, bool latest, bool avatarBelow) {
     return Column(
       key: ValueKey('run-card-${run.key}'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
-      children: [progress, RunControls(run: run)],
+      children: [
+        _runProgress(context, app, run, selfPubkey, latest, avatarBelow),
+        RunControls(run: run),
+      ],
     );
+  }
+
+  static Set<Object> _avatarsBelow(List<Object> entries, List<ChatMessage> messages,
+      List<int> groupStart, bool Function(Object entry) drafting) {
+    final out = <Object>{};
+    Object? taken;
+    for (final entry in entries.reversed) {
+      if (entry is int) {
+        final role = messages[entry].role;
+        if (role == ChatRole.self) taken = null;
+        if (role != ChatRole.bot) continue;
+        taken ??= groupStart[entry];
+        if (taken != groupStart[entry]) out.add(entry);
+      } else if (drafting(entry)) {
+        if (taken != null) out.add(entry);
+        taken ??= entry;
+      }
+    }
+    return out;
   }
 
   Widget _messages(BuildContext context, AppController app) {
@@ -2818,6 +2849,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     final latest = runs.isEmpty ? null : runs.last;
     final conv = app.current;
+    final streams = <String, ChatTurn>{
+      if (conv != null)
+        for (final list in remoteBefore.values)
+          for (final r in list)
+            if (app.liveView(r.replyTo) case final view?) r.replyTo: app.liveCard(view, conv),
+    };
+    final below = _avatarsBelow(entries, messages, groupStart, (e) {
+      final turn = e is ChatTurn ? e : e is RemoteRun ? streams[e.replyTo] : null;
+      return turn != null && turn.team == null && turn.research == null && (turn.draft?.trim().isNotEmpty ?? false);
+    });
     final transcriptIndex = conv == null
         ? (ids: <String>{}, runs: <String>{})
         : app.transcripts.index(conv.id);
@@ -2846,17 +2887,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             }
             if (entry is ChatTurn) {
               return SelectionContainer.disabled(
-                  child: _runEntry(context, app, entry, messages, selfPubkey,
-                      identical(entry, latest)));
+                  child: _runEntry(context, app, entry, selfPubkey,
+                      identical(entry, latest), below.contains(entry)));
             }
             if (entry is RemoteRun) {
+              final stream = streams[entry.replyTo];
               return SelectionContainer.disabled(
                 child: Column(
                   key: ValueKey('remote-card-${entry.replyTo}'),
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    TypingIndicator(
+                    if (stream != null)
+                      _runProgress(context, app, stream, selfPubkey, false, below.contains(entry))
+                    else TypingIndicator(
                       label: entry.progress.isNotEmpty
                           ? entry.progress
                           : (entry.label.isNotEmpty ? entry.label : t('Nymbot is working')),
@@ -2891,6 +2935,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               _revealId == m.id,
               grouped,
               lastInGroup,
+              below.contains(i),
               messages[groupStart[i]].id,
               app.settings,
               app.settingsRev,
@@ -2940,6 +2985,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               grouped: grouped,
               lastInGroup: lastInGroup,
               avatarGroup: messages[groupStart[i]].id,
+              avatarBelow: below.contains(i),
             modelCatalog: app.mentionCatalog,
               speaking: _voice.speakingId == m.id,
               highlighted: _highlighted == m.id,
@@ -3889,7 +3935,8 @@ class _ChatDrawerState extends State<_ChatDrawer> {
             ? null
             : Text(bits.join(' · '),
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: NymType.xs)),
+                style: TextStyle(
+                    fontSize: NymType.xs, color: Theme.of(context).nym.textFaint)),
         // The chat header's menu, on the row, so a chat need not be opened first.
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -3979,6 +4026,7 @@ class _ChatDrawerState extends State<_ChatDrawer> {
                 key: const ValueKey('drawer-new-chat'),
                 icon: const NymGlyph('plus', size: 20),
                 label: fresh,
+                filled: true,
                 tooltip: t('New chat'),
                 labelled: LabelButton.widthOf(context, fresh, iconSize: 20) <= room,
                 onPressed: () async {

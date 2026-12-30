@@ -1,5 +1,5 @@
 import {
-  handleBotPMAction, botProCatalog, botProPick, botChargeRate, botChargeTiers, botOutCeiling, botWatchesVideo, botStandardRates, botBtcPrice,
+  handleBotPMAction, botProCatalog, botProPick, botChargeRate, botChargeTiers, botOutMost, botWatchesVideo, botStandardRates, botBtcPrice,
   botProGenerators, botGeneratorCatalog, BOT_PM_MODELS, BOT_PM_MAX_TOKENS, BOT_IMAGE_MODELS, BOT_TTS_MODELS,
   BOT_MEDIA_COSTS, BOT_SATS_PER_CREDIT, BOT_PRO_SATS_PER_CREDIT
 } from "./bot.js";
@@ -152,7 +152,7 @@ export function apiChatModelEntry(m, btc) {
     name: m.label || m.model,
     created: 0,
     context_length: m.context || null,
-    max_output_tokens: botOutCeiling(m),
+    max_output_tokens: botOutMost(m),
     architecture: modalities(m),
     supported_parameters: apiSupportedParams(m),
     capabilities: { vision: !!m.vision, video: botWatchesVideo(m), tools: apiModelTools(m), reasoning: apiModelReasons(m), web_search: true },

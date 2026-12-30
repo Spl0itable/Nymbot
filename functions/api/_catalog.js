@@ -185,6 +185,7 @@ export async function catalogProModels(env, opts) {
       outTokensPerCredit: pc.outTokensPerCredit != null ? pc.outTokensPerCredit
         : (r.out_tokens_per_credit != null ? r.out_tokens_per_credit : 0),
       maxTokens: maxTokens > 0 ? maxTokens : 4096,
+      outMax: r.max_output_tokens || 0,
       vision: patch.vision != null ? !!patch.vision : !!r.vision,
       visionPinned: patch.vision != null,
       reasoning: !!r.reasoning,

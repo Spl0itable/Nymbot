@@ -27,6 +27,9 @@ export const POOL_LIMITS = Object.freeze({
   msgPerSec: 20,
   eventBurst: 20,
   eventPerSec: 0.5,
+  liveBurst: 20,
+  livePerSec: 3,
+  liveRelays: 3,
   pqArchivesPerSocket: 3,
   strikesBeforeClose: 200
 });
@@ -35,6 +38,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const HEX128 = /^[0-9a-f]{128}$/;
 const SUB_ID = /^[A-Za-z0-9_.:~-]+$/;
 const BOT_D_PREFIX = 'nym-bot-';
+const LIVE_KIND = 21059;
 const HELD_EVENTS_MAX = 16;
 const HELD_EVENT_MS = 20000;
 
@@ -59,7 +63,7 @@ export function poolEventShapeOk(ev) {
 
 export function poolEventAllowed(ev) {
   if (!poolEventShapeOk(ev)) return false;
-  if (ev.kind === 1059 || ev.kind === 1) return true;
+  if (ev.kind === 1059 || ev.kind === LIVE_KIND || ev.kind === 1) return true;
   if (ev.kind === 30078) {
     const d = firstTag(ev.tags, 'd');
     if (d === PQ_D_TAG) return true;
@@ -181,6 +185,7 @@ export async function onRequest(context) {
 
   const takeMessage = tokenBucket(POOL_LIMITS.msgBurst, POOL_LIMITS.msgPerSec);
   const takeEvent = tokenBucket(POOL_LIMITS.eventBurst, POOL_LIMITS.eventPerSec);
+  const takeLive = tokenBucket(POOL_LIMITS.liveBurst, POOL_LIMITS.livePerSec);
 
   const channelsDb = env && env.DB_CHANNELS && typeof env.DB_CHANNELS.prepare === 'function'
     ? env.DB_CHANNELS : null;
@@ -441,7 +446,8 @@ export async function onRequest(context) {
       sendToClient(['OK', ev.id, false, 'invalid: event too large']);
       return;
     }
-    if (!takeEvent()) {
+    const live = ev.kind === LIVE_KIND;
+    if (!(live ? takeLive() : takeEvent())) {
       strike();
       sendToClient(['OK', ev.id, false, 'rate-limited: slow down']);
       return;
@@ -449,14 +455,18 @@ export async function onRequest(context) {
     boundedAdd(published, ev.id, OK_MAX);
     acceptedOKs.delete(ev.id);
     let sent = 0;
-    upstreams.forEach((info, url) => {
+    let carried = 0;
+    const order = live ? POOL_RELAYS.filter((url) => upstreams.has(url)).map((url) => [upstreams.get(url), url])
+      : [...upstreams].map(([url, info]) => [info, url]);
+    order.forEach(([info, url]) => {
       if (!isOpen(info)) return;
       sent++;
       const blocked = kindBlacklist.get(url);
       if (blocked && blocked.has(ev.kind)) return;
+      if (live && ++carried > POOL_LIMITS.liveRelays) return;
       try { info.ws.send(payload); } catch { }
     });
-    if (!sent) {
+    if (!sent && !live) {
       if (held.length >= HELD_EVENTS_MAX) held.shift();
       held.push({ payload, kind: ev.kind, at: Date.now() });
     }

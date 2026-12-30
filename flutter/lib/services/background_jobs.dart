@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import '../features/i18n/i18n.dart';
 import '../features/purchase_policy.dart';
+import '../state/store.dart';
 
 class BackgroundRun {
   BackgroundRun({
@@ -9,6 +12,7 @@ class BackgroundRun {
     this.ask,
     this.chan = false,
     this.taken = false,
+    this.adopted = false,
     Set<String>? claimed,
     int? startedAt,
     Map<String, dynamic>? last,
@@ -25,6 +29,8 @@ class BackgroundRun {
   final int startedAt;
   bool chan;
   bool taken;
+
+  final bool adopted;
   Map<String, dynamic> last;
   double spent;
 
@@ -41,6 +47,7 @@ class BackgroundRun {
         'startedAt': startedAt,
         if (chan) 'chan': true,
         if (taken) 'taken': true,
+        if (adopted) 'adopted': true,
         if (last.isNotEmpty) 'last': last,
         if (spent > 0) 'spent': spent,
       };
@@ -57,6 +64,7 @@ class BackgroundRun {
       ask: raw['ask'] is String ? raw['ask'] as String : null,
       chan: raw['chan'] == true,
       taken: raw['taken'] == true,
+      adopted: raw['adopted'] == true,
       claimed: {
         for (final c in (raw['claimed'] is List ? raw['claimed'] as List : const []))
           if (c is String) c,
@@ -67,6 +75,76 @@ class BackgroundRun {
           : null,
       spent: (raw['spent'] as num?)?.toDouble() ?? 0,
     );
+  }
+}
+
+class BackgroundBook {
+  BackgroundBook(this._store);
+
+  final Store _store;
+  static const key = 'bg_jobs';
+  static final _hex = RegExp(r'^[0-9a-f]{64}$');
+
+  static int _int(Object? v) => v is num ? v.toInt() : 0;
+
+  static bool _ok(String id, Object? j) => _hex.hasMatch(id) && j is Map && j['convId'] is String;
+
+  Map<String, dynamic> all() {
+    final raw = _store.getString(key);
+    if (raw == null) return {};
+    try {
+      final held = jsonDecode(raw);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      return {
+        if (held is Map)
+          for (final e in held.entries)
+            if (_ok('${e.key}', e.value) &&
+                now < _int((e.value as Map)['until']) + BackgroundJobs.keepAfter.inMilliseconds + BackgroundJobs.hours * 3600000)
+              '${e.key}': (e.value as Map).cast<String, dynamic>(),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _save(Map<String, dynamic> jobs) => _store.setSyncedString(key, jsonEncode(jobs));
+
+  Future<void> known(BackgroundRun run) => _save({
+        ...all(),
+        run.runId: {
+          'convId': run.conv,
+          'asked': run.ask,
+          'at': DateTime.now().millisecondsSinceEpoch,
+          'until': run.endsBy,
+          'over': 0,
+        },
+      });
+
+  Future<void> over(String runId) async {
+    final jobs = all();
+    final job = jobs[runId];
+    if (job == null || _int((job as Map)['over']) > 0) return;
+    await _save({...jobs, runId: {...job, 'over': DateTime.now().millisecondsSinceEpoch}});
+  }
+
+  Future<bool> merge(Object? theirs) async {
+    if (theirs is! Map) return false;
+    final mine = all();
+    final out = {...mine};
+    for (final e in theirs.entries) {
+      final id = '${e.key}';
+      if (!_ok(id, e.value)) continue;
+      final job = (e.value as Map).cast<String, dynamic>();
+      final own = out[id];
+      if (own == null || _int(job['at']) > _int(own['at'])) {
+        out[id] = job;
+      } else if (_int(job['at']) == _int(own['at']) && _int(job['over']) > 0 && _int(own['over']) == 0) {
+        out[id] = {...own as Map<String, dynamic>, 'over': job['over']};
+      }
+    }
+    if (jsonEncode(out) == jsonEncode(mine)) return false;
+    await _save(out);
+    return true;
   }
 }
 

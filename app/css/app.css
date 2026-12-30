@@ -730,7 +730,8 @@ kbd {
 }
 .sidebar-filters::-webkit-scrollbar { display: none; }
 
-.conv-list { flex: 1 1 0; min-height: min(11rem, 34dvh); overflow-y: auto; list-style: none; padding: 0 0 var(--conv-fade-h); }
+.conv-list { flex: 1 1 0; min-height: min(11rem, 34dvh); overflow-y: auto; scrollbar-width: none; list-style: none; padding: 0 0 var(--conv-fade-h); }
+.conv-list::-webkit-scrollbar { display: none; }
 .sidebar { --conv-fade-h: 32px; }
 .conv-fade { position: relative; flex: 0 0 auto; height: 0; pointer-events: none; z-index: 1; }
 .conv-fade::before {
@@ -1174,6 +1175,7 @@ html[dir="rtl"] .toolbar-rail.more-start:not(.more-end) {
 
 .message-group.group-system .message-group-avatar { display: none; }
 .message-group.group-system { gap: 0; }
+.message-group.avatar-below .message-group-avatar { visibility: hidden; }
 
 html[data-avatars="off"] .message-group-avatar { display: none; }
 html[data-avatars="off"] .message-group { gap: 0; }
@@ -1711,8 +1713,13 @@ button.msg-attachment:hover { color: var(--text); border-color: var(--text-faint
         font-size: var(--fs-2xs);
         line-height: 1.3;
         white-space: nowrap;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
     .msg-action.is-icon::after { content: none; }
+    .msg-actions.is-open:has(.msg-more) { flex-wrap: nowrap; }
+    .msg-actions.is-open .msg-action.is-icon { flex: 0 100 44px; min-width: 36px; }
 }
 @media (max-width: 380px) { .chip-menu .chip-menu-word { display: none; } }
 
@@ -1776,9 +1783,6 @@ html[data-theme="light"] .tooltip { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14); 
     margin-bottom: var(--msg-gap);
     max-width: min(30rem, 88%);
     width: min(30rem, 88%);
-    background: var(--bubble-bot);
-    /* Every corner the same: no tail until something has been said. */
-    border-radius: var(--bubble-radius);
 }
 .bot-thinking > .bot-thinking-head,
 .bot-thinking > .bot-progress { min-width: 0; max-width: 100%; }
@@ -3548,7 +3552,7 @@ html[data-motion="reduce"] .tasks-btn.is-running::after, html[data-motion="reduc
 .delete-done p { margin: 0; line-height: 1.5; color: var(--text-dim); }
 .delete-done .btn { margin-top: 8px; min-width: 140px; }
 
-.msg-more {
+.btn.msg-more {
     margin-top: 6px;
 }
 

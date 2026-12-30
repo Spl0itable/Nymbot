@@ -370,6 +370,14 @@ class RelayPool {
     return done.future;
   }
 
+  bool cast(NostrEvent event) {
+    final open = _targets;
+    for (final relay in open) {
+      _send(relay, ['EVENT', event.toJson()]);
+    }
+    return open.isNotEmpty;
+  }
+
   /// One-shot query across the pool, deduplicated by event id.
   Future<List<NostrEvent>> fetch(Map<String, dynamic> filter,
       {Duration? timeout}) async {

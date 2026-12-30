@@ -878,6 +878,9 @@ export async function runMcpToolLoop(ctx) {
   var lastUsage = null;
   var retried = 0;
   var shrunk = 0;
+  var outOfCredits = function (why) {
+    return done({ reply: capStoppedReply(sofar, why, guard ? guard.where : undefined), truncated: true, capStopped: true, capReason: why, convo: convo });
+  };
   while (true) {
     if (calls > 0 && stopped()) return done({ reply: "", canceled: true });
     var nextUse = calls > 0 && guard ? capNextUsage(convo, tools, ctx.outCeiling || ctx.proModel.maxTokens, lastUsage) : null;
@@ -908,6 +911,11 @@ export async function runMcpToolLoop(ctx) {
         if (e.usage) outputTokens += Number(e.usage.out) || 0;
         continue;
       }
+      if (e && e.outCredits) {
+        d.botUsageAdd(usage, e.usage);
+        if (e.usage) outputTokens += Number(e.usage.out) || 0;
+        return outOfCredits(e.outCredits);
+      }
       if (retried !== calls && typeof d.proTransient === "function" && d.proTransient(e)) {
         retried = calls;
         calls--;
@@ -920,7 +928,7 @@ export async function runMcpToolLoop(ctx) {
       d.botUsageAdd(usage, e && e.usage);
       if (e && e.usage) outputTokens += Number(e.usage.out) || 0;
       if (!d.proRateLimited(e)) {
-        var note = MCP_FAILED_NOTE;
+        var note = typeof d.proFailNote === "function" ? d.proFailNote(MCP_FAILED_NOTE, e) : MCP_FAILED_NOTE;
         return done({ reply: String(sofar || "").trim() ? String(sofar).trim() + "\n\n_" + note + "_" : note, truncated: true, failed: true, convo: convo });
       }
       return done({ reply: ctx.stalledReply || "I had to stop part-way through this one; the AI gateway is busy. Ask me to carry on in a minute.", truncated: true, convo: convo });
@@ -931,6 +939,13 @@ export async function runMcpToolLoop(ctx) {
     d.botUsageAdd(usage, r.usage);
     var thought = d.proMessageReasoning(msg);
     if (thought) progress({ kind: "thinking", text: String(thought).slice(0, 600) });
+    if (r.outCredits) {
+      if (String(d.proMessageText(msg) || "").trim()) {
+        sofar = d.proMessageText(msg);
+        convo.push({ role: "assistant", content: sofar });
+      }
+      return outOfCredits(r.outCredits);
+    }
     var askedCalls = toolCallsUnique(convo, msg && Array.isArray(msg.tool_calls) ? msg.tool_calls.slice(0, TOOL_CALLS_SEEN_MAX) : [], calls);
     var toolCalls = askedCalls.slice(0, perTurn);
     if (!toolCalls.length) {

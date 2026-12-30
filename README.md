@@ -123,6 +123,7 @@ You can link your own Lightning wallet with Nostr Wallet Connect, or keep a smal
 | Kind | What it is |
 | --- | --- |
 | `1059` | The gift wrap, which is all a relay sees ([NIP-59](https://github.com/nostr-protocol/nips/blob/master/59.md)) |
+| `21059` | The short-lived kind of the same wrap. While two of your devices are open, one shows the other what it's working on. Relays pass it along and don't keep it |
 | `13` | The seal inside it, signed by the sender |
 | `14` | The message itself, unsigned ([NIP-17](https://github.com/nostr-protocol/nips/blob/master/17.md)) |
 | `30078` | An announcement of a post-quantum key |
@@ -132,7 +133,7 @@ The [protocol page](https://nymbot.ai/docs/protocol/) goes through it step by st
 
 ### Encryption
 
-Relays carry sealed messages from keys that are used once. They can tell that something is for Nymbot, and not who sent it or what it says. Every message also has a second key exchange, [ML-KEM-768](https://csrc.nist.gov/pubs/fips/203/final), around the usual one, so someone recording traffic now for a future quantum computer would have to break both.
+Relays carry sealed messages from keys that are used once. They can tell that something is for Nymbot, and not who sent it or what it says. The live updates between your own devices use one key made for that and shared through your encrypted sync, so a relay can tell they belong together but not whose they are. Every message also has a second key exchange, [ML-KEM-768](https://csrc.nist.gov/pubs/fips/203/final), around the usual one, so someone recording traffic now for a future quantum computer would have to break both.
 
 Nymbot itself has to read your question to answer it. So does the company that runs the model, when it isn't one we host. If you'd rather it didn't know who's asking, there's anonymous mode.
 

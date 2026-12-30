@@ -197,6 +197,16 @@
             });
         },
 
+        cast(event) {
+            let sent = false;
+            const frame = JSON.stringify(['EVENT', event]);
+            for (const ws of this.sockets.values()) {
+                if (ws.readyState !== 1) continue;
+                try { ws.send(frame); sent = true; } catch (_) { }
+            }
+            return sent;
+        },
+
         _hold(event, timeoutMs) {
             return new Promise((resolve) => {
                 if (this._held.length >= HELD_MAX) {

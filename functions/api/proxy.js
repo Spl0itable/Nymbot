@@ -5,6 +5,7 @@ import { clientOriginAllowed } from './_client.js';
 import { translateText, translateUiText, MAX_CHARS, PUBLIC_CACHE_TTL } from './_translate.js';
 import { handleShareBlob, handleShareDelete, handleSharePut } from './_share.js';
 import { mcpIpv6Blocked } from './_mcp.js';
+import { botLogLine, noteError } from './_errors.js';
 
 const BROWSER_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 
@@ -75,6 +76,11 @@ const CORS_HEADERS = {
 };
 
 
+const PROXY_ACTIONS = new Set([
+  'translate', 'unfurl', 'favicon', 'upload', 'mirror', 'share-put', 'share-blob',
+  'delete', 'geo-relays', 'geocode', 'giphy', 'json', 'zap-verify'
+]);
+
 function errorRef() {
   const b = new Uint8Array(3);
   crypto.getRandomValues(b);
@@ -131,6 +137,8 @@ export async function onRequest(context) {
   } catch (err) {
     const ref = errorRef();
     console.error('[proxy] ' + (action || 'media') + ' failed ref ' + ref, err);
+    const step = 'proxy-' + (PROXY_ACTIONS.has(action) ? action : 'media');
+    noteError(context, { ref, step, detail: botLogLine(step, err) });
     return jsonResponse({ error: 'Internal error (ref ' + ref + ')' }, 500);
   }
 }

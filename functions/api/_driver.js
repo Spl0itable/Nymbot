@@ -290,6 +290,7 @@ export class NymRunDriver {
     try { body = await request.json(); } catch (e) { return this.reply({ error: "bad json" }, 400); }
     const op = body && body.drive;
     if (op === "index-add" || op === "index-drop" || op === "index-sweep") return this.reply(await this.indexOp(op, body));
+    if (op === "error-note") return this.reply(this.errorNote(body));
     const pk = typeof body.pubkey === "string" && /^[0-9a-f]{64}$/.test(body.pubkey) ? body.pubkey : "";
     if (!pk) return this.reply({ error: "bad pubkey" }, 400);
     const known = this.metaGet("pubkey");
@@ -317,6 +318,13 @@ export class NymRunDriver {
       case "alarm": await this.alarm(); return this.reply({ ok: true });
       default: return this.reply({ error: "unknown op" }, 400);
     }
+  }
+
+  errorNote(body) {
+    if (typeof body.ref !== "string" || !/^[0-9a-f]{6}$/.test(body.ref)) return { ok: false };
+    const text = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+    console.error({ event: "nymbot-error", ref: body.ref, step: text(body.step, 40), detail: text(body.detail, 1000), model: text(body.model, 120) });
+    return { ok: true };
   }
 
   async indexOp(op, body) {
@@ -867,6 +875,7 @@ export class NymRunDriver {
       return { ok: true };
     }
     const tries = Number(r.tries) + 1;
+    driverNote(tries > DRIVER_BACKOFF_MS.length ? "leg given up" : "leg retry " + tries, "", "leg " + Number(r.leg), { status: out.status }, d);
     if (tries > DRIVER_BACKOFF_MS.length) {
       await this.endRun(r.run_id, r.blob, now);
       return { ok: true };

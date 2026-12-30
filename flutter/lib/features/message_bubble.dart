@@ -72,6 +72,7 @@ class MessageBubble extends StatefulWidget {
     this.grouped = false,
     this.lastInGroup = true,
     this.avatarGroup,
+    this.avatarBelow = false,
     this.modelCatalog,
     this.speaking = false,
     this.highlighted = false,
@@ -138,6 +139,8 @@ class MessageBubble extends StatefulWidget {
   final bool grouped;
   final bool lastInGroup;
   final Object? avatarGroup;
+
+  final bool avatarBelow;
   final Map<String, dynamic>? modelCatalog;
   final bool speaking;
   final bool highlighted;
@@ -270,7 +273,7 @@ class _MessageBubbleState extends State<MessageBubble> {
           ? Stack(
               children: [
                 row,
-                Positioned(
+                if (!widget.avatarBelow) Positioned(
                   left: 0,
                   top: 0,
                   bottom: 0,
@@ -1134,10 +1137,36 @@ class _MessageBubbleState extends State<MessageBubble> {
     if (picked != null && mounted) widget.onAction(picked, m);
   }
 
+  static (double, bool) _actionFit(BuildContext context, List<String?> words, double room) {
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+    final style = DefaultTextStyle.of(context).style.merge(const TextStyle(fontSize: NymType.xs));
+    final widths = <double>[
+      for (final word in words)
+        if (word == null)
+          0
+        else
+          ((painter..text = TextSpan(text: word, style: style))..layout()).width.ceilToDouble() + 31,
+    ];
+    painter.dispose();
+    double taken(double least, bool worded) =>
+        widths.fold(2.0 * (widths.length - 1), (sum, w) => sum + (worded ? math.max(least, w) : least));
+    for (final least in const [44.0, 40.0, 36.0]) {
+      if (taken(least, true) <= room) return (least, true);
+    }
+    for (final least in const [44.0, 40.0]) {
+      if (taken(least, false) <= room) return (least, false);
+    }
+    return (36, false);
+  }
+
   Widget _actions(BuildContext context, ChatMessage m, {bool compact = false}) {
     final self = m.role == ChatRole.self;
     final bot = m.role == ChatRole.bot;
-    final buttons = <Widget>[];
+    final buttons = <Widget Function(double least, bool words)>[];
+    final words = <String?>[];
 
     void button(String glyph, String tip, void Function(BuildContext anchor) onTap,
         {bool on = false, bool solid = false, bool labelled = false}) {
@@ -1145,7 +1174,8 @@ class _MessageBubbleState extends State<MessageBubble> {
           ? Theme.of(context).colorScheme.primary
           : Theme.of(context).hintColor;
       final icon = NymGlyph(glyph, size: 15, color: colour, filled: solid);
-      buttons.add(Tooltip(
+      words.add(labelled ? tip : null);
+      buttons.add((least, worded) => Tooltip(
         message: tip,
         child: Builder(
           builder: (anchor) => InkWell(
@@ -1154,7 +1184,7 @@ class _MessageBubbleState extends State<MessageBubble> {
             child: compact
                 ? SizedBox(width: 30, height: 24, child: Center(child: icon))
                 : ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+                    constraints: BoxConstraints(minHeight: 44, minWidth: least),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       child: Row(
@@ -1162,7 +1192,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           icon,
-                          if (labelled) ...[
+                          if (labelled && worded) ...[
                             const SizedBox(width: 3),
                             Text(tip,
                                 style: TextStyle(fontSize: NymType.xs, color: colour)),
@@ -1206,13 +1236,17 @@ class _MessageBubbleState extends State<MessageBubble> {
       padding: const EdgeInsets.only(top: 2),
       child: SizedBox(
         width: self && !widget.settings.bubbles ? double.infinity : null,
-        child: Wrap(
-          spacing: 2,
-          runSpacing: 0,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          alignment: self ? WrapAlignment.end : WrapAlignment.start,
-          children: buttons,
-        ),
+        child: LayoutBuilder(builder: (context, box) {
+          final (least, worded) =
+              compact ? (30.0, false) : _actionFit(context, words, box.maxWidth);
+          return Wrap(
+            spacing: 2,
+            runSpacing: 0,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: self ? WrapAlignment.end : WrapAlignment.start,
+            children: [for (final build in buttons) build(least, worded)],
+          );
+        }),
       ),
     );
   }
@@ -1307,10 +1341,6 @@ class TypingIndicator extends StatelessWidget {
             width: math.min(480.0, box.maxWidth * 0.88),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
-                color: theme.dividerColor,
-                borderRadius: BorderRadius.circular(NymRadius.xl),
-              ),
               // Centered, since it is a status with lines that change length.
               child: Column(
                 mainAxisSize: MainAxisSize.min,

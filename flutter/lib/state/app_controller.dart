@@ -51,6 +51,7 @@ import '../services/free_tier.dart';
 import '../services/gifts.dart';
 import '../services/key_backup.dart';
 import '../services/git_review.dart';
+import '../services/live_sync.dart';
 import '../services/memory_keeper.dart';
 import '../services/mentions.dart';
 import '../services/nickname.dart';
@@ -124,6 +125,15 @@ class AppController extends ChangeNotifier {
       this.anon, this.storage) {
     sync = AccountSync(
         store: store, identity: identity, storage: storage, anon: anon);
+    live = LiveSync(store: store, relays: relays, sync: sync)
+      ..turns = _liveTurns
+      ..quiet = (() => _anonShown || !settings.sync)
+      ..hidden = (() => _offScreen)
+      ..onRuns = notifyListeners
+      ..onEnded = _liveEnded
+      ..onTouched = _afterSync;
+    sync.live = live;
+    store.onMessages = live.changed;
     DocLibrary.bind(store);
     I18n.revision.addListener(_retextPush);
     AiConsent.instance.scope = () => identity.pubkey;
@@ -1996,6 +2006,7 @@ class AppController extends ChangeNotifier {
     turn.steps = showSteps
         ? turn.steps.where((s) => s.n == 0 && s.kind == 'stage').toList()
         : [];
+    turn.wire = [for (final s in turn.wire) if (s['local'] == true) s];
     () async {
       var after = 0;
       var draftAfter = 0;
@@ -2026,6 +2037,7 @@ class AppController extends ChangeNotifier {
           turn.onResumed = null;
           await taken();
         }
+        turn.streamed(raw);
         transcripts.steps(turn, raw);
         await noteBranchSteps(turn, raw);
         after = ChatEngine.stepCursor(raw, after);
@@ -2050,6 +2062,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _localStep(ChatTurn turn, Map<String, dynamic> step) {
+    turn.streamed([{...step, 'local': true}]);
     if (!settings.showProgress && turn.research == null && turn.team == null) {
       return;
     }
@@ -2061,6 +2074,7 @@ class AppController extends ChangeNotifier {
     if (!turn.watching && turn.steps.isEmpty && (keepDraft || turn.draft == null)) return;
     turn.watching = false;
     turn.steps = [];
+    turn.wire = [];
     if (!keepDraft) turn.draft = null;
     notifyListeners();
   }
@@ -4422,6 +4436,7 @@ class AppController extends ChangeNotifier {
     sync.onChange = _afterSync;
     sync.follow();
     firstSync = sync.run().then((round) {
+      if (!_gone && sync.enabled) live.start();
       if (round.isOk || round.state == 'blocked') notifyListeners();
     });
     unawaited(firstSync);
@@ -4485,6 +4500,7 @@ class AppController extends ChangeNotifier {
       favouriteModels = store.favouriteModels();
     }
     if (touched.contains('schedules')) schedules = store.schedules();
+    if (touched.contains('jobs')) _pickUp();
     if (touched.contains('chats')) {
       conversations = store.conversations();
       final open = current;
@@ -4523,6 +4539,7 @@ class AppController extends ChangeNotifier {
   void dispose() {
     _restockTimer?.cancel();
     _chatRunsTimer?.cancel();
+    _pickTimer?.cancel();
     _gone = true;
     for (final b in _buries) {
       b.cancel();
@@ -4555,6 +4572,7 @@ class AppController extends ChangeNotifier {
     _scheduler?.cancel();
     _invoicePoll?.cancel();
     sync.stop();
+    live.stop();
     relays.close();
     super.dispose();
   }
@@ -4628,6 +4646,8 @@ class AppController extends ChangeNotifier {
       unawaited(ensureMentionCatalog().then((_) => announceModel()));
     }
     _chatRuns();
+    live.woke();
+    _pickUp();
     if (was != null &&
         !same &&
         !was.anon &&
@@ -7454,6 +7474,7 @@ class AppController extends ChangeNotifier {
     card.legId = null;
     card.sealedLeg = null;
     card.steps = [];
+    card.wire = [];
     card.draft = null;
     notifyListeners();
   }
@@ -7463,6 +7484,7 @@ class AppController extends ChangeNotifier {
     if (shown != null && (leg.startsWith('cw:') ? card.sealedLeg != shown : leg != shown)) return;
     if (card.steps.isEmpty && card.draft == null) return;
     card.steps = [];
+    card.wire = [];
     card.draft = null;
     notifyListeners();
   }
@@ -7472,7 +7494,13 @@ class AppController extends ChangeNotifier {
     return run.taken && token is String && token.isNotEmpty;
   }
 
+  bool _mayCarry(BackgroundRun run) =>
+      !run.adopted || (!live.together && settings.autoContinue < 0);
+
   bool _carryAllowed(BackgroundRun run) =>
+      _mayCarry(run) && _budgetToCarry(run);
+
+  bool _budgetToCarry(BackgroundRun run) =>
       run.taken || settings.autoContinue < 0 || continueBudgetAfter(0).floor() > 0;
 
   bool _carriedLive(BackgroundRun run) =>
@@ -7533,6 +7561,7 @@ class AppController extends ChangeNotifier {
                 after = 0;
                 draftAfter = 0;
                 card.steps = [];
+                card.wire = [];
                 card.draft = null;
                 moved = true;
               },
@@ -7550,6 +7579,7 @@ class AppController extends ChangeNotifier {
             if (!card.watching || card.watchGen != gen || _gone) return;
           }
           after = ChatEngine.stepCursor(raw, after);
+          card.streamed(raw);
           final sealing = raw.any((s) => s['kind'] == 'stage' && s['stage'] == 'sealing');
           if (sealing) card.sealedLeg = card.legId;
           final showSteps = settings.showProgress || card.research != null || card.team != null;
@@ -7589,6 +7619,7 @@ class AppController extends ChangeNotifier {
   static Duration chanDoneWait = const Duration(seconds: 60);
 
   Future<bool> _reclaim(BackgroundRun run, ChatTurn card) async {
+    if (!_mayCarry(run)) return false;
     if (_following || _anonShown || !runGate.ready(false) || _carriedLive(run)) return false;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (now - (_reclaimAt[run.runId] ?? 0) < reclaimEvery.inMilliseconds) return false;
@@ -7712,6 +7743,7 @@ class AppController extends ChangeNotifier {
       card.log = turn.log;
     }
     await _saveBackground();
+    if (LiveSync.shareable(turn.conv) && !store.isGhost(turn.conv.id)) await sync.jobs.known(run);
     _watchBackground();
     _watchRun(run);
     _kickBackground();
@@ -7835,6 +7867,8 @@ class AppController extends ChangeNotifier {
       for (final r in backgroundRuns)
         if (r.runId != run.runId) r
     ];
+    live.ended(run.runId);
+    await sync.jobs.over(run.runId);
     await _saveBackground();
     _watchBackground();
     notifyListeners();
@@ -7961,7 +7995,7 @@ class AppController extends ChangeNotifier {
         : checkpoint && !carry && !halted && token != null
             ? <String, dynamic>{'token': token, 'at': DateTime.now().millisecondsSinceEpoch, 'research': run.last['research'] == true}
             : null;
-    if (said != null && !(carry && plain)) {
+    if (said != null && !(carry && plain) && !(run.adopted && state == 'done')) {
       await note(said,
           conv: conv,
           replyTo: run.runId,
@@ -8005,7 +8039,7 @@ class AppController extends ChangeNotifier {
       final token = res.resumeToken ?? '';
       final stopped = bg is Map && bg['state'] == 'paused';
       final back = BackgroundJobs.handBack(bg, token, res.reply);
-      if (back && !last) {
+      if (back && (!last || !_mayCarry(run))) {
         run.last = {};
         return;
       }
@@ -8034,6 +8068,7 @@ class AppController extends ChangeNotifier {
       final checkpoint = !back &&
           last &&
           !halted &&
+          _mayCarry(run) &&
           seen['checkpointed'] == true &&
           end == 'paused' &&
           token.isNotEmpty &&
@@ -8590,6 +8625,7 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     _reconcileRuns();
     _chatRuns();
+    _pickUp();
     if (_farSteers.isNotEmpty) unawaited(_checkFarSteers());
   }
 
@@ -8604,6 +8640,7 @@ class AppController extends ChangeNotifier {
   void _settleRun(ChatTurn turn) {
     final id = turn.runId;
     if (id.isEmpty || turn.outcome == 'background') return;
+    live.ended(id);
     _endedRuns[id] = DateTime.now().millisecondsSinceEpoch;
     remoteRuns = [for (final r in remoteRuns) if (r.replyTo != id) r];
   }
@@ -8635,15 +8672,152 @@ class AppController extends ChangeNotifier {
     unawaited(refreshRuns());
   }
 
+  late final LiveSync live;
+
+  bool _offScreen = false;
+
+  void onScreen(bool on) {
+    if (_offScreen == !on) return;
+    if (!on) live.slept();
+    _offScreen = !on;
+  }
+
+  List<LiveTurn> _liveTurns() => [
+        for (final t in [
+          ...turns.values,
+          for (final r in backgroundRuns)
+            if (!turns.values.any((t) => t.runId == r.runId)) ?_bgCards[r.runId],
+        ])
+          if (t.sent && !t.stopped)
+            (
+              run: t.runId,
+              conv: t.conv,
+              label: t.status ?? t.progress ?? '',
+              startedAt: t.began.millisecondsSinceEpoch,
+              background: t.background,
+              steps: t.wire,
+              plan: t.plan,
+              branches: t.branches,
+              research: t.research != null,
+              workers: t.team == null ? null : (t.team?['workers'] as num?)?.toInt() ?? 0,
+              draft: t.draft ?? '',
+            )
+      ];
+
+  void _liveEnded(String run) {
+    _endedRuns[run] = DateTime.now().millisecondsSinceEpoch;
+    remoteRuns = [for (final r in remoteRuns) if (r.replyTo != run) r];
+  }
+
+  LiveView? liveView(String run) => live.runs().where((v) => v.run == run).firstOrNull;
+
+  List<RemoteRun> _streamedRuns() {
+    final views = live.runs();
+    if (views.isEmpty) return remoteRuns;
+    final out = {for (final r in remoteRuns) r.replyTo: r};
+    for (final v in views) {
+      final seen = out[v.run];
+      final plan = ChatEngine.planOf(v.plan);
+      final branches = v.branches;
+      out[v.run] = (
+        replyTo: v.run,
+        thread: v.thread,
+        kind: seen?.kind ?? (v.workers != null ? 'team' : v.research ? 'research' : 'chat'),
+        label: seen?.label ?? '',
+        progress: v.label.isNotEmpty ? v.label : seen?.progress ?? '',
+        plan: plan.isNotEmpty ? plan : seen?.plan ?? const [],
+        state: 'running',
+        startedAt: v.startedAt > 0 ? v.startedAt : seen?.startedAt ?? 0,
+        updatedAt: v.at,
+        branches: branchStepsOf(branches is List ? branches : const []),
+        background: v.background,
+        until: seen?.until ?? 0,
+      );
+    }
+    return out.values.toList();
+  }
+
+  ChatTurn liveCard(LiveView view, Conversation conv) {
+    final draft = view.draft.trim();
+    final head = draft.length > 64 ? draft.substring(0, 64) : draft;
+    final landed = draft.isNotEmpty &&
+        _messagesOf(conv).any((m) =>
+            m.role == ChatRole.bot && m.replyTo == view.run && m.content.trim().startsWith(head));
+    return ChatTurn(conv, key: 'live-${view.run}', msgId: view.run)
+      ..sent = true
+      ..background = view.background
+      ..status = view.label.isEmpty ? null : view.label
+      ..research = view.research ? true : null
+      ..team = view.workers == null ? null : {'workers': view.workers}
+      ..steps = settings.showProgress || view.research || view.workers != null
+          ? ChatEngine.steps(view.steps)
+          : const []
+      ..draft = landed || draft.isEmpty ? null : view.draft;
+  }
+
+  @visibleForTesting
+  static Duration pickUpWait = const Duration(seconds: 5);
+
+  final Map<String, int> _pickSeen = {};
+  Timer? _pickTimer;
+
+  void _pickUp() {
+    final conv = current;
+    if (conv == null || conv.anon || conv.support || !_entered || _gone || _offScreen) return;
+    if (!identity.present || identity.signer.isRemote) return;
+    final shown = {for (final v in live.runs()) v.run};
+    final together = live.together;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    bool waits(String id) {
+      if (shown.contains(id)) {
+        _pickSeen.remove(id);
+        return true;
+      }
+      if (!together) return false;
+      final since = _pickSeen.putIfAbsent(id, () => now);
+      if (now - since >= pickUpWait.inMilliseconds) return false;
+      _pickTimer ??= Timer(pickUpWait + const Duration(milliseconds: 100), () {
+        _pickTimer = null;
+        _pickUp();
+      });
+      return true;
+    }
+
+    final stopped = {..._stoppedRuns, for (final x in _stoppedHeld()) x['run']};
+    for (final e in sync.jobs.all().entries) {
+      final job = e.value as Map<String, dynamic>;
+      final asked = job['asked'];
+      if (job['convId'] != conv.id || ((job['over'] as num?) ?? 0) > 0 || stopped.contains(e.key)) continue;
+      if (backgroundRuns.any((r) => r.runId == e.key)) continue;
+      if (turns.values.any((t) => t.runId == e.key || (asked != null && t.askId == asked))) continue;
+      if (waits(e.key)) continue;
+      final run = BackgroundRun(
+          runId: e.key,
+          conv: conv.id,
+          ask: asked is String ? asked : null,
+          startedAt: (job['at'] as num?)?.toInt(),
+          until: (job['until'] as num?)?.toInt() ?? 0,
+          adopted: true);
+      backgroundRuns = [...backgroundRuns, run];
+      unawaited(_saveBackground());
+      _watchBackground();
+      _watchRun(run);
+      _kickBackground();
+    }
+    if (remoteRunsIn(conv).any((r) => !r.background && !waits(r.replyTo))) {
+      unawaited(recoverStored(conv).catchError((_) {}));
+    }
+  }
+
   bool _isLocal(String runId) => turns.values.any((t) => t.runId == runId);
 
   List<RemoteRun> remoteRunsIn(Conversation conv) => [
-        for (final r in remoteRuns)
+        for (final r in _streamedRuns())
           if (r.thread == conv.rootId && !_isLocal(r.replyTo)) r
       ];
 
   List<RemoteRun> get otherRuns =>
-      [for (final r in remoteRuns) if (!_isLocal(r.replyTo)) r];
+      [for (final r in _streamedRuns()) if (!_isLocal(r.replyTo)) r];
 
   int get runningCount => turns.values.length + otherRuns.length;
 
@@ -8679,7 +8853,7 @@ class AppController extends ChangeNotifier {
     _chatRuns();
     final conv = chatOfThread(run.thread);
     _stopped(run.replyTo, conv == null || anon != conv.anon ? null : conv);
-    if (!anon && !mine) return;
+    if (!anon && !mine && liveView(run.replyTo) == null) return;
     if (anon && (conv == null || !conv.anon)) return;
     final signer = conv != null && conv.anon == anon ? await _signerOf(conv) : identity.signer;
     await api.cancelRun(signer, run.replyTo);
@@ -9804,6 +9978,7 @@ class AppController extends ChangeNotifier {
     chat.channels?.resumed(shown: h.shown, slot: h.slot, ready: h.ready, acted: h.acted);
     _resumeRuns();
     if (_entered) relays.wake();
+    live.woke();
     if (_entered) unawaited(sync.kick());
     if (_entered) unawaited(catchUpSupport());
     await refreshNotices();
@@ -10564,6 +10739,7 @@ class AppController extends ChangeNotifier {
     _syncTimer?.cancel();
     _noticeTimer?.cancel();
     sync.stop();
+    live.stop();
     sync.forget();
     // Signed while the key is still here; bounded so a hung signer cannot block the wipe.
     if (purge && signedIn) {
@@ -10589,6 +10765,8 @@ class AppController extends ChangeNotifier {
     _farTimer = null;
     _restockTimer?.cancel();
     _restockTimer = null;
+    _pickTimer?.cancel();
+    _pickTimer = null;
     _runsSettle?.cancel();
     _runsSettle = null;
     _anonRunsTimer?.cancel();
@@ -10663,6 +10841,8 @@ class ChatTurn {
 
   /// The running turn's steps, newest last; emptied when a turn ends.
   List<TurnStep> steps = [];
+
+  List<Map<String, dynamic>> wire = [];
   List<Map<String, dynamic>> log = [];
   String? draft;
   bool drafted = false;
@@ -10693,6 +10873,18 @@ class ChatTurn {
   double continuedSpend = 0;
 
   String get runId => prepared?.replyTo ?? msgId ?? prepared?.msgId ?? '';
+
+  void streamed(List<Map<String, dynamic>> raw) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final fresh = [
+      for (final s in raw)
+        if (!const {'branch', 'context', 'plan'}.contains(s['kind']))
+          ChatEngine.stepAt(s) > 0 ? s : {...s, 'at': now}
+    ];
+    if (fresh.isEmpty) return;
+    final all = [...wire, ...fresh];
+    wire = all.length > 60 ? all.sublist(all.length - 60) : all;
+  }
 
   bool get live => phase == 'running' && sent && !stopped;
 }

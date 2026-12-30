@@ -820,6 +820,7 @@
         },
 
         halt() {
+            if (window.NymbotLive) window.NymbotLive.stop();
             this._halted = true;
             stopWorker(false);
             if (this._timer) clearTimeout(this._timer);
@@ -973,12 +974,18 @@
                 }
             }
             out['graves'] = graves;
+            const live = window.NymbotLive ? window.NymbotLive.copy() : null;
+            if (live) out['live'] = live;
+            const jobs = window.NymbotBackground ? window.NymbotBackground.jobsCopy() : null;
+            if (jobs) out['jobs'] = jobs;
             const anonKeys = window.NymbotAnon ? window.NymbotAnon.syncCopy() : null;
             if (anonKeys) out['anonKeys'] = anonKeys;
             const supportTokens = window.NymbotSupport ? window.NymbotSupport.syncCopy() : null;
             if (supportTokens) out['supportTokens'] = supportTokens;
             return out;
         },
+
+        wireMessage(m) { return syncMessage(m); },
 
         /// Muted: server data is not a local change, or the sync chases its own tail.
         apply(remote) {
@@ -1127,6 +1134,9 @@
                 if (!touched.includes('chat-' + set.chat)) touched.push('chat-' + set.chat);
             }
 
+            if (remote.jobs && window.NymbotBackground && window.NymbotBackground.jobsMerge(remote.jobs)) touched.push('jobs');
+            if (remote.live && window.NymbotLive) window.NymbotLive.merge(remote.live);
+
             if (remote.anonKeys && typeof remote.anonKeys === 'object' && window.NymbotAnon) {
                 if (window.NymbotAnon.syncMerge(remote.anonKeys)) touched.push('anonKeys');
             }
@@ -1242,6 +1252,7 @@
                     return false;
                 }
                 delete this.rejected[dTag];
+                this._wrote = true;
                 if (dTag === 'settings') settledSettings(current);
                 this._hashes.set(category, hash);
                 this._names.set(category, dTag);
@@ -1260,6 +1271,7 @@
             this._hashes.delete(category);
             this._names.delete(category);
             delete this.rejected[dTag];
+            this._wrote = true;
             return true;
         },
 
@@ -1303,6 +1315,8 @@
                     touched = this.apply(remote);
                     if (this.blocked) return { blocked: true };
                     this._commit();
+                    if (window.NymbotLive) window.NymbotLive.ensure();
+                    this._wrote = false;
                     const local = await this.snapshotPaced();
                     // Server rows for conversations deleted here are emptied rather than left behind.
                     const graves = this.graves();
@@ -1320,6 +1334,7 @@
                         for (const dTag of drop) await this.drop(dTag);
                     } finally {
                         this._saveHashes();
+                        if (this._wrote && window.NymbotLive) window.NymbotLive.nudge();
                     }
                     this.lastAt = Date.now();
                 } catch (_) {
@@ -1351,7 +1366,7 @@
             this._timer = setTimeout(() => {
                 this._timer = null;
                 this.run({ quiet: true }).catch(() => { });
-            }, delay || 4000);
+            }, delay || (window.NymbotLive && window.NymbotLive.together ? 1000 : 4000));
         },
 
         /// Signed while the key is still here and sent keepalive so a reload cannot cancel it.

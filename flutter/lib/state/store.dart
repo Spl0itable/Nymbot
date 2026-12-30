@@ -65,6 +65,8 @@ class Store {
   }
 
   void Function()? onChanged;
+
+  void Function(String convId)? onMessages;
   bool _muted = false;
 
   Future<T> quiet<T>(Future<T> Function() body) async {
@@ -105,6 +107,7 @@ class Store {
 
   String? getString(String key) => _prefs.getString(key);
   Future<void> setString(String key, String value) => _prefs.setString(key, value);
+  Future<void> setSyncedString(String key, String value) => _watched(_prefs.setString(key, value));
   bool getBool(String key, {bool fallback = false}) =>
       _prefs.getBool(key) ?? fallback;
   Future<void> setBool(String key, bool value) => _prefs.setBool(key, value);
@@ -484,7 +487,9 @@ class Store {
     }
     _ghosts.remove(convId);
     await _prefs.setString('msgs_$convId', ChatMessage.encodeList(kept));
-    _touched(aside: _anonChat(convId));
+    final aside = _anonChat(convId);
+    if (!aside && !_muted) onMessages?.call(convId);
+    _touched(aside: aside);
   }
 
   /// Moves a chat's messages off disk into memory.

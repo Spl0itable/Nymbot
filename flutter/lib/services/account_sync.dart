@@ -15,8 +15,10 @@ import '../models/workspace.dart';
 import '../state/identity.dart';
 import '../state/store.dart';
 import 'anon.dart';
+import 'background_jobs.dart';
 import '../features/wallet/nwc.dart';
 import 'connectors.dart';
+import 'live_sync.dart';
 import 'skills.dart';
 import 'nostr/event_signer.dart';
 import 'storage_sync.dart';
@@ -36,6 +38,9 @@ class AccountSync {
   final Identity _identity;
   final StorageSync _storage;
   final AnonMode? _anon;
+  LiveSync? live;
+  late final BackgroundBook jobs = BackgroundBook(_store);
+  bool _wrote = false;
 
   static const int maxChats = 400;
 
@@ -1064,6 +1069,10 @@ class AccountSync {
     if (anonKeys != null) out['anonKeys'] = anonKeys;
     final supportTokens = SupportTokens.entries(_store);
     if (supportTokens.isNotEmpty) out['supportTokens'] = supportTokens;
+    final liveKey = live?.copy();
+    if (liveKey != null) out['live'] = liveKey;
+    final held = jobs.all();
+    if (held.isNotEmpty) out['jobs'] = held;
     out['graves'] = graves;
     return out;
   }
@@ -1071,8 +1080,13 @@ class AccountSync {
   Future<List<String>> apply(Map<String, dynamic> remote) =>
       _store.quiet(() => _apply(remote));
 
+  Future<List<String>> applyLive(Map<String, dynamic> remote) async =>
+      enabled && !blocked ? await _applyAlone(remote, _gen) ?? const [] : const [];
+
   Future<List<String>> _apply(Map<String, dynamic> remote) async {
     final touched = <String>[];
+    if (remote['jobs'] != null && await jobs.merge(remote['jobs'])) touched.add('jobs');
+    if (remote['live'] != null) await live?.merge(remote['live']);
     final mineGraves = await _liveGraves();
     final graves = {...mineGraves};
     final theirGraves = remote['graves'];
@@ -1615,6 +1629,7 @@ class AccountSync {
         return false;
       }
       rejected.remove(dTag);
+      _wrote = true;
       if (dTag == 'settings' && current is Map) {
         await _store.settlePushedSettings(
             _settingsFromWire(current.cast<String, dynamic>()).toJson());
@@ -1639,6 +1654,7 @@ class AccountSync {
     _prints.remove(category);
     _remote.remove(dTag);
     rejected.remove(dTag);
+    _wrote = true;
     return true;
   }
 
@@ -1783,6 +1799,9 @@ class AccountSync {
         if (watcher != null) watcher(touched);
       }
       if (!applied.isCompleted) applied.complete(SyncRound.ok(touched));
+      await live?.ensure();
+      if (!_live(gen)) return stale;
+      _wrote = false;
 
       final known = {...remote.keys, ..._names.values};
       final drop = <String>{};
@@ -1859,6 +1878,7 @@ class AccountSync {
         }
       } finally {
         if (_live(gen)) await _saveHashes();
+        if (_wrote) live?.nudge();
       }
       lastAt = DateTime.now();
     } catch (_) {
@@ -1879,10 +1899,10 @@ class AccountSync {
 
   void follow() => _store.onChanged = touch;
 
-  void touch([Duration delay = const Duration(seconds: 4)]) {
+  void touch([Duration? delay]) {
     if (!enabled) return;
     _timer?.cancel();
-    _timer = Timer(delay, () {
+    _timer = Timer(delay ?? Duration(seconds: live?.together ?? false ? 1 : 4), () {
       _timer = null;
       unawaited(run());
     });

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -819,10 +820,10 @@ class _ModelListState extends State<ModelList> {
             ],
           ],
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: _filters.isEmpty ? 8 : 1),
         if (_filters.isNotEmpty) ...[
           SizedBox(
-            height: 14 + 20 * MediaQuery.textScalerOf(context).scale(1),
+            height: math.max(48, 18 + 20 * MediaQuery.textScalerOf(context).scale(1)),
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
@@ -838,7 +839,7 @@ class _ModelListState extends State<ModelList> {
               ],
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 1),
         ],
         Expanded(child: _body(rows, tight)),
         if (!tight) ...widget.footer,

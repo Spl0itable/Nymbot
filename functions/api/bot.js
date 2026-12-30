@@ -90,6 +90,7 @@ import {
 } from "./_shared.js";
 import { isNymchatClient, isStandaloneNymbot } from "./_client.js";
 import { noteUsage, denied } from "./_usage.js";
+import { botLogLine, noteError } from "./_errors.js";
 import { liveNotices } from "./_notices.js";
 import { capMaxCost, capMilli, capRefusal, capClampCharge, capGuard, capStoppedReply, capNextUsage, capBudget, capBudgetMilli, usageLongAdd, CAP_CARRY_ON } from "./_caps.js";
 import { bgConfigured, bgDriverReady, bgSealReady, bgSeal, bgOpen, bgResumeSeal, bgResumeOpen, bgVerify, bgLegIds, bgSchedIds,
@@ -2118,6 +2119,11 @@ function botOutCeiling(m) {
   return n > 0 ? n : BOT_OUT_CEILING_DEFAULT;
 }
 
+function botOutMost(m) {
+  var usual = botOutCeiling(m);
+  return botMeteredModel(m) ? Math.max(usual, Math.floor(Number(m.outMax) || 0)) : usual;
+}
+
 function botContextChars(m) {
   var fits = botContextCheck(0, m && m.context, botOutCeiling(m));
   if (!(fits.context > 0)) return GIT_CONTEXT_DEFAULT_CHARS;
@@ -2290,6 +2296,14 @@ function botProReserve(m, o) {
   var start = !!(o.heldGuard && o.legs > 1 && balance < full);
   if (start) required = balance >= oneLeg ? Math.floor(balance) : oneLeg;
   return { base: base, required: required, firstMilli: firstMilli, full: full, start: start };
+}
+
+function botKeepPoint(body, obj) {
+  if (typeof body.resume === "string" && body.resume) {
+    obj.resumeToken = body.resume;
+    obj.resumable = true;
+  }
+  return obj;
 }
 
 function botProShort(m, required, balance, agentTask, repo, start, again) {
@@ -2820,7 +2834,9 @@ async function proHttpChat(url, headers, body, draft, shape) {
   };
   var late = function (e) {
     settle();
-    return ctl && ctl.signal.aborted ? proCallTimedOut() : e;
+    if (ctl && ctl.signal.aborted) return proCallTimedOut();
+    if (e && typeof e === "object") e.network = true;
+    return e;
   };
   var res;
   try {
@@ -2843,11 +2859,15 @@ async function proHttpChat(url, headers, body, draft, shape) {
     } catch (e) {
       throw proStreamSpent(e, body);
     }
-    if (botStreamEmpty(streamed)) throw proUsageCarry(botStreamEmptyError(), proCallUsage({ usage: streamed.usage }));
+    if (botStreamEmpty(streamed)) {
+      var emptyUse = proCallUsage({ usage: streamed.usage });
+      throw proOutOfRoom(streamed) ? proOutOfRoomError(emptyUse) : proUsageCarry(botStreamEmptyError(), emptyUse);
+    }
     if (streamed.content) return proCheckedMessage(streamed);
     var message = { role: "assistant", content: streamed.text };
     if (streamed.reasoning) message.reasoning_content = streamed.reasoning;
     var shaped = { choices: [{ message: message }] };
+    if (streamed.finish) shaped.choices[0].finish_reason = streamed.finish;
     if (streamed.usage) shaped.usage = streamed.usage;
     return proCheckedMessage(shaped);
   }
@@ -2883,7 +2903,7 @@ var PRO_CALL_TIMING = { maxMs: 480000, openMs: 120000, idleMs: 300000 };
 
 function proTransient(e) {
   if (!e || typeof e !== "object" || e.botStopped || e.clientGone || e.holdLost || proRateLimited(e)) return false;
-  if (e.timedOut || e.streamed) return true;
+  if (e.timedOut || e.streamed || e.network) return true;
   return typeof e.httpStatus === "number" && e.httpStatus >= 500;
 }
 
@@ -2896,7 +2916,70 @@ function proContextOver(e) {
 }
 
 function proFailLine(label, e) {
-  return botLogLine(label, e) + (e && e.timedOut ? " timed out" : "") + (e && e.streamed ? " stream cut" : "");
+  return botLogLine(label, e) + (e && e.timedOut ? " timed out" : "") + (e && e.streamed ? " stream cut" : "") +
+    (e && e.network ? " network" : "") + (e && e.outOfRoom ? " output limit reached before any answer" : "") +
+    (e && e.refusal ? " refused" + (e.refusalCategory ? " (" + e.refusalCategory + ")" : "") : "") +
+    (e && e.routes ? " routes " + e.routes : "");
+}
+
+function proFailReason(e) {
+  if (!e || typeof e !== "object") return "";
+  if (e.refusal) {
+    return "the model declined this step under its provider's usage policy" +
+      (e.refusalCategory ? " (" + e.refusalCategory + ")" : "") + ". It is likely to decline again, so switch to another model before carrying on";
+  }
+  if (e.outOfRoom) return "the model reached its output limit while still thinking, before it answered";
+  if (e.reasoning) return "the model spent its reply reasoning and gave no answer";
+  if (e.timedOut) return "the model took too long to answer";
+  if (e.streamed) return "the model's reply was cut off part-way";
+  if (e.network) return "the connection to the AI gateway was lost";
+  if (Number(e.httpStatus) > 0) return "the AI gateway answered with HTTP " + Number(e.httpStatus);
+  return "";
+}
+
+function proFailNote(note, e) {
+  var why = proFailReason(e);
+  return why ? note.replace("the next step failed.", "the next step failed: " + why + ".") : note;
+}
+
+function proOutOfRoom(payload) {
+  var body = payload;
+  if (body && typeof body === "object" && body.result && typeof body.result === "object") body = body.result;
+  if (!body || typeof body !== "object") return false;
+  var choice = Array.isArray(body.choices) ? body.choices[0] : null;
+  return body.stop_reason === "max_tokens" || body.finish === "length" || !!(choice && choice.finish_reason === "length");
+}
+
+function proOutOfRoomError(usage) {
+  var err = new Error("The model reached its output limit while still thinking and wrote no answer. Try again, or ask for something smaller.");
+  err.noRetry = true;
+  err.userFacing = true;
+  err.outOfRoom = true;
+  return proUsageCarry(err, usage);
+}
+
+var PRO_LEG_OUT_TOKENS = 32000;
+
+function proOutRoom(o) {
+  return function (model, messages, tools, usage) {
+    var usual = Math.floor(Number(model && model.maxTokens) || 0);
+    var most = Math.floor(Number(model && model.outMax) || 0);
+    if (o.leg) most = Math.min(most, PRO_LEG_OUT_TOKENS);
+    if (!(most > usual) || !botMeteredModel(model)) return { tokens: usual, credits: "" };
+    var next = capNextUsage(messages, tools, 1, null);
+    var ctx = Math.floor(Number(model.context) || 0);
+    var input = Math.ceil(next.fresh * 4 / BOT_CONTEXT_CHARS_PER_TOKEN);
+    if (ctx > 0) most = Math.min(most, ctx - input);
+    var priced = function (out) {
+      return botMeteredCharge(model, botUsageTier(model, { fresh: 0, read: 0, wrote: input, out: out }), o.btcUsd, BOT_PRO_SATS_PER_CREDIT) || 0;
+    };
+    var spent = botUsageBilled(usage) ? botMeteredCharge(model, usage, o.btcUsd, BOT_PRO_SATS_PER_CREDIT) || 0 : 0;
+    var inMilli = priced(0);
+    var perToken = (priced(1000000) - inMilli) / 1000000;
+    if (!(perToken > 0)) return { tokens: usual, credits: "" };
+    var afford = Math.floor((o.milli() - spent - inMilli) / perToken);
+    return { tokens: Math.max(usual, Math.min(most, afford)), credits: afford < most ? o.why || "balance" : "" };
+  };
 }
 
 function proCallTimedOut() {
@@ -3382,6 +3465,8 @@ async function proGatewayChat(env, proModel, messages, maxTokens, tools, watch) 
     throw new Error("Nymbot Pro is not configured.");
   }
   var errors = [];
+  var routes = [];
+  var network = false;
   var wasted = botUsageZero();
   var cacheAt = watch && watch.cacheAt ? watch.cacheAt : null;
   var provider = paceProviderOf(modelId);
@@ -3435,11 +3520,16 @@ async function proGatewayChat(env, proModel, messages, maxTokens, tools, watch) 
         continue;
       }
       errors.push(plan[i].kind + ": " + String((failure && failure.message) || failure));
+      if (failure && failure.network) network = true;
+      routes.push(plan[i].kind + "=" + (failure && failure.network ? "network" : (failure && failure.streamEmpty ? "empty" : (Number(failure && failure.httpStatus) || "error"))));
       break;
     }
   }
   // Name every route's failure; "HTTP 401" alone doesn't say which credential is missing.
-  throw proUsageCarry(new Error("Pro model request failed on every route (" + errors.join(" | ").slice(0, 400) + ")"), wasted);
+  var spentAll = new Error("Pro model request failed on every route (" + errors.join(" | ").slice(0, 400) + ")");
+  spentAll.routes = routes.join(",");
+  if (network) spentAll.network = true;
+  throw proUsageCarry(spentAll, wasted);
 }
 
 // An empty 200 with stop_reason "refusal" is a final answer, not a schema mismatch to retry.
@@ -3456,7 +3546,7 @@ function proCheckedMessage(payload) {
   var msg = proNormalizeMessage(payload);
   if (msg && (proMessageText(msg).trim() || (msg.tool_calls && msg.tool_calls.length))) {
     proReportCacheUsage(payload);
-    return { msg: msg, outputTokens: proUsageOutputTokens(payload),
+    return { msg: msg, cut: proOutOfRoom(payload), outputTokens: proUsageOutputTokens(payload),
       usage: proCallUsage(payload) };
   }
   var refusal = proRefusalDetail(payload);
@@ -3468,6 +3558,7 @@ function proCheckedMessage(payload) {
     err.noRetry = true;
     err.userFacing = true;
     err.refusal = true;
+    err.refusalCategory = String(refusal.category || "").replace(/[^\w-]/g, "").slice(0, 40);
     throw proUsageCarry(err, proCallUsage(payload));
   }
   if (msg && proMessageReasoning(msg)) {
@@ -3477,6 +3568,7 @@ function proCheckedMessage(payload) {
     thought.reasoning = proMessageReasoning(msg);
     throw proUsageCarry(thought, proCallUsage(payload));
   }
+  if (proOutOfRoom(payload)) throw proOutOfRoomError(proCallUsage(payload));
   var snippet = "";
   try { snippet = JSON.stringify(payload); } catch (e) { snippet = String(payload); }
   throw proUsageCarry(new Error("Pro model returned an empty or unrecognized response: " + String(snippet || "").slice(0, 400)),
@@ -3989,41 +4081,6 @@ function botRandomHex(n) {
   return Array.from(b, function (x) { return x.toString(16).padStart(2, "0"); }).join("");
 }
 
-var BOT_LOG_LIMITS = [
-  [/too many subrequests/i, "too many subrequests"],
-  [/memory limit/i, "memory limit"],
-  [/exceeded cpu|cpu time limit/i, "CPU limit"],
-  [/network connection lost/i, "network connection lost"],
-  [/SQLITE_TOOBIG|too big/i, "value too big"],
-  [/D1_ERROR/, "D1 error"],
-  [/D1_EXEC_ERROR/, "D1 exec error"],
-  [/storage operation exceeded timeout|durable object.*(reset|overloaded|exceeded)/i, "Durable Object limit"],
-  [/script will never generate a response|hung/i, "hung promise"],
-  [/the operation was aborted|timed? ?out/i, "timeout"]
-];
-
-function botLogWhere(e) {
-  var stack = e && typeof e === "object" && typeof e.stack === "string" ? e.stack : "";
-  var out = [];
-  var lines = stack.split("\n");
-  for (var i = 1; i < lines.length && out.length < 8; i++) {
-    var m = /^\s*at (?:async )?([\w$.<>]+) \(.*?([\w.-]+\.m?js):(\d+):\d+\)\s*$/.exec(lines[i]) || /^\s*at (?:async )?.*?([\w.-]+\.m?js):(\d+):\d+\s*$/.exec(lines[i]);
-    if (!m) continue;
-    out.push(m.length === 4 ? m[1].slice(0, 60) + "@" + m[2] + ":" + m[3] : m[1] + ":" + m[2]);
-  }
-  return out.join(" < ");
-}
-
-function botLogLine(label, e) {
-  var kind = e && typeof e === "object" ? String(e.name || (e.constructor && e.constructor.name) || "Error") : typeof e;
-  var code = e && typeof e === "object" ? Number(e.status) : 0;
-  var msg = e && typeof e === "object" && typeof e.message === "string" ? e.message : "";
-  var limit = "";
-  for (var i = 0; i < BOT_LOG_LIMITS.length && !limit; i++) if (BOT_LOG_LIMITS[i][0].test(msg)) limit = BOT_LOG_LIMITS[i][1];
-  var where = botLogWhere(e);
-  return label + ": " + kind.slice(0, 60) + (Number.isFinite(code) && code > 0 ? " status " + code : "") + (limit ? " (" + limit + ")" : "") + (where ? " at " + where : "");
-}
-
 async function botResultPut(env, pk, keys, result, at) {
   var parts = atRestSplit(result && result.body);
   if (parts.side) {
@@ -4045,9 +4102,10 @@ async function botResultGet(env, pk, key) {
   return Object.assign({}, row, { body: atRestJoin(row.body, got.side) });
 }
 
-function botFailText(generic, where, e) {
+function botFailText(generic, where, e, context, model) {
   var ref = botRandomHex(3);
-  console.error(botLogLine("ref " + ref + " " + where + " failed", e));
+  console.error(proFailLine("ref " + ref + " " + where + " failed", e));
+  noteError(context, { ref: ref, step: where, detail: proFailLine(where, e), model: model });
   if (e && e.userFacing && e.message) return String(e.message) + " (ref " + ref + ")";
   return generic + " (ref " + ref + ")";
 }
@@ -6615,6 +6673,18 @@ async function runProGitChat(env, proModel, repos, messages, options) {
   var lastUsage = null;
   var gitChat = typeof opts.chat === "function" ? opts.chat : proGatewayChat;
   var retried = 0;
+  var outOfCredits = function (why) {
+    return finish({
+      reply: capStoppedReply(sofar, why, opts.capGuard ? opts.capGuard.where : undefined),
+      modelCalls: calls,
+      outputTokens: outputTokens,
+      usage: usage,
+      truncated: true,
+      capStopped: true,
+      capReason: why,
+      convo: gitParkable(convo)
+    });
+  };
   if (opts.handOff !== true) all.forEach(function (c) { if (gitWorkspaceOf(c)) gitSnapshotLoad(c); });
   if (opts.handOff === true) {
     return await finish({
@@ -6683,6 +6753,11 @@ async function runProGitChat(env, proModel, repos, messages, options) {
         calls--;
         continue;
       }
+      if (e && e.outCredits) {
+        botUsageAdd(usage, e.usage);
+        if (e.usage) outputTokens += Number(e.usage.out) || 0;
+        return await outOfCredits(e.outCredits);
+      }
       if (retried !== calls && proTransient(e)) {
         retried = calls;
         botUsageAdd(usage, e.usage);
@@ -6693,13 +6768,13 @@ async function runProGitChat(env, proModel, repos, messages, options) {
       if (calls < 2 && !priorCalls) {
         var thrownSides = botSidesWith(botSides(explorer, monitor), await gitWorkspaceBill(records, false));
         if (thrownSides && e && typeof e === "object") e.sideUsage = thrownSides;
-        throw e;
+        throw proUsageCarry(e, usage);
       }
       botUsageAdd(usage, e && e.usage);
       if (e && e.usage) outputTokens += Number(e.usage.out) || 0;
       if (!proRateLimited(e)) {
         return await finish({
-          reply: gitFailedReply(sofar),
+          reply: gitFailedReply(sofar, e),
           modelCalls: calls - 1,
           outputTokens: outputTokens,
           usage: usage,
@@ -6726,6 +6801,13 @@ async function runProGitChat(env, proModel, repos, messages, options) {
     botUsageAdd(usage, r.usage);
     var thought = proMessageReasoning(msg);
     if (thought) progress({ kind: "thinking", text: truncateText(thought, 600) });
+    if (r.outCredits) {
+      if (proMessageText(msg).trim()) {
+        sofar = proMessageText(msg);
+        convo.push({ role: "assistant", content: sofar });
+      }
+      return await outOfCredits(r.outCredits);
+    }
     var askedCalls = toolCallsUnique(convo, msg && Array.isArray(msg.tool_calls) ? msg.tool_calls.slice(0, TOOL_CALLS_SEEN_MAX) : [], calls);
     var toolCalls = askedCalls.slice(0, BOT_GIT_MAX_TOOLS_PER_TURN);
     var droppedCalls = askedCalls.slice(BOT_GIT_MAX_TOOLS_PER_TURN);
@@ -7043,7 +7125,7 @@ async function gitRevertOne(cfg, mark, strict) {
   return { status: 200, body: Object.assign({ restored: putBack, deleted: removed, failed: failed }, kept) };
 }
 
-async function gitRevertAction(body) {
+async function gitRevertAction(body, context) {
   var b = body && typeof body === "object" ? body : {};
   if (Array.isArray(b.marks)) {
     if (!b.marks.length || b.marks.length > BOT_REVERT_MAX_MARKS) {
@@ -7063,7 +7145,7 @@ async function gitRevertAction(body) {
       try {
         one = await gitRevertOne(cfg, mark, true);
       } catch (e) {
-        one = { status: 502, body: { error: botFailText("The forge could not be reached.", "pm-revert", e) } };
+        one = { status: 502, body: { error: botFailText("The forge could not be reached.", "pm-revert", e, context) } };
       }
       results.push(Object.assign(named, one.status === 200 ? one.body : { error: one.body.error }));
     }
@@ -7317,7 +7399,7 @@ async function gitBranchAction(cfg, body, now, who) {
       return { status: 502, body: { error: "The branch could not be deleted (" + del.error + ")." } };
     }
   } catch (e) {
-    return { status: 502, body: { error: botFailText("The forge could not be reached.", "git-branch", e) } };
+    return { status: 502, body: { error: botFailText("The forge could not be reached.", "git-branch", e, who && who.context) } };
   }
   return { status: 400, body: { error: "Unknown branch action." } };
 }
@@ -7375,7 +7457,7 @@ async function runPmConnectors(context, proModel, messages, ghConfig, runOpts) {
     stalledReply: ghConfig ? gitStalledReply(ghConfig) : null,
     monitor: monitor,
     deps: {
-      proGatewayChat: botRunChat(runOpts), proRateLimited: proRateLimited, proTransient: proTransient, proFailLine: proFailLine, usageTier: botUsageTier, proContextOver: proContextOver,
+      proGatewayChat: botRunChat(runOpts), proRateLimited: proRateLimited, proTransient: proTransient, proFailLine: proFailLine, proFailNote: proFailNote, usageTier: botUsageTier, proContextOver: proContextOver,
       proMessageReasoning: proMessageReasoning, proMessageWithThinking: proMessageWithThinking,
       proMessageText: proMessageText, botUsageZero: botUsageZero, botUsageAdd: botUsageAdd
     }
@@ -7453,9 +7535,10 @@ function gitCheckpointReply(sofar) {
   return text || BOT_GIT_CHECKPOINT_TEXT;
 }
 
-function gitFailedReply(sofar) {
+function gitFailedReply(sofar, e) {
   var text = String(sofar || "").trim();
-  return text ? text + "\n\n_" + BOT_RUN_FAILED_NOTE + "_" : BOT_RUN_FAILED_NOTE;
+  var note = proFailNote(BOT_RUN_FAILED_NOTE, e);
+  return text ? text + "\n\n_" + note + "_" : note;
 }
 
 function gitStalledReply(all) {
@@ -8113,16 +8196,45 @@ function botContextStep(model, usage) {
   return limit > 0 ? { kind: "context", tokens: Math.round(tokens), limit: Math.round(limit) } : { kind: "context", tokens: Math.round(tokens) };
 }
 
+var BOT_OUT_CREDITS_THINKING = {
+  balance: "Your balance ran out while the model was still thinking, so there is no answer yet and you need more Pro credits for this one. Once you have them, ask again.",
+  cap: "The model reached the spending cap this chat sets for one reply while it was still thinking, so there is no answer yet. Raise the cap in this chat's Spending caps, then ask again.",
+  budget: "The model used the credits this task may carry on with while it was still thinking, so there is no answer yet."
+};
+var BOT_OUT_CREDITS_CUT = {
+  balance: "I stopped here because your balance does not cover the rest of this reply, so you need more Pro credits to go on. Once you have them, say continue and I pick up from here.",
+  cap: "I stopped here to stay inside the spending cap this chat sets for one reply. Say continue and I pick up from here.",
+  budget: "I stopped here because this task has used the credits you let it carry on with. Say continue and I pick up from here."
+};
+
 function botRunChat(runOpts) {
   var ctl = runOpts && runOpts.run;
   var progress = runOpts && typeof runOpts.progress === "function" ? runOpts.progress : null;
-  if (!ctl && !progress) return proGatewayChat;
+  var outRoom = runOpts && typeof runOpts.outRoom === "function" ? runOpts.outRoom : null;
+  if (!ctl && !progress && !outRoom) return proGatewayChat;
   var told = 0;
+  var used = botUsageZero();
   return async function (env, model, messages, maxTokens, tools, watch) {
     if (ctl && ctl.stopped()) throw botStopError();
     var sent = ctl ? await ctl.inject(messages) : messages;
     if (ctl && ctl.stopped()) throw botStopError();
-    var got = await proGatewayChat(env, model, sent, maxTokens, tools, watch);
+    var room = outRoom && maxTokens === model.maxTokens ? outRoom(model, sent, tools, used) : null;
+    var got;
+    try {
+      got = await proGatewayChat(env, model, sent, room ? room.tokens : maxTokens, tools, watch);
+    } catch (e) {
+      if (e && typeof e === "object") {
+        if (e.outOfRoom && room && room.credits) {
+          e.outCredits = room.credits;
+          e.message = BOT_OUT_CREDITS_THINKING[room.credits] || BOT_OUT_CREDITS_THINKING.balance;
+        }
+        if (e.usage) botUsageAdd(used, botUsageTier(model, e.usage));
+      }
+      throw e;
+    }
+    if (got && got.cut && room && room.credits) got.outCredits = room.credits;
+    runOpts.outCredits = (got && got.outCredits) || "";
+    if (got && got.usage) botUsageAdd(used, botUsageTier(model, got.usage));
     var step = progress ? botContextStep(model, got && got.usage) : null;
     if (step && (!told || Math.abs(step.tokens - told) >= Math.max(BOT_CONTEXT_STEP_MIN, (step.limit || 0) * 0.01))) {
       told = step.tokens;
@@ -9161,6 +9273,7 @@ function botStreamCut(err, chars, usage, complete) {
 async function botCollectChatStream(body, onText, onDelta) {
   var text = "";
   var reasoning = "";
+  var finish = "";
   var usage = null;
   var failure = null;
   var watch = botStreamWatch(onText, onDelta);
@@ -9175,6 +9288,7 @@ async function botCollectChatStream(body, onText, onDelta) {
       if (obj.usage && typeof obj.usage === "object") usage = obj.usage;
       var piece = "";
       var choice = Array.isArray(obj.choices) ? obj.choices[0] : null;
+      if (choice && typeof choice.finish_reason === "string" && choice.finish_reason) finish = choice.finish_reason;
       var delta = choice && (choice.delta || choice.message);
       if (delta && typeof delta.content === "string") piece = delta.content;
       else if (typeof obj.response === "string") piece = obj.response;
@@ -9196,7 +9310,9 @@ async function botCollectChatStream(body, onText, onDelta) {
   }
   if (failure) throw botStreamCut(failure, text.length + reasoning.length, usage);
   if (watch.gone) throw botStreamCut(watch.gone, text.length + reasoning.length, usage, finished && !!usage);
-  return { text: text, reasoning: reasoning, usage: usage };
+  var out = { text: text, reasoning: reasoning, usage: usage };
+  if (finish === "length") out.finish = finish;
+  return out;
 }
 
 async function botCollectAnthropicStream(body, onText, onDelta, idleMs) {
@@ -9207,6 +9323,7 @@ async function botCollectAnthropicStream(body, onText, onDelta, idleMs) {
   var useChars = 0;
   var usage = {};
   var stop = null;
+  var stopDetails = null;
   var model = "";
   var failure = null;
   var watch = botStreamWatch(onText, onDelta);
@@ -9249,6 +9366,7 @@ async function botCollectAnthropicStream(body, onText, onDelta, idleMs) {
     }
     if (type === "message_delta") {
       if (obj.delta && obj.delta.stop_reason) stop = obj.delta.stop_reason;
+      if (obj.delta && obj.delta.stop_details && typeof obj.delta.stop_details === "object") stopDetails = obj.delta.stop_details;
       if (obj.usage) Object.assign(usage, obj.usage);
     }
   }, watch.deadline, idleMs);
@@ -9272,6 +9390,7 @@ async function botCollectAnthropicStream(body, onText, onDelta, idleMs) {
     content.push({ type: "tool_use", id: uses[ui].id, name: uses[ui].name, input: parsed });
   }
   var out = { content: content, usage: usage, stop_reason: stop };
+  if (stopDetails) out.stop_details = stopDetails;
   if (model) out.model = model;
   return out;
 }
@@ -10420,8 +10539,12 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
       return { reply: one.text, modelCalls: 1, outputTokens: one.outputTokens,
         usage: one.usage };
     });
+    var wrappedReply = sanitizeBotResponse(wrapped.reply, true);
+    if (runOpts.outCredits && String(wrappedReply || "").trim()) {
+      wrappedReply = wrappedReply.trim() + "\n\n_" + (BOT_OUT_CREDITS_CUT[runOpts.outCredits] || BOT_OUT_CREDITS_CUT.balance) + "_";
+    }
     return {
-      reply: sanitizeBotResponse(wrapped.reply, true),
+      reply: wrappedReply,
       taskType: taskType,
       sources: pmCitations,
       modelCalls: wrapped.modelCalls,
@@ -11196,7 +11319,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       said = String((heard && (heard.text || heard.transcription ||
         (heard.result && heard.result.text))) || "").trim();
     } catch (e) {
-      return json({ error: botFailText("Transcription failed: the speech service could not process that clip. Please try again.", "transcribe", e) }, 502);
+      return json({ error: botFailText("Transcription failed: the speech service could not process that clip. Please try again.", "transcribe", e, context, BOT_TRANSCRIBE_MODEL) }, 502);
     }
     var heardSeconds = Number(heard && heard.transcription_info && heard.transcription_info.duration);
     if (Number.isFinite(heardSeconds) && heardSeconds > BOT_TRANSCRIBE_MAX_SECONDS + BOT_TRANSCRIBE_GRACE_SECONDS) {
@@ -11211,7 +11334,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
 
   // A revert, not a rewrite: each path is committed as it was at the base commit; free.
   if (body.action === "pm-revert") {
-    var reverted = await gitRevertAction(body);
+    var reverted = await gitRevertAction(body, context);
     return json(reverted.body, reverted.status);
   }
 
@@ -11229,7 +11352,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     var branchCfg = parseGitConfig(body.git);
     if (!branchCfg) return json({ error: gitConfigRefused(body) || "That repository is not connected." }, 400);
     if (!branchCfg.allowWrites) return json({ error: "Writes are off for that repository." }, 400);
-    var branchDid = await gitBranchAction(branchCfg, body, Date.now(), { env: env, pubkey: String(userPubkey).toLowerCase() });
+    var branchDid = await gitBranchAction(branchCfg, body, Date.now(), { env: env, pubkey: String(userPubkey).toLowerCase(), context: context });
     return json(branchDid.body, branchDid.status);
   }
 
@@ -11554,7 +11677,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       if (proHeldGuard || maxCost != null) {
         if (maxCost != null) {
           var capNo = capRefusal(capFirst + capSurcharge, maxCost, true, capWhere);
-          if (capNo && !teamAsked) return json(capNo);
+          if (capNo && !teamAsked) return json(botKeepPoint(body, capNo));
         }
         var capModel = proModel;
         capGuardFor = function () {
@@ -11581,7 +11704,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       }
       var recallAffordable = false;
       if (!researchAsked && !teamAsked && body.compact !== true && (proRecord.balance || 0) < proRequired) {
-        return json(botProShort(proModel, proRequired, proRecord.balance || 0, agentTask, !!ghConfig, proSized.start, (typeof body.resume === "string" && !!body.resume) || !!(leg && leg.bg)));
+        return json(botKeepPoint(body, botProShort(proModel, proRequired, proRecord.balance || 0, agentTask, !!ghConfig, proSized.start, (typeof body.resume === "string" && !!body.resume) || !!(leg && leg.bg))));
       }
       if (researchAsked && !body.resume && !teamAsked) {
         var researchUpFront = botResearchEstimate(proModel, await botBtcPrice());
@@ -11655,6 +11778,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       try { context._botTurnRelease = fn; } catch (e) { }
     };
     var holdId = null;
+    var holdFree = null;
     var holdExtra = [];
     var holdGrown = 0;
     var holdDropExtra = async function () {
@@ -12342,7 +12466,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
           try {
             mediaPlan = await botVideoPlan(env, media.prompt, proVideo, refImages.length ? refImages[0] : "", media.res);
           } catch (e) {
-            return await turnFail({ error: botFailText("Nymbot error: the media could not be generated, and nothing was charged. Please try again.", "media", e) }, 500);
+            return await turnFail({ error: botFailText("Nymbot error: the media could not be generated, and nothing was charged. Please try again.", "media", e, context, mediaPriceModel && mediaPriceModel.id) }, 500);
           }
           mediaOpts = { body: mediaPlan.body, seconds: mediaPlan.seconds };
         } else if (media.kind === "image") {
@@ -12397,7 +12521,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         }
       } catch (e) {
         if (!(e && e.billed)) {
-          return await turnFail({ error: botFailText("Nymbot error: the media could not be generated, and nothing was charged. Please try again.", "media", e) }, 500);
+          return await turnFail({ error: botFailText("Nymbot error: the media could not be generated, and nothing was charged. Please try again.", "media", e, context, mediaPriceModel && mediaPriceModel.id) }, 500);
         }
         mediaUrl = String(e.message || "The provider accepted the request but nothing came back to deliver. It was charged, since the provider bills it.");
       }
@@ -12888,6 +13012,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       }));
       if (held && held.ok) {
         holdId = holdTry;
+        holdFree = Math.max(0, (Number(held.balance) || 0) - (Number(held.held) || 0) + holdAmount);
       } else if (held && held.rateLimited) {
         return await turnFailResumable({ error: "Slow down \u2014 too many messages. Try again in a minute." }, 429);
       } else if (!held || !held._noLedger) {
@@ -12906,6 +13031,19 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
 
 
     var turnGuard = capGuardFor ? capGuardFor() : null;
+    var outRoom = null;
+    if (proModel && !teamRun && !researchRun) {
+      var outBudget = capBudgetMilli(body);
+      var outOwn = (holdFree != null ? holdFree : Math.max(0, Number(proRecord.balance) || 0)) * BOT_MILLI_PER_CREDIT;
+      var outCap = maxCost != null ? capMilli(maxCost) : Infinity;
+      var outMilli = Math.min(outOwn, outCap, outBudget != null ? outBudget : Infinity);
+      outRoom = proOutRoom({
+        leg: !!leg,
+        why: outMilli === outOwn ? "balance" : (outMilli === outCap ? "cap" : "budget"),
+        btcUsd: capBtc,
+        milli: function () { return outMilli - capSurcharge - (turnGuard && typeof turnGuard.spent === "function" ? turnGuard.spent() : 0); }
+      });
+    }
     if (turnGuard && typeof turnGuard.growWith === "function" && holdId && proModel && !teamRun && !researchRun) {
       turnGuard.growWith(async function (needMilli) {
         var needCredits = Math.max(1, Math.ceil(needMilli / BOT_MILLI_PER_CREDIT));
@@ -13010,6 +13148,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         inApp: isStandaloneNymbot(context.request, env),
         followUps: wantsFollowUps,
         capGuard: turnGuard,
+        outRoom: outRoom,
         research: researchRun,
         researchBudget: researchBudget,
         team: teamRun,
@@ -13033,7 +13172,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       });
     } catch (e) {
       if (!(e && e.botStopped) && !(runCtl && runCtl.cancel)) {
-        return await turnFailSpent(e, { error: botFailText("Nymbot error: something went wrong while answering. Please try again.", "chat", e) }, 500);
+        return await turnFailSpent(e, { error: botFailText("Nymbot error: something went wrong while answering. Please try again.", "chat", e, context, proModel && proModel.id) }, 500);
       }
       chatResult = botStoppedResult(e);
     }
@@ -14140,7 +14279,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     try {
       first = await botPrwReader(cfg)(prwPaths(seed).pull, "");
     } catch (e) {
-      return json({ error: botFailText("The forge could not be reached.", "pr-watch", e) }, 502);
+      return json({ error: botFailText("The forge could not be reached.", "pr-watch", e, context) }, 502);
     }
     if (first.status === 401 || first.status === 403) {
       var lim = prwRateWait(first, Date.now());
@@ -17151,7 +17290,7 @@ async function handleAsk(question, context, conversation, channelMessages, activ
     if (reply.trim()) return reply;
     return "(Nymbot returned an empty response)";
   } catch (e) {
-    return botFailText("Nymbot error: something went wrong on our side. Please try again.", "command", e);
+    return botFailText("Nymbot error: something went wrong on our side. Please try again.", "command", e, context);
   }
 }
 
@@ -17197,7 +17336,7 @@ async function handleSummarize(context, channelMessages, geohash) {
     }
     return "(Nymbot returned an empty response)";
   } catch (e) {
-    return botFailText("Nymbot error: something went wrong on our side. Please try again.", "command", e);
+    return botFailText("Nymbot error: something went wrong on our side. Please try again.", "command", e, context);
   }
 }
 
@@ -17723,7 +17862,7 @@ async function handleTrivia(args, context) {
     }
     return "Couldn't generate a trivia question — try again!";
   } catch (e) {
-    return botFailText("Nymbot error: something went wrong on our side. Please try again.", "command", e);
+    return botFailText("Nymbot error: something went wrong on our side. Please try again.", "command", e, context);
   }
 }
 
@@ -17746,7 +17885,7 @@ async function handleJoke(context) {
     }
     return "\u{1F602} I tried to think of a joke but my circuits got crossed. Try again!";
   } catch (e) {
-    return botFailText("Nymbot error: something went wrong on our side. Please try again.", "command", e);
+    return botFailText("Nymbot error: something went wrong on our side. Please try again.", "command", e, context);
   }
 }
 
@@ -17778,7 +17917,7 @@ async function handleRiddle(context) {
     }
     return "Couldn't generate a riddle — try again!";
   } catch (e) {
-    return botFailText("Nymbot error: something went wrong on our side. Please try again.", "command", e);
+    return botFailText("Nymbot error: something went wrong on our side. Please try again.", "command", e, context);
   }
 }
 
@@ -18654,6 +18793,9 @@ export {
   botClassify,
   botStandardRun,
   botOutCeiling,
+  botOutMost,
+  proOutRoom,
+  botRunChat,
   botWatchesVideo,
   botWebReserveTokens,
   botUsageZero,

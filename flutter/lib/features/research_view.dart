@@ -47,10 +47,6 @@ class ResearchProgress extends StatelessWidget {
       child: Container(
         key: const ValueKey('research-progress'),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          color: theme.dividerColor,
-          borderRadius: BorderRadius.circular(NymRadius.xl),
-        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,

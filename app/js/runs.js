@@ -98,7 +98,30 @@
 
     function others(ui) {
         const mine = localRunIds(ui);
-        return remote.filter(r => !mine.has(r.replyTo));
+        return streamed(remote).filter(r => !mine.has(r.replyTo));
+    }
+
+    function streamed(list) {
+        const Live = window.NymbotLive;
+        const views = Live ? Live.runs() : [];
+        if (!views.length) return list;
+        const byId = new Map(list.map(r => [r.replyTo, r]));
+        for (const v of views) {
+            const seen = byId.get(v.run) || {
+                replyTo: v.run, thread: v.thread, kind: v.team ? 'team' : v.research ? 'research' : 'chat',
+                label: '', state: 'running', updatedAt: v.at, sealed: null
+            };
+            const plan = Chat() && Chat().planOf ? Chat().planOf(v.plan) : null;
+            byId.set(v.run, Object.assign({}, seen, {
+                progress: v.label || seen.progress || '',
+                plan: plan && plan.length ? plan : seen.plan || null,
+                branches: window.NymbotGitRun ? window.NymbotGitRun.branchSteps(v.branches) : [],
+                background: v.background,
+                startedAt: v.startedAt || seen.startedAt || 0,
+                stream: v
+            }));
+        }
+        return [...byId.values()];
     }
 
     function endedHere(r) {
@@ -308,6 +331,7 @@
             render(ui, side);
             reconcile(ui);
             checkSteers(ui).catch(() => { });
+            pickUp(ui);
             return remote;
         })();
         try { return await polling; } finally { polling = null; }
@@ -468,8 +492,14 @@
         idleTimer = setTimeout(tick, idleDelay);
     }
 
+    function pickUp(ui) {
+        const B = window.NymbotBackground;
+        if (B && B.pickUp) B.pickUp(ui);
+    }
+
     function chatOpened(ui, fromAnon) {
         if (typeof ui.mountRemoteCards === 'function') ui.mountRemoteCards();
+        setTimeout(() => pickUp(ui), 0);
         idleWatch(ui);
         if (document.visibilityState === 'hidden') return;
         if (fromAnon || Date.now() - lastPoll < api.CHAT_OPEN_MS) {
@@ -589,7 +619,7 @@
     }
 
     async function stopRemote(ui, runId) {
-        const r = remote.find(x => x.replyTo === runId);
+        const r = others(ui).find(x => x.replyTo === runId);
         const conv = r ? convForThread(r.thread) : null;
         const same = !!(r && conv && !!r.anon === !!conv.anon);
         remote = remote.filter(x => x.replyTo !== runId);
@@ -680,7 +710,8 @@
     }
 
     async function steerRemote(ui, runId) {
-        const r = remote.find(x => x.replyTo === runId);
+        if (!remote.some(x => x.replyTo === runId)) await poll(ui).catch(() => { });
+        const r = others(ui).find(x => x.replyTo === runId);
         const conv = r ? convForThread(r.thread) : null;
         if (r && r.anon && !conv) return;
         const text = await askSteer(ui);

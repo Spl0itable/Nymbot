@@ -74,6 +74,7 @@ const SHELL = [
     '/app/js/transcripts.js',
     '/app/js/tasks.js',
     '/app/js/runs.js',
+    '/app/js/live.js',
     '/app/js/background.js',
     '/app/js/ask.js',
     '/app/js/plan.js',
