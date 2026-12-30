@@ -2823,6 +2823,7 @@ function proErrorDetail(data) {
 }
 
 async function proHttpChat(url, headers, body, draft, shape, stopAt, waitMs) {
+  var askedAt = Date.now();
   if (stopAt && Date.now() >= stopAt) throw proLegTimeUp();
   if (!/^https:\/\/api\.cloudflare\.com\//.test(String(url))) headers = Object.assign({}, headers, { "cf-aig-collect-log": "false" });
   var streaming = !!(body && body.stream === true);
@@ -2897,6 +2898,7 @@ async function proHttpChat(url, headers, body, draft, shape, stopAt, waitMs) {
     if (hinted != null) err.retryAfterMs = hinted;
     // Tells the runner whether another route could still answer or a retry would repeat the rejection.
     err.httpStatus = res.status;
+    err.afterMs = Date.now() - askedAt;
     throw err;
   }
   return proCheckedMessage(data);
@@ -2910,6 +2912,30 @@ function proTransient(e) {
   return typeof e.httpStatus === "number" && e.httpStatus >= 500;
 }
 
+var PRO_RETRY = { waitsMs: [2000, 8000, 20000, 30000] };
+var PRO_ROUTE_SLOW_COOLDOWN_MS = 5 * 60 * 1000;
+
+function proSlowStatus(status) {
+  return status === 502 || status === 504 || status === 522 || status === 524;
+}
+
+function proRetryIn(e, tried) {
+  if (!proTransient(e)) return -1;
+  if (e.timedOut) return tried < 1 ? 0 : -1;
+  if (e.streamed && tried >= 2) return -1;
+  return tried < PRO_RETRY.waitsMs.length ? PRO_RETRY.waitsMs[tried] : -1;
+}
+
+function proRetryLighter(e, tried) {
+  return !!e && (e.timedOut === true || (proSlowStatus(Number(e.httpStatus)) && tried > 0));
+}
+
+var PRO_LIGHTER = {
+  params: function (shape, step) {
+    return shape === "chat" && /^google\/gemini-/i.test(String((step && step.model) || "")) ? { reasoning_effort: "low" } : null;
+  }
+};
+
 function proContextOver(e) {
   if (!e || typeof e !== "object" || e.botStopped || e.clientGone || e.holdLost) return false;
   var text = String(e.message || "");
@@ -2919,7 +2945,7 @@ function proContextOver(e) {
 }
 
 function proFailLine(label, e) {
-  return botLogLine(label, e) + (e && e.timedOut ? " timed out" : "") + (e && e.streamed ? " stream cut" : "") +
+  return botLogLine(label, e) + (e && e.afterMs >= 1000 ? " after " + Math.round(e.afterMs / 1000) + " s" : "") + (e && e.timedOut ? " timed out" : "") + (e && e.streamed ? " stream cut" : "") +
     (e && e.network ? " network" : "") + (e && e.outOfRoom ? " output limit reached before any answer" : "") +
     (e && e.refusal ? " refused" + (e.refusalCategory ? " (" + e.refusalCategory + ")" : "") : "") +
     (e && e.routes ? " routes " + e.routes : "");
@@ -2937,7 +2963,10 @@ function proFailReason(e) {
   if (e.timedOut) return "the model took too long to answer";
   if (e.streamed) return "the model's reply was cut off part-way";
   if (e.network) return "the connection to the AI gateway was lost";
-  if (Number(e.httpStatus) > 0) return "the AI gateway answered with HTTP " + Number(e.httpStatus);
+  if (Number(e.httpStatus) > 0) {
+    return "the AI gateway answered with HTTP " + Number(e.httpStatus) +
+      (proSlowStatus(Number(e.httpStatus)) && e.afterMs >= 10000 ? " after waiting " + Math.round(e.afterMs / 1000) + " seconds for the model" : "");
+  }
   return "";
 }
 
@@ -3349,6 +3378,9 @@ async function proAttemptOnce(env, step, messages, maxTokens, tools, draft, cach
       lastErr = e;
       if (e && (e.httpStatus === 401 || e.httpStatus === 403) && endpoints.length > 1) {
         proRouteDownUntil[endpoints[i].url] = Date.now() + PRO_ROUTE_AUTH_COOLDOWN_MS;
+      }
+      if (e && proSlowStatus(e.httpStatus) && endpoints.length > 1) {
+        proRouteDownUntil[endpoints[i].url] = Date.now() + PRO_ROUTE_SLOW_COOLDOWN_MS;
       }
       if (e && e.streamEmpty) throw proUsageCarry(e, spent);
       if (draft && draft.committed) throw proUsageCarry(e, spent);
@@ -6745,6 +6777,8 @@ async function runProGitChat(env, proModel, repos, messages, options) {
   var lastUsage = null;
   var gitChat = typeof opts.chat === "function" ? opts.chat : proGatewayChat;
   var retried = 0;
+  var retries = 0;
+  var lighter = null;
   var outOfCredits = function (why) {
     return finish({
       reply: capStoppedReply(sofar, why, opts.capGuard ? opts.capGuard.where : undefined),
@@ -6808,7 +6842,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
     convo = gitCompactWhenFull(convo, { maxChars: fitChars });
     var r;
     try {
-      r = await gitChat(env, proModel, convo, proModel.maxTokens, tools);
+      r = await gitChat(env, proModel, convo, proModel.maxTokens, tools, retried === calls ? lighter : null);
     } catch (e) {
       if (e && e.botStopped) {
         return {
@@ -6843,11 +6877,16 @@ async function runProGitChat(env, proModel, repos, messages, options) {
           convo: gitParkable(convo)
         });
       }
-      if (retried !== calls && proTransient(e)) {
+      if (retried !== calls) { retries = 0; lighter = null; }
+      var retryIn = proRetryIn(e, retries);
+      if (retryIn >= 0) {
+        if (proRetryLighter(e, retries)) lighter = PRO_LIGHTER;
         retried = calls;
+        retries++;
         botUsageAdd(usage, e.usage);
         if (e.usage) outputTokens += Number(e.usage.out) || 0;
         calls--;
+        if (retryIn) await proWait(retryIn);
         continue;
       }
       if (calls < 2 && !priorCalls) {
@@ -7543,7 +7582,7 @@ async function runPmConnectors(context, proModel, messages, ghConfig, runOpts) {
     stalledReply: ghConfig ? gitStalledReply(ghConfig) : null,
     monitor: monitor,
     deps: {
-      proGatewayChat: botRunChat(runOpts), proRateLimited: proRateLimited, proTransient: proTransient, proFailLine: proFailLine, proFailNote: proFailNote, usageTier: botUsageTier, proContextOver: proContextOver,
+      proGatewayChat: botRunChat(runOpts), proRateLimited: proRateLimited, proRetryIn: proRetryIn, proRetryLighter: proRetryLighter, proLighter: PRO_LIGHTER, proWait: proWait, proFailLine: proFailLine, proFailNote: proFailNote, usageTier: botUsageTier, proContextOver: proContextOver,
       proMessageReasoning: proMessageReasoning, proMessageWithThinking: proMessageWithThinking,
       proMessageText: proMessageText, botUsageZero: botUsageZero, botUsageAdd: botUsageAdd
     }
@@ -18938,6 +18977,7 @@ export {
   proOutRoom,
   proOutLower,
   botStepBy,
+  PRO_RETRY,
   proOutSeen,
   botRunChat,
   botWatchesVideo,

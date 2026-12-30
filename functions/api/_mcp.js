@@ -878,6 +878,8 @@ export async function runMcpToolLoop(ctx) {
 
   var lastUsage = null;
   var retried = 0;
+  var retries = 0;
+  var lighter = null;
   var shrunk = 0;
   var outOfCredits = function (why) {
     return done({ reply: capStoppedReply(sofar, why, guard ? guard.where : undefined), truncated: true, capStopped: true, capReason: why, convo: convo });
@@ -898,7 +900,7 @@ export async function runMcpToolLoop(ctx) {
       model: ctx.proModel.label || ctx.proModel.model || "" });
     var r;
     try {
-      r = await d.proGatewayChat(ctx.env, ctx.proModel, convo, ctx.proModel.maxTokens, tools);
+      r = await d.proGatewayChat(ctx.env, ctx.proModel, convo, ctx.proModel.maxTokens, tools, retried === calls ? lighter : null);
     } catch (e) {
       if (e && e.botStopped) {
         calls--;
@@ -923,11 +925,16 @@ export async function runMcpToolLoop(ctx) {
         if (e.usage) outputTokens += Number(e.usage.out) || 0;
         return done({ reply: String(sofar || "").trim() || MCP_CHECKPOINT_NOTE, truncated: true, checkpointed: true, convo: convo });
       }
-      if (retried !== calls && typeof d.proTransient === "function" && d.proTransient(e)) {
+      if (retried !== calls) { retries = 0; lighter = null; }
+      var retryIn = typeof d.proRetryIn === "function" ? d.proRetryIn(e, retries) : -1;
+      if (retryIn >= 0) {
+        if (d.proRetryLighter(e, retries)) lighter = d.proLighter;
         retried = calls;
+        retries++;
         calls--;
         d.botUsageAdd(usage, e.usage);
         if (e.usage) outputTokens += Number(e.usage.out) || 0;
+        if (retryIn) await d.proWait(retryIn);
         continue;
       }
       if (calls < 2 && !priorCalls) throw e;
