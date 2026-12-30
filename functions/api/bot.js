@@ -4221,7 +4221,7 @@ function gitCanonicalHost(raw) {
   var u;
   try { u = new URL("https://" + h); } catch (e) { return ""; }
   if (u.username || u.password || u.pathname !== "/" || u.search || u.hash) return "";
-  if (u.port && (Number(u.port) < 1 || Number(u.port) > 65535)) return "";
+  if (u.port && u.port !== "443" && u.port !== "8443") return "";
   var hostname = u.hostname.toLowerCase().replace(/\.+$/, "");
   if (!hostname) return "";
   return u.port ? hostname + ":" + u.port : hostname;
@@ -4229,12 +4229,12 @@ function gitCanonicalHost(raw) {
 
 function gitHostBlocked(host) {
   var m = /^(.*?)(?::(\d{1,5}))?$/.exec(String(host || "").trim().toLowerCase());
-  if (m[2] != null && (Number(m[2]) < 1 || Number(m[2]) > 65535)) return true;
-  if (mcpHostBlocked(m[1]) !== "") return true;
+  if (m[2] != null && m[2] !== "443" && m[2] !== "8443") return true;
+  if (mcpHostBlocked(m[1]) !== "" || botHostUnder(m[1].replace(/\.+$/, ""), BOT_OWN_DOMAINS)) return true;
   var c = gitCanonicalHost(host);
   if (!c) return true;
   var cm = /^(.*?)(?::(\d{1,5}))?$/.exec(c);
-  return mcpHostBlocked(cm[1]) !== "";
+  return mcpHostBlocked(cm[1]) !== "" || botHostUnder(cm[1], BOT_OWN_DOMAINS);
 }
 
 function gitConfigRefused(body) {
@@ -17157,9 +17157,13 @@ function botHostUnder(host, list) {
 function isPrivateHostUrl(raw) {
   var u;
   try { u = new URL(raw); } catch (e) { return true; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return true;
+  if (u.username || u.password) return true;
+  if (u.port && u.port !== "80" && u.port !== "443" && u.port !== "8443") return true;
   var host = u.hostname.toLowerCase().replace(/\.+$/, "");
   if (!host) return true;
-  if (mcpHostBlocked(host) !== "") return true;
+  var bare = host.charAt(0) === "[" ? host.slice(1, -1) : host;
+  if (mcpHostBlocked(bare) !== "") return true;
   if (botHostUnder(host, BOT_OWN_DOMAINS)) return !botPublicDocsUrl(u, host);
   return false;
 }

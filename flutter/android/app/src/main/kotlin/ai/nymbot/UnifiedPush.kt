@@ -5,16 +5,24 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.Uri
 import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyFactory
+import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.interfaces.ECPrivateKey
 import java.security.interfaces.ECPublicKey
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 object UnifiedPush {
     const val ACTION_REGISTER = "org.unifiedpush.android.distributor.REGISTER"
@@ -38,6 +46,106 @@ object UnifiedPush {
     private const val PUSHED_MAX = 100
     private val PR_STATES = setOf("ci-failed", "review", "pr")
     private const val B64 = Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+    private const val KEYSTORE_ALIAS = "nymbot_unifiedpush_secret"
+    private const val SEAL_PREFIX = "enc1:"
+    private val REBIND_DOMAINS = listOf(
+        "nip.io", "sslip.io", "xip.io", "nip.direct", "traefik.me", "backname.io",
+        "localtest.me", "lvh.me", "vcap.me", "lacolhost.com", "localho.st",
+        "1u.ms", "rbndr.us", "rebind.it", "rebind.network",
+    )
+
+    private fun storeKey(): SecretKey? = try {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey) ?: run {
+            val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            gen.init(
+                KeyGenParameterSpec.Builder(
+                    KEYSTORE_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build(),
+            )
+            gen.generateKey()
+        }
+    } catch (t: Throwable) {
+        null
+    }
+
+    private fun sealSecret(plain: String): String {
+        val key = storeKey() ?: return plain
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val enc = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+            SEAL_PREFIX + Base64.encodeToString(cipher.iv + enc, B64)
+        } catch (t: Throwable) {
+            plain
+        }
+    }
+
+    private fun openSecret(stored: String?): String? {
+        if (stored == null) return null
+        if (!stored.startsWith(SEAL_PREFIX)) return stored
+        val key = storeKey() ?: return null
+        return try {
+            val raw = Base64.decode(stored.substring(SEAL_PREFIX.length), B64)
+            if (raw.size <= 12) return null
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, raw, 0, 12))
+            String(cipher.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
+    private fun readSecret(store: SharedPreferences, name: String): String? {
+        val raw = store.getString(name, null) ?: return null
+        val plain = openSecret(raw) ?: return null
+        if (!raw.startsWith(SEAL_PREFIX)) {
+            val sealed = sealSecret(plain)
+            if (sealed.startsWith(SEAL_PREFIX)) {
+                store.edit().putString(name, sealed).apply()
+            }
+        }
+        return plain
+    }
+
+    private fun validEndpoint(raw: String?): String? {
+        val s = raw?.trim() ?: return null
+        if (s.isEmpty() || s.length > 800 || s.any { it.isWhitespace() || it == '"' || it == '\\' }) return null
+        val uri = try {
+            Uri.parse(s)
+        } catch (t: Throwable) {
+            return null
+        }
+        if (uri.scheme?.lowercase() != "https" || !uri.userInfo.isNullOrEmpty()) return null
+        if (uri.port != -1 && uri.port != 443) return null
+        val host = uri.host?.lowercase()?.trimEnd('.') ?: return null
+        if (host.isEmpty() || !host.contains('.') || host.startsWith('[') || host.contains(':')) return null
+        if (host == "localhost" ||
+            host.endsWith(".localhost") ||
+            host.endsWith(".local") ||
+            host.endsWith(".internal") ||
+            host.endsWith(".lan") ||
+            REBIND_DOMAINS.any { host == it || host.endsWith(".$it") }
+        ) {
+            return null
+        }
+        val m = Regex("""^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$""").matchEntire(host)
+        if (m != null) {
+            val a = m.groupValues[1].toInt()
+            val b = m.groupValues[2].toInt()
+            if (a == 0 || a == 10 || a == 127 || a >= 224) return null
+            if (a == 169 && b == 254) return null
+            if (a == 172 && b in 16..31) return null
+            if (a == 192 && b == 168) return null
+            if (a == 100 && b in 64..127) return null
+        }
+        return s
+    }
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -70,9 +178,9 @@ object UnifiedPush {
 
     private fun ensureKeys(context: Context) {
         val store = prefs(context)
-        if (store.getString(KEY_PRIVATE, null) != null &&
+        if (readSecret(store, KEY_PRIVATE) != null &&
             store.getString(KEY_PUBLIC, null) != null &&
-            store.getString(KEY_AUTH, null) != null
+            readSecret(store, KEY_AUTH) != null
         ) {
             return
         }
@@ -80,9 +188,9 @@ object UnifiedPush {
         val auth = ByteArray(16)
         SecureRandom().nextBytes(auth)
         store.edit()
-            .putString(KEY_PRIVATE, Base64.encodeToString(pair.private.encoded, B64))
+            .putString(KEY_PRIVATE, sealSecret(Base64.encodeToString(pair.private.encoded, B64)))
             .putString(KEY_PUBLIC, Base64.encodeToString(WebPushDecrypt.rawPublic(pair.public as ECPublicKey), B64))
-            .putString(KEY_AUTH, Base64.encodeToString(auth, B64))
+            .putString(KEY_AUTH, sealSecret(Base64.encodeToString(auth, B64)))
             .commit()
     }
 
@@ -150,9 +258,9 @@ object UnifiedPush {
 
     fun state(context: Context): Map<String, String>? {
         val store = prefs(context)
-        val endpoint = store.getString(KEY_ENDPOINT, null) ?: return null
+        val endpoint = validEndpoint(store.getString(KEY_ENDPOINT, null)) ?: return null
         val pub = store.getString(KEY_PUBLIC, null) ?: return null
-        val auth = store.getString(KEY_AUTH, null) ?: return null
+        val auth = readSecret(store, KEY_AUTH) ?: return null
         return mapOf(
             "endpoint" to endpoint,
             "p256dh" to pub,
@@ -206,7 +314,8 @@ object UnifiedPush {
 
     fun endpoint(context: Context, endpoint: String?) {
         val edit = prefs(context).edit()
-        if (endpoint.isNullOrEmpty()) edit.remove(KEY_ENDPOINT) else edit.putString(KEY_ENDPOINT, endpoint)
+        val clean = validEndpoint(endpoint)
+        if (clean == null) edit.remove(KEY_ENDPOINT) else edit.putString(KEY_ENDPOINT, clean)
         edit.apply()
     }
 
@@ -227,9 +336,9 @@ object UnifiedPush {
 
     fun message(context: Context, body: ByteArray): Boolean {
         val store = prefs(context)
-        val own = store.getString(KEY_PRIVATE, null) ?: return false
+        val own = readSecret(store, KEY_PRIVATE) ?: return false
         val pub = store.getString(KEY_PUBLIC, null) ?: return false
-        val auth = store.getString(KEY_AUTH, null) ?: return false
+        val auth = readSecret(store, KEY_AUTH) ?: return false
         val plain = try {
             val key = KeyFactory.getInstance("EC")
                 .generatePrivate(PKCS8EncodedKeySpec(Base64.decode(own, B64))) as ECPrivateKey

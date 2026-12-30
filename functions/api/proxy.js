@@ -4,7 +4,7 @@ import { validateZapReceipt, nwcInvoicePaid, cacheRateTakeAll } from './_shared.
 import { clientOriginAllowed } from './_client.js';
 import { translateText, translateUiText, MAX_CHARS, PUBLIC_CACHE_TTL } from './_translate.js';
 import { handleShareBlob, handleShareDelete, handleSharePut } from './_share.js';
-import { mcpIpv6Blocked } from './_mcp.js';
+import { mcpHostBlocked, mcpIpv6Blocked } from './_mcp.js';
 import { botLogLine, noteError } from './_errors.js';
 
 const BROWSER_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
@@ -424,7 +424,7 @@ async function handleBlossomMirror(request, serverParam) {
   if (!body || typeof body.url !== 'string' || !body.url) {
     return jsonResponse({ error: 'Missing source url' }, 400);
   }
-  if (isPrivateUrl(body.url)) {
+  if (isPrivateUrl(body.url) || (hostNeedsDnsCheck(body.url) && await hostResolvesPrivate(new URL(body.url).hostname))) {
     return jsonResponse({ error: 'Blocked: private/local addresses not allowed' }, 403);
   }
 
@@ -1076,16 +1076,28 @@ function ipv6IsPrivate(host) {
   return false;
 }
 
+const PROXY_OWN_DOMAINS = ['nymbot.ai', 'nymbot.pages.dev', 'nymchat.app', 'nymchat.pages.dev'];
+const PROXY_ALLOWED_PORTS = new Set(['', '80', '443', '8443']);
+
+function isOwnProxyDomain(host) {
+  for (const d of PROXY_OWN_DOMAINS) {
+    if (host === d || host.endsWith('.' + d)) return true;
+  }
+  return false;
+}
+
 function isPrivateUrl(urlStr) {
   try {
     const parsed = new URL(urlStr);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return true;
     // Reject embedded credentials (userinfo@host smuggling).
     if (parsed.username || parsed.password) return true;
-    let host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    if (!PROXY_ALLOWED_PORTS.has(String(parsed.port || ''))) return true;
+    let host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
     if (!host) return true;
-    if (host === 'localhost' || host.endsWith('.localhost')) return true;
-    if (host.endsWith('.local') || host.endsWith('.internal')) return true;
+    if (isOwnProxyDomain(host)) return true;
+    const bare = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+    if (mcpHostBlocked(bare) !== '') return true;
     if (host.includes(':')) return ipv6IsPrivate(parsed.hostname.toLowerCase());
     const v = ipv4ToInt(host);
     if (v !== null) return ipv4IntIsPrivate(v);
@@ -1100,17 +1112,19 @@ const DNS_CACHE_TTL = 300000;
 const dnsPrivateCache = new Map(); // host -> { isPrivate, exp }
 
 async function hostResolvesPrivate(host) {
+  const clean = String(host || '').toLowerCase().replace(/\.+$/, '');
   const now = Date.now();
-  const cached = dnsPrivateCache.get(host);
+  const cached = dnsPrivateCache.get(clean);
   if (cached && cached.exp > now) return cached.isPrivate;
   let isPrivate = false;
+  let resolvedCount = 0;
   try {
     const answers = await Promise.all(['A', 'AAAA'].map(async (type) => {
-      const resp = await fetch(`${DOH_URL}?name=${encodeURIComponent(host)}&type=${type}`, {
+      const resp = await fetch(`${DOH_URL}?name=${encodeURIComponent(clean)}&type=${type}`, {
         headers: { Accept: 'application/dns-json' },
         cf: { cacheTtl: 300 },
       });
-      if (!resp.ok) return [];
+      if (!resp.ok) throw new Error('DoH ' + resp.status);
       const data = await resp.json();
       return Array.isArray(data.Answer) ? data.Answer : [];
     }));
@@ -1118,16 +1132,20 @@ async function hostResolvesPrivate(host) {
       if (!ans || typeof ans.data !== 'string') continue;
       const record = ans.data.trim();
       if (ans.type === 1) {
+        resolvedCount++;
         const v = ipv4ToInt(record);
-        if (v !== null && ipv4IntIsPrivate(v)) isPrivate = true;
+        if (v === null || ipv4IntIsPrivate(v) || mcpHostBlocked(record) !== '') isPrivate = true;
       } else if (ans.type === 28) {
-        if (ipv6IsPrivate(record)) isPrivate = true;
+        resolvedCount++;
+        if (ipv6IsPrivate(record) || mcpHostBlocked(record) !== '') isPrivate = true;
       }
     }
   } catch {
-    // Fail open on DoH errors.
+    // Fail closed on DoH errors without caching transient failures.
+    return true;
   }
-  dnsPrivateCache.set(host, { isPrivate, exp: now + DNS_CACHE_TTL });
+  if (resolvedCount === 0) return true;
+  dnsPrivateCache.set(clean, { isPrivate, exp: now + DNS_CACHE_TTL });
   if (dnsPrivateCache.size > 5000) {
     for (const [k, v] of dnsPrivateCache) {
       if (v.exp <= now) dnsPrivateCache.delete(k);

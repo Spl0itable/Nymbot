@@ -7,6 +7,22 @@ import 'nymbot_api.dart';
 import 'server_runs.dart';
 
 class Connectors {
+  static const _blockedSuffixes = [
+    '.localhost', '.local', '.internal', '.lan', '.home', '.home.arpa',
+    '.corp', '.intranet', '.private', '.localdomain',
+  ];
+
+  static const _rebindDomains = [
+    'nip.io', 'sslip.io', 'xip.io', 'nip.direct', 'traefik.me', 'backname.io',
+    'localtest.me', 'lvh.me', 'vcap.me', 'lacolhost.com', 'localho.st',
+    '1u.ms', 'rbndr.us', 'rebind.it', 'rebind.network',
+  ];
+
+  static const _blockedHosts = {
+    'localhost', 'metadata', 'metadata.google.internal',
+    'instance-data', 'ip6-localhost', 'ip6-loopback',
+  };
+
   static String? checkUrl(String raw) {
     final u = Uri.tryParse(raw.trim());
     if (u == null || !u.hasScheme || u.host.isEmpty) return t('That is not a valid URL.');
@@ -14,16 +30,21 @@ class Connectors {
     if (u.userInfo.isNotEmpty) {
       return t('Put credentials in the token or header fields, not in the URL.');
     }
-    final host = u.host.toLowerCase();
-    if (host == 'localhost' ||
-        host.endsWith('.localhost') ||
-        host.endsWith('.local') ||
+    if (u.hasPort && u.port != 443 && u.port != 8443) {
+      return t('That is not a valid URL.');
+    }
+    final host = u.host.toLowerCase().replaceAll(RegExp(r'\.+$'), '');
+    if (host.isEmpty ||
+        _blockedHosts.contains(host) ||
+        _blockedSuffixes.any(host.endsWith) ||
+        _rebindDomains.any((d) => host == d || host.endsWith('.$d')) ||
         !host.contains('.') ||
         host.contains(':') ||
         RegExp(r'^(10|127|0)\.').hasMatch(host) ||
         RegExp(r'^192\.168\.').hasMatch(host) ||
         RegExp(r'^169\.254\.').hasMatch(host) ||
-        RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(host)) {
+        RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(host) ||
+        RegExp(r'^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.').hasMatch(host)) {
       return t('That address is local or private, and the worker cannot reach it.');
     }
     return null;

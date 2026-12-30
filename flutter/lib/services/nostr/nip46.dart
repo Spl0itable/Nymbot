@@ -76,9 +76,36 @@ class Nip46Uri {
 
   static bool validRelay(String url) {
     final uri = Uri.tryParse(url.trim());
-    return uri != null &&
-        (uri.scheme == 'wss' || uri.scheme == 'ws') &&
-        uri.host.isNotEmpty;
+    if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) return false;
+    final h = uri.host.toLowerCase();
+    if (uri.scheme == 'wss') return true;
+    return uri.scheme == 'ws' &&
+        (h.endsWith('.onion') || h == 'localhost' || h == '127.0.0.1');
+  }
+
+  static String? safeAuthUrl(String raw) {
+    final u = Uri.tryParse(raw.trim());
+    if (u == null || u.scheme != 'https' || u.host.isEmpty || u.userInfo.isNotEmpty) {
+      return null;
+    }
+    if (u.hasPort && u.port != 443 && u.port != 8443) return null;
+    final h = u.host.toLowerCase().replaceAll(RegExp(r'\.+$'), '');
+    if (h.isEmpty ||
+        !h.contains('.') ||
+        h.contains(':') ||
+        h == 'localhost' ||
+        h.endsWith('.localhost') ||
+        h.endsWith('.local') ||
+        h.endsWith('.internal') ||
+        h.endsWith('.lan') ||
+        RegExp(r'^(10|127|0)\.').hasMatch(h) ||
+        RegExp(r'^192\.168\.').hasMatch(h) ||
+        RegExp(r'^169\.254\.').hasMatch(h) ||
+        RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(h) ||
+        RegExp(r'^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.').hasMatch(h)) {
+      return null;
+    }
+    return u.toString();
   }
 
   static Nip46Uri parseBunker(String input) {
@@ -397,11 +424,11 @@ class Nip46Signer implements RemoteSigner {
     final pending = _pending[id];
     if (pending == null) return;
     if (result == 'auth_url') {
-      final url = error is String ? Uri.tryParse(error) : null;
-      if (url != null && url.scheme == 'https') {
+      final safe = error is String ? Nip46Uri.safeAuthUrl(error) : null;
+      if (safe != null) {
         pending.timer.cancel();
         pending.timer = Timer(timeout * 3, () => _expire(id));
-        onAuthUrl?.call(url.toString());
+        onAuthUrl?.call(safe);
       }
       return;
     }

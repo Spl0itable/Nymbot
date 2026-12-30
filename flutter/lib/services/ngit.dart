@@ -24,10 +24,122 @@ class Ngit {
     'wss://relay.primal.net',
   ];
 
-  static String _withScheme(String host) =>
-      RegExp(r'^wss?://', caseSensitive: false).hasMatch(host)
-          ? host
-          : 'wss://$host';
+  static const List<String> _blockedSuffixes = [
+    '.localhost', '.local', '.internal', '.lan', '.home', '.home.arpa',
+    '.corp', '.intranet', '.private', '.localdomain',
+  ];
+
+  static const List<String> _rebindDomains = [
+    'nip.io', 'sslip.io', 'xip.io', 'nip.direct', 'traefik.me', 'backname.io',
+    'localtest.me', 'lvh.me', 'vcap.me', 'lacolhost.com', 'localho.st',
+    '1u.ms', 'rbndr.us', 'rebind.it', 'rebind.network',
+  ];
+
+  static const Set<String> _blockedHosts = {
+    'localhost', 'metadata', 'metadata.google.internal',
+    'instance-data', 'ip6-localhost', 'ip6-loopback',
+  };
+
+  static bool isPrivateRelayHost(String rawHost) {
+    final host = rawHost
+        .toLowerCase()
+        .replaceAll(RegExp(r'^\[|\]$'), '')
+        .replaceAll(RegExp(r'\.+$'), '');
+    if (host.isEmpty) return true;
+    if (host.contains(':')) {
+      if (host.contains('%')) return true;
+      if (host == '::' ||
+          host == '::1' ||
+          RegExp(r'^0*:0*:0*:0*:0*:0*:0*:0*1?$').hasMatch(host)) {
+        return true;
+      }
+      if (RegExp(r'^(?:f[cd]|fe[89a-f]|ff)').hasMatch(host)) return true;
+      if (RegExp(r'^(?:0*:){0,5}(?:ffff:)?\d+\.\d+\.\d+\.\d+$').hasMatch(host)) {
+        return true;
+      }
+      if (RegExp(
+              r'^(?:0+:){5}(?:0+:0*[0-9a-f]{1,4}:[0-9a-f]{1,4}|ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4})$')
+          .hasMatch(host)) {
+        return true;
+      }
+      if (RegExp(r'^0+:').hasMatch(host)) return true;
+      if (RegExp(r'^0*100:(?::|(?:0+:)+)').hasMatch(host) ||
+          RegExp(r'^2001:(?::|0*:|0*db8:|0*10:|0*20:|0*2:(?:0*:|$))')
+              .hasMatch(host)) {
+        return true;
+      }
+      if (RegExp(r'^0*64:ff9b(?::1)?:', caseSensitive: false).hasMatch(host) ||
+          host.startsWith('2002:')) {
+        return true;
+      }
+      if (host.startsWith('::')) return true;
+      return false;
+    }
+    if (RegExp(r'^(?:0x[0-9a-f]+|0[0-7]+|\d+)(?:\.(?:0x[0-9a-f]+|0[0-7]+|\d+)){0,3}$',
+            caseSensitive: false)
+        .hasMatch(host)) {
+      final m =
+          RegExp(r'^(0|\d{1,3})\.(0|\d{1,3})\.(0|\d{1,3})\.(0|\d{1,3})$')
+              .firstMatch(host);
+      if (m == null) return true;
+      final a = int.parse(m.group(1)!);
+      final b = int.parse(m.group(2)!);
+      final c = int.parse(m.group(3)!);
+      final d = int.parse(m.group(4)!);
+      if (a > 255 || b > 255 || c > 255 || d > 255) return true;
+      if (a == 0 || a == 10 || a == 127 || a >= 224) return true;
+      if (a == 169 && b == 254) return true;
+      if (a == 172 && b >= 16 && b <= 31) return true;
+      if (a == 192 && b == 168) return true;
+      if (a == 100 && b >= 64 && b <= 127) return true;
+      if (a == 192 && b == 0 && (c == 0 || c == 2)) return true;
+      if (a == 198 && (b == 18 || b == 19)) return true;
+      if (a == 198 && b == 51 && c == 100) return true;
+      if (a == 203 && b == 0 && c == 113) return true;
+      return false;
+    }
+    if (_blockedHosts.contains(host) || !host.contains('.')) return true;
+    for (final suf in _blockedSuffixes) {
+      if (host.endsWith(suf)) return true;
+    }
+    for (final dom in _rebindDomains) {
+      if (host == dom || host.endsWith('.$dom')) return true;
+    }
+    return !RegExp(r'^[a-z0-9.-]+$').hasMatch(host);
+  }
+
+  static String secureRelayUrl(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty || s.length > 512 || !s.toLowerCase().startsWith('wss://')) {
+      return '';
+    }
+    final Uri u;
+    try {
+      u = Uri.parse(s);
+    } catch (_) {
+      return '';
+    }
+    if (u.scheme.toLowerCase() != 'wss' ||
+        u.userInfo.isNotEmpty ||
+        u.hasQuery ||
+        u.hasFragment) {
+      return '';
+    }
+    if (u.hasPort && u.port != 443) return '';
+    if (isPrivateRelayHost(u.host)) return '';
+    final cleanHost = u.host.toLowerCase().replaceAll(RegExp(r'\.+$'), '');
+    final path = u.path == '/' ? '' : u.path;
+    return 'wss://$cleanHost$path';
+  }
+
+  static String _withScheme(String host) {
+    final s = host.trim();
+    if (s.isEmpty) return '';
+    if (RegExp(r'^[a-z][a-z0-9+.-]*://', caseSensitive: false).hasMatch(s)) {
+      return s.toLowerCase().startsWith('wss://') ? s : '';
+    }
+    return 'wss://$s';
+  }
 
   static String? _toPubkey(String who) {
     if (RegExp(r'^[0-9a-f]{64}$', caseSensitive: false).hasMatch(who)) {
@@ -72,7 +184,7 @@ class Ngit {
       return NgitAddress(
         pubkey: pubkey,
         identifier: parts.last,
-        relays: parts.length > 2 ? [_withScheme(parts[1])] : const [],
+        relays: parts.length > 2 ? secureRelays([_withScheme(parts[1])]) : const [],
       );
     }
     return null;
@@ -85,7 +197,7 @@ class Ngit {
     return NgitAddress(
       pubkey: ref.pubkey,
       identifier: ref.identifier,
-      relays: ref.relays.map(_withScheme).toList(),
+      relays: secureRelays(ref.relays.map(_withScheme)),
     );
   }
 
@@ -97,7 +209,11 @@ class Ngit {
       return null;
     }
     if (parsed.scheme != 'http' && parsed.scheme != 'https') return null;
-    final host = parsed.host.toLowerCase();
+    if (parsed.userInfo.isNotEmpty) return null;
+    if (parsed.hasPort && parsed.port != 80 && parsed.port != 443 && parsed.port != 8443) {
+      return null;
+    }
+    final host = parsed.host.toLowerCase().replaceAll(RegExp(r'\.+$'), '');
     if (host.isEmpty) return null;
     final path = parsed.path
         .replaceAll(RegExp(r'^/+|/+$'), '')
@@ -118,10 +234,13 @@ class Ngit {
       return NgitForge(
           provider: 'gitea', host: 'codeberg.org', repo: segments.take(2).join('/'));
     }
+    if (isPrivateRelayHost(host)) return null;
     final provider = host.contains('gitlab') ? 'gitlab' : 'gitea';
     return NgitForge(
       provider: provider,
-      host: host,
+      host: parsed.hasPort && parsed.port != 443 && parsed.port != 80
+          ? '$host:${parsed.port}'
+          : host,
       repo: segments.take(provider == 'gitlab' ? 4 : 2).join('/'),
       guessed: true,
     );
@@ -156,10 +275,15 @@ class Ngit {
     return best;
   }
 
-  static List<String> secureRelays(Iterable<String> urls) => urls
-      .where((u) => u.toLowerCase().startsWith('wss://'))
-      .toSet()
-      .toList();
+  static List<String> secureRelays(Iterable<String> urls) {
+    final out = <String>[];
+    final seen = <String>{};
+    for (final u in urls) {
+      final ok = secureRelayUrl(u);
+      if (ok.isNotEmpty && seen.add(ok)) out.add(ok);
+    }
+    return out;
+  }
 
   /// Throws with an actionable reason when it cannot resolve.
   Future<NgitRepo> resolve(String input) async {

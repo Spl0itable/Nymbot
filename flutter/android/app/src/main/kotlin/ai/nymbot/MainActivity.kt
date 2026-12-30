@@ -231,12 +231,13 @@ class MainActivity : FlutterFragmentActivity() {
         extras: Map<String, String?>,
         result: MethodChannel.Result,
     ) {
-        if (pkg.isNullOrEmpty()) return result.error("unavailable", null, null)
+        if (!validPackageName(pkg)) return result.error("unavailable", null, null)
+        val targetPkg = pkg!!
         Thread {
-            val quiet = signerQuery(pkg, provider, projection)
+            val quiet = signerQuery(targetPkg, provider, projection)
             runOnUiThread {
                 when {
-                    quiet == null -> signerIntent(type, content, pkg, extras, result)
+                    quiet == null -> signerIntent(type, content, targetPkg, extras, result)
                     quiet["rejected"] == true -> result.error("rejected", null, null)
                     else -> result.success(quiet)
                 }
@@ -244,8 +245,9 @@ class MainActivity : FlutterFragmentActivity() {
         }.start()
     }
 
-    private fun signerQuery(pkg: String, provider: String, projection: Array<String>): Map<String, Any?>? =
-        try {
+    private fun signerQuery(pkg: String, provider: String, projection: Array<String>): Map<String, Any?>? {
+        if (!validPackageName(pkg)) return null
+        return try {
             contentResolver.query(
                 Uri.parse("content://$pkg.$provider"),
                 projection,
@@ -267,6 +269,7 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (e: Exception) {
             null
         }
+    }
 
     @Suppress("DEPRECATION")
     private fun signerIntent(
@@ -276,6 +279,10 @@ class MainActivity : FlutterFragmentActivity() {
         extras: Map<String, String?>,
         result: MethodChannel.Result,
     ) {
+        if (!pkg.isNullOrEmpty() && !validPackageName(pkg)) {
+            result.error("unavailable", null, null)
+            return
+        }
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("nostrsigner:$content"))
         if (!pkg.isNullOrEmpty()) intent.`package` = pkg
         intent.putExtra("type", type)
@@ -310,11 +317,12 @@ class MainActivity : FlutterFragmentActivity() {
             waiting.error("rejected", null, null)
             return
         }
+        val reportedPkg = data.getStringExtra("package")?.takeIf { validPackageName(it) }
         waiting.success(
             mapOf(
                 "result" to (data.getStringExtra("result") ?: data.getStringExtra("signature")),
                 "event" to data.getStringExtra("event"),
-                "package" to data.getStringExtra("package"),
+                "package" to reportedPkg,
                 "id" to data.getStringExtra("id"),
             ),
         )
@@ -724,3 +732,5 @@ class MainActivity : FlutterFragmentActivity() {
 
 private const val MAX_CLIPBOARD_BYTES = 64 * 1024 * 1024
 private val CLIPBOARD_IMAGE_TYPES = setOf("image/png", "image/jpeg", "image/gif", "image/webp")
+private val PKG_NAME_RE = Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$""")
+private fun validPackageName(pkg: String?): Boolean = pkg != null && pkg.length <= 255 && PKG_NAME_RE.matches(pkg)

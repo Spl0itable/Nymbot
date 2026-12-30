@@ -8445,7 +8445,7 @@
             this._previewWaits = this._previewWaits || {};
             if (this._previewWaits[id]) window.removeEventListener('message', this._previewWaits[id]);
             const ready = (e) => {
-                if (e.source !== frame.contentWindow || !e.data || e.data.type !== 'nymbot-preview-ready') return;
+                if (e.source !== frame.contentWindow || (e.origin && e.origin !== 'null') || !e.data || e.data.type !== 'nymbot-preview-ready') return;
                 window.removeEventListener('message', ready);
                 if (this._previewWaits[id] === ready) delete this._previewWaits[id];
                 frame.contentWindow.postMessage({ type: 'nymbot-preview', html: String(html || '') }, '*');

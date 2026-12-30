@@ -4,6 +4,29 @@
     /// Queried from the device over CORS so the token never reaches the worker or a relay.
 
     const HOST_RE = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?$/;
+    const BLOCKED_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home', '.home.arpa', '.corp', '.intranet', '.private', '.localdomain'];
+    const REBIND_DOMAINS = ['nip.io', 'sslip.io', 'xip.io', 'nip.direct', 'traefik.me', 'backname.io', 'localtest.me', 'lvh.me', 'vcap.me',
+        'lacolhost.com', 'localho.st', '1u.ms', 'rbndr.us', 'rebind.it', 'rebind.network'];
+    const OWN_DOMAINS = ['nymbot.ai', 'nymbot.pages.dev', 'nymchat.app', 'nymchat.pages.dev'];
+
+    function hostBlocked(h) {
+        if (!h || h === 'localhost' || h === 'metadata' || h === 'metadata.google.internal' || h === 'instance-data') return true;
+        if (BLOCKED_SUFFIXES.some((suf) => h.endsWith(suf))) return true;
+        if (REBIND_DOMAINS.some((d) => h === d || h.endsWith('.' + d))) return true;
+        if (OWN_DOMAINS.some((d) => h === d || h.endsWith('.' + d))) return true;
+        if (/^(?:0x[0-9a-f]+|0[0-7]+|\d+)(?:\.(?:0x[0-9a-f]+|0[0-7]+|\d+)){0,3}$/i.test(h)) {
+            const m = /^(0|\d{1,3})\.(0|\d{1,3})\.(0|\d{1,3})\.(0|\d{1,3})$/.exec(h);
+            if (!m) return true;
+            const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]), d = Number(m[4]);
+            if (a > 255 || b > 255 || c > 255 || d > 255) return true;
+            if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+            if (a === 169 && b === 254) return true;
+            if (a === 172 && b >= 16 && b <= 31) return true;
+            if (a === 192 && b === 168) return true;
+            if (a === 100 && b >= 64 && b <= 127) return true;
+        }
+        return false;
+    }
 
     function cleanHost(raw, fallback) {
         const s = String(raw || fallback || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase();
@@ -11,9 +34,9 @@
         let u;
         try { u = new URL('https://' + s); } catch (_) { return ''; }
         if (u.username || u.password || u.pathname !== '/' || u.search || u.hash) return '';
-        if (u.port && (Number(u.port) < 1 || Number(u.port) > 65535)) return '';
+        if (u.port && u.port !== '443' && u.port !== '8443') return '';
         const h = u.hostname.toLowerCase().replace(/\.+$/, '');
-        if (!h || h.indexOf('.') === -1) return '';
+        if (!h || h.indexOf('.') === -1 || hostBlocked(h)) return '';
         return u.port ? `${h}:${u.port}` : h;
     }
 

@@ -152,7 +152,7 @@
     }
 
     window.addEventListener('message', (e) => {
-        if (!frame || e.source !== frame.contentWindow) return;
+        if (!frame || e.source !== frame.contentWindow || (e.origin && e.origin !== 'null')) return;
         const msg = e.data;
         if (!msg || typeof msg !== 'object') return;
         if (msg.type === 'ready') {

@@ -106,7 +106,7 @@
         const frame = old.cloneNode(false);
         if (previewWait) window.removeEventListener('message', previewWait);
         previewWait = (e) => {
-            if (e.source !== frame.contentWindow || !e.data || e.data.type !== 'nymbot-preview-ready') return;
+            if (e.source !== frame.contentWindow || (e.origin && e.origin !== 'null') || !e.data || e.data.type !== 'nymbot-preview-ready') return;
             window.removeEventListener('message', previewWait);
             previewWait = null;
             frame.contentWindow.postMessage({ type: 'nymbot-preview', html: String(html || '') }, '*');

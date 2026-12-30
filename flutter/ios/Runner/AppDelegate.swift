@@ -325,7 +325,7 @@ enum ShareInbox {
       let root = manager.containerURL(forSecurityApplicationGroupIdentifier: group)?
         .appendingPathComponent("ShareInbox", isDirectory: true),
       let entries = try? manager.contentsOfDirectory(
-        at: root, includingPropertiesForKeys: [.creationDateKey],
+        at: root, includingPropertiesForKeys: [.creationDateKey, .isSymbolicLinkKey, .isDirectoryKey],
         options: [.skipsHiddenFiles])
     else {
       return []
@@ -336,7 +336,18 @@ enum ShareInbox {
     }
     var found: [[String: Any]] = []
     for (entry, made) in dated.sorted(by: { $0.1 < $1.1 }) {
-      guard let data = try? Data(contentsOf: entry.appendingPathComponent("manifest.json")) else {
+      let entryValues = try? entry.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+      if entryValues?.isSymbolicLink == true || entryValues?.isDirectory != true {
+        try? manager.removeItem(at: entry)
+        continue
+      }
+      let manifestUrl = entry.appendingPathComponent("manifest.json")
+      let manifestValues = try? manifestUrl.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
+      if manifestValues?.isSymbolicLink == true {
+        try? manager.removeItem(at: entry)
+        continue
+      }
+      guard manifestValues?.isRegularFile == true, let data = try? Data(contentsOf: manifestUrl) else {
         if Date().timeIntervalSince(made) > stale { try? manager.removeItem(at: entry) }
         continue
       }
@@ -359,7 +370,9 @@ enum ShareInbox {
         stored.range(of: "^[0-9a-f]{32}$", options: .regularExpression) != nil
       else { continue }
       let url = folder.appendingPathComponent(stored)
-      let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? Int.max
+      let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isSymbolicLinkKey, .isRegularFileKey])
+      if values?.isSymbolicLink == true || values?.isRegularFile != true { continue }
+      let size = values?.fileSize ?? Int.max
       guard size <= maxFileBytes, total + size <= maxTotalBytes,
         let bytes = try? Data(contentsOf: url)
       else { continue }

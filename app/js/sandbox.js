@@ -3,6 +3,9 @@
 
     const WORKER = '/app/sandbox-worker.js';
     const PDF_MAX = 40 * 1024 * 1024;
+    const ORIGIN = (() => {
+        try { return new URL(location.href).origin; } catch (_) { return ''; }
+    })();
 
     let worker = null;
     let pending = null;
@@ -18,7 +21,9 @@
             b.postMessage(JSON.stringify(msg));
             return;
         }
-        if (window.parent && window.parent !== window) window.parent.postMessage(msg, '*');
+        if (window.parent && window.parent !== window) {
+            window.parent.postMessage(msg, ORIGIN && ORIGIN !== 'null' ? ORIGIN : '*');
+        }
     }
 
     function fromBase64(b64) {
@@ -94,6 +99,7 @@
 
     window.addEventListener('message', (e) => {
         if (window.parent === window || e.source !== window.parent) return;
+        if (ORIGIN && ORIGIN !== 'null' && e.origin && e.origin !== ORIGIN) return;
         handle(e.data);
     });
 

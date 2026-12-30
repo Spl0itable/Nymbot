@@ -39,6 +39,59 @@ class GitForge {
   static final _hostRe =
       RegExp(r'^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?$');
 
+  static const _blockedSuffixes = [
+    '.localhost', '.local', '.internal', '.lan', '.home', '.home.arpa',
+    '.corp', '.intranet', '.private', '.localdomain',
+  ];
+
+  static const _rebindDomains = [
+    'nip.io', 'sslip.io', 'xip.io', 'nip.direct', 'traefik.me', 'backname.io',
+    'localtest.me', 'lvh.me', 'vcap.me', 'lacolhost.com', 'localho.st',
+    '1u.ms', 'rbndr.us', 'rebind.it', 'rebind.network',
+  ];
+
+  static const _ownDomains = [
+    'nymbot.ai', 'nymbot.pages.dev', 'nymchat.app', 'nymchat.pages.dev',
+  ];
+
+  static bool _hostBlocked(String h) {
+    if (h.isEmpty ||
+        h == 'localhost' ||
+        h == 'metadata' ||
+        h == 'metadata.google.internal' ||
+        h == 'instance-data') {
+      return true;
+    }
+    for (final suf in _blockedSuffixes) {
+      if (h.endsWith(suf)) return true;
+    }
+    for (final dom in _rebindDomains) {
+      if (h == dom || h.endsWith('.$dom')) return true;
+    }
+    for (final dom in _ownDomains) {
+      if (h == dom || h.endsWith('.$dom')) return true;
+    }
+    if (RegExp(r'^(?:0x[0-9a-f]+|0[0-7]+|\d+)(?:\.(?:0x[0-9a-f]+|0[0-7]+|\d+)){0,3}$',
+            caseSensitive: false)
+        .hasMatch(h)) {
+      final m =
+          RegExp(r'^(0|\d{1,3})\.(0|\d{1,3})\.(0|\d{1,3})\.(0|\d{1,3})$')
+              .firstMatch(h);
+      if (m == null) return true;
+      final a = int.parse(m.group(1)!);
+      final b = int.parse(m.group(2)!);
+      final c = int.parse(m.group(3)!);
+      final d = int.parse(m.group(4)!);
+      if (a > 255 || b > 255 || c > 255 || d > 255) return true;
+      if (a == 0 || a == 10 || a == 127 || a >= 224) return true;
+      if (a == 169 && b == 254) return true;
+      if (a == 172 && b >= 16 && b <= 31) return true;
+      if (a == 192 && b == 168) return true;
+      if (a == 100 && b >= 64 && b <= 127) return true;
+    }
+    return false;
+  }
+
   static String cleanHost(String raw, [String fallback = '']) {
     final s = (raw.trim().isEmpty ? fallback : raw.trim())
         .replaceAll(RegExp(r'^https?://', caseSensitive: false), '')
@@ -57,10 +110,10 @@ class GitForge {
         u.hasFragment) {
       return '';
     }
-    if (u.hasPort && (u.port < 1 || u.port > 65535)) return '';
+    if (u.hasPort && u.port != 443 && u.port != 8443) return '';
     final h = u.host.toLowerCase().replaceAll(RegExp(r'\.+$'), '');
-    if (h.isEmpty || !h.contains('.')) return '';
-    return u.hasPort ? '$h:${u.port}' : h;
+    if (h.isEmpty || !h.contains('.') || _hostBlocked(h)) return '';
+    return u.hasPort && u.port != 443 ? '$h:${u.port}' : h;
   }
 
   static Uri _url(String provider, String host) {

@@ -55,9 +55,25 @@
     function validRelay(url) {
         try {
             const u = new URL(String(url || '').trim());
-            return (u.protocol === 'wss:' || u.protocol === 'ws:') && !!u.hostname;
+            if (!u.hostname || u.username || u.password) return false;
+            const h = u.hostname.toLowerCase();
+            if (u.protocol === 'wss:') return true;
+            return u.protocol === 'ws:' && (h.endsWith('.onion') || h === 'localhost' || h === '127.0.0.1');
         } catch (_) {
             return false;
+        }
+    }
+
+    function safeAuthUrl(raw) {
+        try {
+            const u = new URL(String(raw || '').trim());
+            if (u.protocol !== 'https:' || u.username || u.password) return null;
+            const h = u.hostname.toLowerCase().replace(/\.+$/, '');
+            if (!h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || !h.includes('.')) return null;
+            if (/^(10|127|0)\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) || h.startsWith('[')) return null;
+            return u.href;
+        } catch (_) {
+            return null;
         }
     }
 
@@ -246,12 +262,11 @@
             const waiting = pending.get(id);
             if (!waiting) return;
             if (result === 'auth_url') {
-                let url = null;
-                try { url = typeof error === 'string' ? new URL(error) : null; } catch (_) { url = null; }
-                if (url && url.protocol === 'https:') {
+                const href = typeof error === 'string' ? safeAuthUrl(error) : null;
+                if (href) {
                     clearTimeout(waiting.timer);
                     waiting.timer = setTimeout(() => expire(id), timeout * 3);
-                    emitAuth(url.href);
+                    emitAuth(href);
                 }
                 return;
             }

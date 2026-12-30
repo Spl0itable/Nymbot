@@ -27,16 +27,25 @@
         } catch (_) { return ''; }
     }
 
+    const BLOCKED_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home', '.home.arpa', '.corp', '.intranet', '.private', '.localdomain'];
+    const REBIND_DOMAINS = ['nip.io', 'sslip.io', 'xip.io', 'nip.direct', 'traefik.me', 'backname.io', 'localtest.me', 'lvh.me', 'vcap.me',
+        'lacolhost.com', 'localho.st', '1u.ms', 'rbndr.us', 'rebind.it', 'rebind.network'];
+    const BLOCKED_HOSTS = { 'localhost': 1, 'metadata': 1, 'metadata.google.internal': 1, 'instance-data': 1, 'ip6-localhost': 1, 'ip6-loopback': 1 };
+
     function checkUrl(raw) {
         const s = String(raw || '').trim();
         let u;
         try { u = new URL(s); } catch (_) { return t('That is not a valid URL.'); }
         if (u.protocol !== 'https:') return t('Connectors must use https.');
         if (u.username || u.password) return t('Put credentials in the token or header fields, not in the URL.');
-        const host = u.hostname.toLowerCase();
-        if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.indexOf('.') === -1
+        if (u.port && u.port !== '443' && u.port !== '8443') return t('That is not a valid URL.');
+        const host = u.hostname.toLowerCase().replace(/\.+$/, '');
+        if (!host || Object.prototype.hasOwnProperty.call(BLOCKED_HOSTS, host) || host.indexOf('.') === -1
+            || BLOCKED_SUFFIXES.some((suf) => host.endsWith(suf))
+            || REBIND_DOMAINS.some((d) => host === d || host.endsWith('.' + d))
             || /^(10|127|0)\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)
-            || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || host.startsWith('[')) {
+            || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)
+            || host.startsWith('[')) {
             return t('That address is local or private, and the worker cannot reach it.');
         }
         return '';
