@@ -284,7 +284,7 @@ Future<List<BackupCandidate>?> unlockBackups(
   final old = [for (final f in files) if (f.legacy) f];
   String? error;
   while (true) {
-    final wait = backups.throttle.wait;
+    final wait = await backups.throttle.waitAsync();
     if (wait > Duration.zero) {
       final seconds = (wait.inMilliseconds / 1000).ceil();
       status(t('Wrong PIN. Try again in {n} seconds.', {'n': seconds}));

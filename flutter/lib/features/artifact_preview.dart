@@ -66,6 +66,22 @@ class ArtifactPreview {
     return '$_prologue$body';
   }
 
+  static String _escapeAttr(String s) => s
+      .replaceAll('&', '&amp;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;');
+
+  static String frame(String body, String lang) {
+    final srcdoc = _escapeAttr(document(body, lang));
+    return '<!doctype html><html><head>$_meta$_viewport'
+        '<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden}'
+        'iframe{border:0;width:100%;height:100%;display:block}</style>'
+        '</head><body><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" '
+        'srcdoc="$srcdoc"></iframe></body></html>';
+  }
+
   static bool allowedNavigation(String url) {
     final u = Uri.tryParse(url);
     if (u == null) return false;
@@ -110,7 +126,7 @@ class _ArtifactWebPreviewState extends State<ArtifactWebPreview> {
 
   void _load() {
     _controller?.loadHtmlString(
-        ArtifactPreview.document(widget.body, widget.lang));
+        ArtifactPreview.frame(widget.body, widget.lang));
   }
 
   @override

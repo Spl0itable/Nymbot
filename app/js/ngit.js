@@ -56,15 +56,90 @@
             return {
                 pubkey,
                 identifier,
-                relays: hint ? [withScheme(hint)] : [],
+                relays: hint ? secureRelays([withScheme(hint)]) : [],
                 nip05: /^[0-9a-f]{64}$/i.test(who) || /^npub1/i.test(who) ? '' : who
             };
         }
         return null;
     }
 
+    const BLOCKED_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home', '.home.arpa', '.corp', '.intranet', '.private', '.localdomain'];
+    const REBIND_DOMAINS = ['nip.io', 'sslip.io', 'xip.io', 'nip.direct', 'traefik.me', 'backname.io', 'localtest.me', 'lvh.me', 'vcap.me',
+        'lacolhost.com', 'localho.st', '1u.ms', 'rbndr.us', 'rebind.it', 'rebind.network'];
+    const BLOCKED_HOSTS = { 'localhost': 1, 'metadata': 1, 'metadata.google.internal': 1, 'instance-data': 1, 'ip6-localhost': 1, 'ip6-loopback': 1 };
+
+    function isPrivateRelayHost(rawHost) {
+        const host = String(rawHost || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+        if (!host) return true;
+        if (host.includes(':')) {
+            if (host.includes('%')) return true;
+            if (host === '::' || host === '::1' || /^0*:0*:0*:0*:0*:0*:0*:0*1?$/.test(host)) return true;
+            if (/^f[cd]/.test(host) || /^fe[89a-f]/.test(host) || /^ff/.test(host)) return true;
+            if (/^(?:0*:){0,5}(?:ffff:)?\d+\.\d+\.\d+\.\d+$/.test(host)) return true;
+            if (/^(?:0+:){5}(?:0+:0*[0-9a-f]{1,4}:[0-9a-f]{1,4}|ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4})$/.test(host)) return true;
+            if (/^0+:/.test(host)) return true;
+            if (/^0*100:(?::|(?:0+:)+)/.test(host) || /^2001:(?::|0*:|0*db8:|0*10:|0*20:|0*2:(?:0*:|$))/.test(host)) return true;
+            if (/^0*64:ff9b(?::1)?:/i.test(host) || /^2002:/.test(host)) return true;
+            if (/^::/.test(host)) return true;
+            return false;
+        }
+        if (/^(?:0x[0-9a-f]+|0[0-7]+|\d+)(?:\.(?:0x[0-9a-f]+|0[0-7]+|\d+)){0,3}$/i.test(host)) {
+            const m = /^(0|\d{1,3})\.(0|\d{1,3})\.(0|\d{1,3})\.(0|\d{1,3})$/.exec(host);
+            if (!m) return true;
+            const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]), d = Number(m[4]);
+            if (a > 255 || b > 255 || c > 255 || d > 255) return true;
+            if (a === 0 || a === 10 || a === 127) return true;
+            if (a === 169 && b === 254) return true;
+            if (a === 172 && b >= 16 && b <= 31) return true;
+            if (a === 192 && b === 168) return true;
+            if (a === 100 && b >= 64 && b <= 127) return true;
+            if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+            if (a === 198 && (b === 18 || b === 19)) return true;
+            if (a === 198 && b === 51 && c === 100) return true;
+            if (a === 203 && b === 0 && c === 113) return true;
+            if (a >= 224) return true;
+            return false;
+        }
+        if (Object.prototype.hasOwnProperty.call(BLOCKED_HOSTS, host) || !host.includes('.')) return true;
+        for (const suf of BLOCKED_SUFFIXES) {
+            if (host.endsWith(suf)) return true;
+        }
+        for (const d of REBIND_DOMAINS) {
+            if (host === d || host.endsWith('.' + d)) return true;
+        }
+        return !/^[a-z0-9.-]+$/.test(host);
+    }
+
+    function secureRelayUrl(raw) {
+        if (typeof raw !== 'string') return '';
+        const s = raw.trim();
+        if (!s || s.length > 512 || !/^wss:\/\//i.test(s)) return '';
+        let u;
+        try { u = new URL(s); } catch (_) { return ''; }
+        if (u.protocol !== 'wss:' || u.username || u.password || u.search || u.hash) return '';
+        if (u.port && u.port !== '443') return '';
+        if (isPrivateRelayHost(u.hostname)) return '';
+        return 'wss://' + u.hostname.toLowerCase().replace(/\.+$/, '') + (u.pathname === '/' ? '' : u.pathname);
+    }
+
+    function secureRelays(urls) {
+        const out = [];
+        const seen = new Set();
+        for (const u of urls || []) {
+            const ok = secureRelayUrl(u);
+            if (ok && !seen.has(ok)) {
+                seen.add(ok);
+                out.push(ok);
+            }
+        }
+        return out;
+    }
+
     function withScheme(host) {
-        return /^wss?:\/\//i.test(host) ? host : 'wss://' + host;
+        const s = String(host || '').trim();
+        if (!s) return '';
+        if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return /^wss:\/\//i.test(s) ? s : '';
+        return 'wss://' + s;
     }
 
     function toPubkey(who) {
@@ -87,7 +162,7 @@
             return {
                 pubkey: d.data.pubkey,
                 identifier: d.data.identifier,
-                relays: Array.isArray(d.data.relays) ? d.data.relays.map(withScheme) : []
+                relays: Array.isArray(d.data.relays) ? secureRelays(d.data.relays.map(withScheme)) : []
             };
         } catch (_) { return null; }
     }
@@ -147,6 +222,7 @@
         parseAddress,
         forgeFor,
         tagValues,
+        secureRelays,
 
         async resolve(input) {
             const address = parseAddress(input);
@@ -156,7 +232,7 @@
             if (!address.pubkey) {
                 throw new Error(t('That address names its owner by a NIP-05 name, which this app cannot look up yet. Use the naddr instead.'));
             }
-            const where = Array.from(new Set([].concat(address.relays || [], FALLBACK_RELAYS)));
+            const where = secureRelays([].concat(address.relays || [], FALLBACK_RELAYS));
             const filter = {
                 kinds: [KIND_REPO],
                 authors: [address.pubkey],
@@ -173,7 +249,7 @@
             }
 
             const clone = tagValues(announcement, 'clone');
-            const relays = tagValues(announcement, 'relays');
+            const relays = secureRelays(tagValues(announcement, 'relays'));
             let forge = null;
             for (const url of clone) {
                 forge = forgeFor(url);
@@ -203,8 +279,8 @@
 
         /// The branch the repository says is current, from its kind-30618.
         async state(address, extraRelays) {
-            const where = Array.from(new Set([].concat(
-                address.relays || [], extraRelays || [], FALLBACK_RELAYS)));
+            const where = secureRelays([].concat(
+                address.relays || [], extraRelays || [], FALLBACK_RELAYS));
             let events = [];
             try {
                 const filter = {

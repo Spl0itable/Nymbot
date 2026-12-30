@@ -64,30 +64,39 @@ export function mcpInert(v, max) {
 }
 
 export function mcpIpv4Blocked(host) {
-  var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (!m) return null;
-  var a = Number(m[1]), b = Number(m[2]), c = Number(m[3]);
-  if (a > 255 || b > 255 || c > 255 || Number(m[4]) > 255) return true;
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
-  if (a === 198 && (b === 18 || b === 19)) return true;
-  if (a === 198 && b === 51 && c === 100) return true;
-  if (a === 203 && b === 0 && c === 113) return true;
-  if (a >= 224) return true;
-  return false;
+  var h = String(host || "").toLowerCase().replace(/\.+$/, "");
+  if (!h) return null;
+  if (/^(?:0x[0-9a-f]+|0[0-7]+|\d+)(?:\.(?:0x[0-9a-f]+|0[0-7]+|\d+)){0,3}$/i.test(h)) {
+    var m = /^(0|\d{1,3})\.(0|\d{1,3})\.(0|\d{1,3})\.(0|\d{1,3})$/.exec(h);
+    if (!m) return true;
+    var a = Number(m[1]), b = Number(m[2]), c = Number(m[3]), d = Number(m[4]);
+    if (a > 255 || b > 255 || c > 255 || d > 255) return true;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a === 198 && b === 51 && c === 100) return true;
+    if (a === 203 && b === 0 && c === 113) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  return null;
 }
 
 export function mcpIpv6Blocked(host) {
-  var h = host.replace(/^\[|\]$/g, "").toLowerCase();
+  var h = String(host || "").replace(/^\[|\]$/g, "").toLowerCase();
   if (h.indexOf(":") === -1) return null;
+  if (h.indexOf("%") !== -1) return true;
   if (h === "::" || h === "::1" || /^0*:0*:0*:0*:0*:0*:0*:0*1?$/.test(h)) return true;
   if (/^f[cd]/.test(h) || /^fe[89a-f]/.test(h) || /^ff/.test(h)) return true;
-  if (/^100:(:|0{1,4}:)/.test(h) || /^2001:(:|0{1,4}:)/.test(h)) return true;
-  if (/^::ffff:/.test(h) || /^64:ff9b:/.test(h) || /^2001:db8:/.test(h) || /^2002:/.test(h)) return true;
+  if (/^(?:0*:){0,5}(?:ffff:)?\d+\.\d+\.\d+\.\d+$/.test(h)) return true;
+  if (/^(?:0+:){5}(?:0+:0*[0-9a-f]{1,4}:[0-9a-f]{1,4}|ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4})$/.test(h)) return true;
+  if (/^0+:/.test(h)) return true;
+  if (/^0*100:(?::|(?:0+:)+)/.test(h) || /^2001:(?::|0*:|0*db8:|0*10:|0*20:|0*2:(?:0*:|$))/.test(h)) return true;
+  if (/^0*64:ff9b(?::1)?:/i.test(h) || /^2002:/.test(h)) return true;
   if (/^::/.test(h)) return true;
   return false;
 }

@@ -3,10 +3,25 @@
 
     /// Queried from the device over CORS so the token never reaches the worker or a relay.
 
+    const HOST_RE = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?$/;
+
+    function cleanHost(raw, fallback) {
+        const s = String(raw || fallback || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase();
+        if (!s || !HOST_RE.test(s) || s.indexOf('.') === -1) return '';
+        let u;
+        try { u = new URL('https://' + s); } catch (_) { return ''; }
+        if (u.username || u.password || u.pathname !== '/' || u.search || u.hash) return '';
+        if (u.port && (Number(u.port) < 1 || Number(u.port) > 65535)) return '';
+        const h = u.hostname.toLowerCase().replace(/\.+$/, '');
+        if (!h || h.indexOf('.') === -1) return '';
+        return u.port ? `${h}:${u.port}` : h;
+    }
+
     const PROVIDERS = {
         github: {
             base: (host) => {
-                const h = (host || 'github.com').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+                const h = cleanHost(host, 'github.com');
+                if (!h) return '';
                 return h === 'github.com' ? 'https://api.github.com' : `https://${h}/api/v3`;
             },
             path: '/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member',
@@ -22,7 +37,10 @@
             }))
         },
         gitlab: {
-            base: (host) => `https://${(host || 'gitlab.com').replace(/^https?:\/\//, '').replace(/\/+$/, '')}/api/v4`,
+            base: (host) => {
+                const h = cleanHost(host, 'gitlab.com');
+                return h ? `https://${h}/api/v4` : '';
+            },
             path: '/projects?membership=true&per_page=100&order_by=last_activity_at',
             headers: (token) => ({ 'PRIVATE-TOKEN': token }),
             read: (body) => (Array.isArray(body) ? body : []).map((r) => ({
@@ -33,7 +51,10 @@
             }))
         },
         gitea: {
-            base: (host) => `https://${(host || '').replace(/^https?:\/\//, '').replace(/\/+$/, '')}/api/v1`,
+            base: (host) => {
+                const h = cleanHost(host, '');
+                return h ? `https://${h}/api/v1` : '';
+            },
             path: '/user/repos?limit=100',
             headers: (token) => ({ Authorization: 'token ' + token }),
             read: (body) => (Array.isArray(body) ? body : []).map((r) => ({
@@ -47,7 +68,10 @@
 
     // Codeberg is Forgejo, which is Gitea's API.
     PROVIDERS.codeberg = Object.assign({}, PROVIDERS.gitea, {
-        base: (host) => `https://${(host || 'codeberg.org').replace(/^https?:\/\//, '').replace(/\/+$/, '')}/api/v1`
+        base: (host) => {
+            const h = cleanHost(host, 'codeberg.org');
+            return h ? `https://${h}/api/v1` : '';
+        }
     });
 
     function needsHost(provider) {
@@ -63,10 +87,12 @@
         if (!provider) throw new Error('unsupported');
         if (!cfg.token) throw new Error('token');
         if (needsHost(cfg.provider) && !cfg.host) throw new Error('host');
-        const url = provider.base(cfg.host) + provider.path;
+        const base = provider.base(cfg.host);
+        if (!base) throw new Error('host');
+        const url = base + provider.path;
         let res;
         try {
-            res = await fetch(url, { headers: provider.headers(cfg.token) });
+            res = await fetch(url, { headers: provider.headers(cfg.token), redirect: 'error' });
         } catch (e) {
             // A network error and a CORS refusal are indistinguishable here.
             throw new Error('unreachable');
@@ -79,5 +105,5 @@
         return rows;
     }
 
-    window.NymbotGitApi = { listRepos, supports, needsHost, providers: Object.keys(PROVIDERS) };
+    window.NymbotGitApi = { listRepos, supports, needsHost, cleanHost, providers: Object.keys(PROVIDERS) };
 })();

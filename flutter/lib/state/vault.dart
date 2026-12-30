@@ -57,9 +57,12 @@ class Vault {
   static const saltKey = 'vault_salt';
   static const checkKey = 'vault_check';
   static const methodKey = 'vault_method';
+  static const failsKey = 'vault_fails';
   static const legacyBioKey = 'vault_bio_secret';
   static const passphraseMethod = 'passphrase';
   static const biometricMethod = 'biometric';
+  static const baseDelayMs = 1000;
+  static const maxDelayMs = 5 * 60 * 1000;
 
   final SharedPreferences _prefs;
   final FlutterSecureStorage _secure;
@@ -112,6 +115,65 @@ class Vault {
     await _secure.write(key: name, value: await _seal(key, value));
   }
 
+  ({int n, int until}) _readFails() {
+    try {
+      final raw = _prefs.getString(failsKey);
+      if (raw != null) {
+        final saved = jsonDecode(raw);
+        if (saved is Map && saved['n'] is int) {
+          return (
+            n: saved['n'] as int,
+            until: saved['until'] is int ? saved['until'] as int : 0
+          );
+        }
+      }
+    } catch (_) {}
+    return (n: 0, until: 0);
+  }
+
+  Future<void> _writeFails(int n, int until) async {
+    if (n > 0) {
+      await _prefs.setString(failsKey, jsonEncode({'n': n, 'until': until}));
+    } else {
+      await _prefs.remove(failsKey);
+    }
+  }
+
+  int get failures => _readFails().n;
+
+  Duration get wait {
+    final left = _readFails().until - DateTime.now().millisecondsSinceEpoch;
+    return left > 0 ? Duration(milliseconds: left) : Duration.zero;
+  }
+
+  Future<Duration> _recordFailure() async {
+    final n = _readFails().n + 1;
+    final ms = n <= 1 ? 0 : min(maxDelayMs, baseDelayMs * (1 << min(n - 2, 9)));
+    await _writeFails(n, ms > 0 ? DateTime.now().millisecondsSinceEpoch + ms : 0);
+    return Duration(milliseconds: ms);
+  }
+
+  Future<void> _clearFails() => _writeFails(0, 0);
+
+  void _checkThrottle() {
+    final w = wait;
+    if (w > Duration.zero) {
+      final s = (w.inMilliseconds / 1000).ceil();
+      throw VaultFailure(t('Wrong passphrase. Try again in {n} seconds.', {'n': s}));
+    }
+  }
+
+  Future<SecretKey> _requirePassphrase(String passphrase) async {
+    if (passphrase.isNotEmpty) _checkThrottle();
+    final key = await _verified(passphrase);
+    if (key == null) {
+      if (passphrase.isNotEmpty) await _recordFailure();
+      throw const VaultWrongPassphrase();
+    }
+    await _clearFails();
+    return key;
+  }
+
   Future<bool> check(String passphrase) async {
     if (!enabled) return false;
     return await _verified(passphrase) != null;
@@ -146,8 +208,7 @@ class Vault {
 
   Future<void> useBiometric(String passphrase) => _serial(() async {
         if (!enabled) throw VaultFailure(t('Identity encryption is off.'));
-        final key = await _verified(passphrase);
-        if (key == null) throw const VaultWrongPassphrase();
+        final key = await _requirePassphrase(passphrase);
         final secret = await _newBioSecret();
         try {
           await _disable(key);
@@ -231,8 +292,7 @@ class Vault {
 
   Future<void> unlock(String passphrase) => _serial(() async {
         if (!enabled) return;
-        final key = await _verified(passphrase);
-        if (key == null) throw const VaultWrongPassphrase();
+        final key = await _requirePassphrase(passphrase);
         _key = key;
         await _sealLoose(key);
       });
@@ -247,16 +307,14 @@ class Vault {
 
   Future<void> disable(String passphrase) => _serial(() async {
         if (!enabled) return;
-        final key = await _verified(passphrase);
-        if (key == null) throw const VaultWrongPassphrase();
+        final key = await _requirePassphrase(passphrase);
         await _disable(key);
       });
 
   Future<void> change(String current, String next) => _serial(() async {
         if (!enabled) throw VaultFailure(t('Identity encryption is off.'));
         _require(next);
-        final key = await _verified(current);
-        if (key == null) throw const VaultWrongPassphrase();
+        final key = await _requirePassphrase(current);
         await _disable(key);
         await _enable(next);
       });
@@ -339,6 +397,7 @@ class Vault {
     await _prefs.remove(saltKey);
     await _prefs.remove(checkKey);
     await _prefs.remove(methodKey);
+    await _prefs.remove(failsKey);
   }
 
   Future<SecretKey?> _verified(String passphrase) async {

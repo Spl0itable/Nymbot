@@ -4215,10 +4215,26 @@ function botFailText(generic, where, e, context, model) {
 
 var BOT_GIT_HOST_REFUSED = "That git host is a private or local address, which Nymbot's servers cannot reach.";
 
+function gitCanonicalHost(raw) {
+  var h = String(raw || "").trim().toLowerCase();
+  if (!h || !/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?$/.test(h)) return "";
+  var u;
+  try { u = new URL("https://" + h); } catch (e) { return ""; }
+  if (u.username || u.password || u.pathname !== "/" || u.search || u.hash) return "";
+  if (u.port && (Number(u.port) < 1 || Number(u.port) > 65535)) return "";
+  var hostname = u.hostname.toLowerCase().replace(/\.+$/, "");
+  if (!hostname) return "";
+  return u.port ? hostname + ":" + u.port : hostname;
+}
+
 function gitHostBlocked(host) {
   var m = /^(.*?)(?::(\d{1,5}))?$/.exec(String(host || "").trim().toLowerCase());
   if (m[2] != null && (Number(m[2]) < 1 || Number(m[2]) > 65535)) return true;
-  return mcpHostBlocked(m[1]) !== "";
+  if (mcpHostBlocked(m[1]) !== "") return true;
+  var c = gitCanonicalHost(host);
+  if (!c) return true;
+  var cm = /^(.*?)(?::(\d{1,5}))?$/.exec(c);
+  return mcpHostBlocked(cm[1]) !== "";
 }
 
 function gitConfigRefused(body) {
@@ -4237,8 +4253,8 @@ function parseGitConfig(raw) {
   if (!Object.prototype.hasOwnProperty.call(BOT_GIT_DEFAULT_HOSTS, provider)) return null;
   var host = typeof raw.host === "string" ? raw.host.trim().toLowerCase() : "";
   if (!host) host = BOT_GIT_DEFAULT_HOSTS[provider];
-  if (!/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?$/.test(host)) return null;
-  if (gitHostBlocked(host)) return null;
+  host = gitCanonicalHost(host);
+  if (!host || gitHostBlocked(host)) return null;
   var token = typeof raw.token === "string" ? raw.token.trim() : "";
   if (provider === "github" && host === "github.com") {
     if (!/^(gh[a-z]_|github_pat_)[A-Za-z0-9_]{16,255}$/.test(token)) return null;

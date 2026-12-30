@@ -12,6 +12,9 @@
     const CHECK_KEY = P + 'vault_check';
     const METHOD = P + 'vault_method';
     const CRED = P + 'vault_cred';
+    const FAILS = P + 'vault_fails';
+    const BASE_DELAY_MS = 1000;
+    const MAX_DELAY_MS = 5 * 60 * 1000;
     const PASSKEYS = ['passkey', 'biometric'];
     const INFO = 'nym-vault';
 
@@ -90,6 +93,36 @@
         return new Error(t('Your passkey could not be used.'));
     }
 
+    function readFails() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(FAILS) || 'null');
+            if (saved && typeof saved.n === 'number') return saved;
+        } catch (_) { }
+        return { n: 0, until: 0 };
+    }
+
+    function writeFails(value) {
+        try {
+            if (value.n) localStorage.setItem(FAILS, JSON.stringify(value));
+            else localStorage.removeItem(FAILS);
+        } catch (_) { }
+    }
+
+    function waitMs() {
+        return Math.max(0, readFails().until - Date.now());
+    }
+
+    function recordFail() {
+        const n = readFails().n + 1;
+        const delay = n <= 1 ? 0 : Math.min(MAX_DELAY_MS, BASE_DELAY_MS * Math.pow(2, Math.min(n - 2, 9)));
+        writeFails({ n, until: delay > 0 ? Date.now() + delay : 0 });
+        return delay;
+    }
+
+    function clearFails() {
+        writeFails({ n: 0, until: 0 });
+    }
+
     const Vault = {
         _key: null,
         _mem: null,
@@ -99,6 +132,7 @@
         enabled() { return getRaw(ENABLED) === '1'; },
         locked() { return this.enabled() && !this._key; },
         covers(name) { return NAMES.includes(name) && this.enabled(); },
+        waitMs() { return waitMs(); },
 
         method() {
             const m = getRaw(METHOD);
@@ -313,7 +347,7 @@
 
         _commit(meta, boxes) {
             const before = new Map();
-            for (const k of [ENABLED, SALT, CHECK_KEY, METHOD, CRED]) before.set(k, getRaw(k));
+            for (const k of [ENABLED, SALT, CHECK_KEY, METHOD, CRED, FAILS]) before.set(k, getRaw(k));
             for (const name of boxes.keys()) before.set(P + name, getRaw(P + name));
             try {
                 for (const [k, v] of Object.entries(meta)) {
@@ -335,9 +369,28 @@
             }
         },
 
+        _checkThrottle() {
+            if (this._isWebAuthn(this.method())) return;
+            const wait = waitMs();
+            if (wait > 0) {
+                throw new Error(t('Wrong passphrase. Try again in {n} seconds.', { n: Math.ceil(wait / 1000) }));
+            }
+        },
+
+        async _verifiedWithThrottle(passphrase) {
+            this._checkThrottle();
+            const key = await this._verified(passphrase);
+            if (!key) {
+                if (!this._isWebAuthn(this.method()) && passphrase) recordFail();
+                return null;
+            }
+            clearFails();
+            return key;
+        },
+
         async unlock(passphrase) {
             if (!this.enabled()) return true;
-            const key = await this._verified(passphrase);
+            const key = await this._verifiedWithThrottle(passphrase);
             if (!key) return false;
             let plain;
             try {
@@ -385,11 +438,11 @@
 
         async disable(passphrase) {
             if (!this.enabled()) return true;
-            const key = await this._verified(passphrase);
+            const key = await this._verifiedWithThrottle(passphrase);
             if (!key) return false;
             await this._chain;
             const plain = await this._plain(key);
-            this._commit({ [ENABLED]: null, [SALT]: null, [CHECK_KEY]: null, [METHOD]: null, [CRED]: null }, plain);
+            this._commit({ [ENABLED]: null, [SALT]: null, [CHECK_KEY]: null, [METHOD]: null, [CRED]: null, [FAILS]: null }, plain);
             this.clear();
             return true;
         },
@@ -403,7 +456,7 @@
             if (!this.enabled()) throw new Error(t('Identity encryption is off.'));
             const to = this._isWebAuthn(method) ? method : 'passphrase';
             if (to === 'passphrase' && String(next || '').length < MIN_LENGTH) throw new Error(t('Use at least 4 characters.'));
-            const key = await this._verified(current);
+            const key = await this._verifiedWithThrottle(current);
             if (!key) return false;
             const fresh = await this._newKey(to, next);
             for (let attempt = 0; attempt < 5; attempt++) {
@@ -411,7 +464,7 @@
                 const plain = await this._plain(key);
                 const boxes = await this._sealAll(fresh.key, plain);
                 if (this._moved(plain)) continue;
-                this._commit(fresh.meta, boxes);
+                this._commit(Object.assign({}, fresh.meta, { [FAILS]: null }), boxes);
                 this._key = fresh.key;
                 this._mem = plain;
                 return true;

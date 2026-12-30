@@ -1,4 +1,4 @@
-import { mcpHostBlocked } from "./_mcp.js";
+import { mcpHostBlocked, mcpIpv4Blocked, mcpIpv6Blocked } from "./_mcp.js";
 
 export var SITE_OWN_DOMAINS = ["nymbot.ai", "nymbot.pages.dev", "nymchat.app", "nymchat.pages.dev"];
 export var SITE_URL_MAX = 2000;
@@ -57,11 +57,12 @@ export function siteAddressBlocked(ip) {
 }
 
 function literal(host) {
-  return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.indexOf(":") !== -1 || host.charAt(0) === "[";
+  return mcpIpv4Blocked(host) !== null || mcpIpv6Blocked(host) !== null || host.charAt(0) === "[";
 }
 
 export async function siteResolveCheck(host, resolve) {
   var h = String(host || "").toLowerCase().replace(/\.+$/, "");
+  if (siteAddressBlocked(h)) return siteRefusal("private");
   if (literal(h)) return { ok: true };
   var ips;
   try {
@@ -69,7 +70,8 @@ export async function siteResolveCheck(host, resolve) {
   } catch (e) {
     return siteRefusal("dns");
   }
-  for (var i = 0; i < (ips || []).length; i++) {
+  if (!Array.isArray(ips) || !ips.length) return siteRefusal("dns");
+  for (var i = 0; i < ips.length; i++) {
     if (siteAddressBlocked(ips[i])) return siteRefusal("private");
   }
   return { ok: true };

@@ -677,8 +677,73 @@ Future<String> Function()? legacyAccountFor(BackupStore store) =>
     store is AppleBackupStore ? store.legacyAccount : null;
 
 class PinThrottle {
+  PinThrottle({SharedPreferences? prefs}) : _prefs = prefs {
+    _loadFrom(prefs);
+  }
+
+  static const storageKey = 'nymbot_keybackup_fails';
+
+  SharedPreferences? _prefs;
   int _failures = 0;
   DateTime? _until;
+  bool _loaded = false;
+
+  void _loadFrom(SharedPreferences? prefs) {
+    if (prefs == null) return;
+    _loaded = true;
+    try {
+      final raw = prefs.getString(storageKey);
+      if (raw == null) return;
+      final saved = jsonDecode(raw);
+      if (saved is Map && saved['n'] is int) {
+        _failures = saved['n'] as int;
+        final until = saved['until'];
+        if (until is int && until > 0) {
+          _until = DateTime.fromMillisecondsSinceEpoch(until);
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<SharedPreferences?> _ensurePrefs() async {
+    if (_prefs != null) return _prefs;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _prefs = prefs;
+      if (!_loaded) _loadFrom(prefs);
+      return prefs;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _persist() {
+    final n = _failures;
+    final until = _until?.millisecondsSinceEpoch ?? 0;
+    final prefs = _prefs;
+    if (prefs != null) {
+      if (n > 0) {
+        unawaited(prefs.setString(storageKey, jsonEncode({'n': n, 'until': until})));
+      } else {
+        unawaited(prefs.remove(storageKey));
+      }
+      return;
+    }
+    unawaited(_ensurePrefs().then((p) {
+      if (p == null) return;
+      if (_failures > 0) {
+        p.setString(storageKey,
+            jsonEncode({'n': _failures, 'until': _until?.millisecondsSinceEpoch ?? 0}));
+      } else {
+        p.remove(storageKey);
+      }
+    }));
+  }
+
+  Future<Duration> waitAsync() async {
+    if (!_loaded) await _ensurePrefs();
+    return wait;
+  }
 
   int get failures => _failures;
 
@@ -694,12 +759,14 @@ class PinThrottle {
     final seconds = min(300, 1 << min(_failures, 9));
     final delay = Duration(seconds: seconds);
     _until = DateTime.now().add(delay);
+    _persist();
     return delay;
   }
 
   void succeeded() {
     _failures = 0;
     _until = null;
+    _persist();
   }
 }
 
