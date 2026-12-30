@@ -12747,6 +12747,7 @@
                 vv.addEventListener('scroll', fit);
             }
             window.addEventListener('resize', fit);
+            window.addEventListener('resize', () => this.autoGrow());
             document.addEventListener('focusin', () => {
                 if (typing()) setTimeout(reveal, 300);
             });
@@ -13017,10 +13018,38 @@
 
         autoGrow() {
             const input = $('input');
-            // Release the height before measuring or the field never shrinks.
-            input.style.height = 'auto';
+            const lines = Array.from(input.children).filter(n => n.offsetHeight > 0);
+            if (!lines.length) { input.style.height = ''; return; }
+            const css = getComputedStyle(input);
+            const top = lines[0].getBoundingClientRect().top;
+            const text = lines[lines.length - 1].getBoundingClientRect().bottom - top;
+            const pad = parseFloat(css.paddingTop) + parseFloat(css.paddingBottom);
+            const edge = parseFloat(css.borderTopWidth) + parseFloat(css.borderBottomWidth);
+            const need = Math.ceil(text + pad + edge);
             const room = Math.max(120, window.innerHeight * 0.4);
-            input.style.height = Math.min(input.scrollHeight, room) + 'px';
+            input.style.height = Math.min(need, room) + 'px';
+            if (need <= input.offsetHeight) input.scrollTop = 0;
+            else this.showCaret(input, parseFloat(css.paddingTop), parseFloat(css.paddingBottom));
+        },
+
+        showCaret(input, above, below) {
+            const sel = window.getSelection();
+            if (!sel || !sel.rangeCount || !input.contains(sel.focusNode)) return;
+            const range = document.createRange();
+            range.setStart(sel.focusNode, sel.focusOffset);
+            const rects = range.getClientRects();
+            let at = rects.length ? rects[rects.length - 1] : null;
+            if (!at) {
+                let line = sel.focusNode;
+                while (line !== input && line.parentNode !== input) line = line.parentNode;
+                if (line === input) line = input.children[Math.min(sel.focusOffset, input.children.length - 1)];
+                at = line.getBoundingClientRect();
+            }
+            const box = input.getBoundingClientRect();
+            const low = at.bottom + below - (box.top + input.clientTop + input.clientHeight);
+            const high = at.top - above - (box.top + input.clientTop);
+            if (low > 0) input.scrollTop += Math.ceil(low);
+            else if (high < 0) input.scrollTop += Math.floor(high);
         },
 
         writeClipboard(text) {
