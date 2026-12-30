@@ -3941,10 +3941,12 @@
             node.appendChild(plan);
             const actions = el('div', 'run-actions');
             const steer = el('button', 'btn btn-small btn-ghost run-steer', t('Add instructions'));
+            steer.prepend(Icons.node('pencil', { size: 14 }));
             steer.type = 'button';
             steer.dataset.act = 'run-steer';
             steer.dataset.run = turn.id;
-            const stop = el('button', 'btn btn-small btn-ghost run-stop', t('Stop'));
+            const stop = el('button', 'btn btn-small btn-ghost btn-danger-text run-stop', t('Stop'));
+            stop.prepend(Icons.node('stop', { size: 14, filled: true }));
             stop.type = 'button';
             stop.dataset.act = 'run-stop';
             stop.dataset.run = turn.id;
@@ -4050,10 +4052,12 @@
             node.appendChild(plan);
             const actions = el('div', 'run-actions');
             const steer = el('button', 'btn btn-small btn-ghost run-steer', t('Add instructions'));
+            steer.prepend(Icons.node('pencil', { size: 14 }));
             steer.type = 'button';
             steer.dataset.act = 'run-steer';
             steer.dataset.run = 'remote:' + r.replyTo;
-            const stop = el('button', 'btn btn-small btn-ghost run-stop', t('Stop'));
+            const stop = el('button', 'btn btn-small btn-ghost btn-danger-text run-stop', t('Stop'));
+            stop.prepend(Icons.node('stop', { size: 14, filled: true }));
             stop.type = 'button';
             stop.dataset.act = 'run-stop';
             stop.dataset.run = 'remote:' + r.replyTo;

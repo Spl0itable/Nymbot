@@ -1391,6 +1391,26 @@ class TypingIndicator extends StatelessWidget {
   }
 }
 
+class BusyDots extends StatelessWidget {
+  const BusyDots({super.key});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: t('Nymbot is thinking'),
+        child: const SizedBox(
+          height: 15,
+          child: Padding(
+            padding: EdgeInsets.only(bottom: 5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [_Dot(0), _Dot(150), _Dot(300)],
+            ),
+          ),
+        ),
+      );
+}
+
 class _Dot extends StatefulWidget {
   const _Dot(this.delayMs);
 

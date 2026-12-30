@@ -3943,12 +3943,8 @@ class _ChatDrawerState extends State<_ChatDrawer> {
           children: [
             if (app.sendingIn(conv))
               const Padding(
-                padding: EdgeInsets.only(right: 6),
-                child: SizedBox(
-                  width: 12,
-                  height: 12,
-                  child: CircularProgressIndicator(strokeWidth: 1.5),
-                ),
+                padding: EdgeInsets.only(right: 3),
+                child: BusyDots(key: ValueKey('chat-busy')),
               ),
             if (conv.anon)
               const Padding(

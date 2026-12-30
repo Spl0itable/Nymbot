@@ -3132,6 +3132,7 @@ html[data-motion="reduce"] .tasks-btn.is-running::after, html[data-motion="reduc
 }
 
 .run-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem; margin-top: 0.35rem; }
+.run-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; }
 .run-actions .btn[hidden] { display: none; }
 .run-plan {
     list-style: none;
