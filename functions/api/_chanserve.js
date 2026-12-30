@@ -775,24 +775,29 @@ function chanSocket(o) {
       pq: ref.pq,
       body: body,
       turn: agentTurn(extra && extra.turn),
-      peers: peers
+      peers: peers,
+      leg: bytesToHex(randomBytes(16))
     };
     var beat = async function () {
       if (!o.ledger) return;
       try { await o.ledger({ op: "side-put", keys: ["cl:" + ref.u + ":" + ref.run], side: { at: Date.now() }, ttl: CHAN_TIMING.aliveS }); } catch (e) { }
     };
-    await beat();
-    var starting = setInterval(beat, CHAN_TIMING.beatMs);
-    var took = null;
-    try { took = await o.agent(job); } catch (e) { took = null; } finally { clearInterval(starting); }
-    if (!took || !took.ok) {
-      if (took && took.running) return await agentRelay(ch, ref);
-      return null;
-    }
-    return await agentRelay(ch, ref);
+    var start = async function () {
+      await beat();
+      var starting = setInterval(beat, CHAN_TIMING.beatMs);
+      try { return await o.agent(job); } catch (e) { return null; } finally { clearInterval(starting); }
+    };
+    var took = await start();
+    if (!took || !(took.ok || took.running)) return null;
+    return await agentRelay(ch, ref, async function () {
+      job.leg = bytesToHex(randomBytes(16));
+      job.stale = true;
+      var again = await start();
+      return !!(again && (again.ok || again.running));
+    });
   }
 
-  async function agentRelay(ch, ref) {
+  async function agentRelay(ch, ref, again) {
     var c = ref.c.slice();
     var keep = ref.c.slice();
     ch.joinedC = ch.joinedC || {};
@@ -800,7 +805,7 @@ function chanSocket(o) {
     ch.joinedC[ref.run] = c;
     ch.runs.add(ref.run);
     try {
-      await pollJoined(ch, ref.run, c, { all: true });
+      await pollJoined(ch, ref.run, c, { all: true, again: again });
       var row = await chanRunGet(env, ref.u, ref.run);
       if (row && row.phase === "bg" && !closed && chans.has(ch.n)) {
         if (ch.joinedC[ref.run]) ch.joinedC[ref.run].fill(0);
@@ -1087,6 +1092,7 @@ function chanSocket(o) {
     var seenSteps = opt && opt.all ? 0 : -1;
     var quietFrom = 0;
     var pinged = Date.now();
+    var rerun = opt && opt.again ? opt.again : null;
     var lost = async function () {
       if (!o.ledger) return false;
       var mark = null;
@@ -1105,6 +1111,15 @@ function chanSocket(o) {
       if (Date.now() - quietFrom < CHAN_TIMING.deadMs) return false;
       var row = await chanRunGet(env, ch.u, run);
       if (!row || row.phase !== "live") return false;
+      if (rerun) {
+        var start = rerun;
+        rerun = null;
+        console.warn("channel leg lost: its container stopped without storing a reply; starting it once more");
+        if (await start()) {
+          quietFrom = 0;
+          return false;
+        }
+      }
       await chanRunPut(env, ch.u, run, "failed", null);
       var tried = null;
       try { tried = await o.ledger({ op: "side-get", key: "cx:" + ch.u + ":" + run }); } catch (e) { tried = null; }

@@ -242,6 +242,8 @@ async function agentHttp(env, o) {
   var kept = await get("ah");
   if (kept && typeof kept.text === "string") return new Response(kept.text, { status: Number(kept.status) || 200, headers: { "Content-Type": "application/json" } });
   var job = { kind: "http", u: u, run: run, body: o.body };
+  var was = await get("ab");
+  if (was && !was.over && Number(was.at) > 0 && Date.now() - Number(was.at) > (o.staleMs || AGENT_STALE_MS)) job.stale = true;
   var sent = await agentSend(env, job, o.reqUrl, o.headers, o.startMs);
   if (!sent.ok && !sent.running) return null;
   var pollMs = o.pollMs || AGENT_POLL_MS;

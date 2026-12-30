@@ -2969,6 +2969,7 @@ var PRO_GEMINI_UNSTREAMED_TOKENS = 32768;
 var BOT_LEG_MS = 13 * 60000;
 var BOT_LEG_STEP_MS = 4 * 60000;
 var BOT_AGENT_HAND_MS = 10 * 60000;
+var BOT_AGENT_SAVE_MS = 10 * 60000;
 var proOutSeen = new Map();
 
 function proOutRoom(o) {
@@ -4041,7 +4042,8 @@ var BOT_AGENT_MAX_TURNS = 40;
 
 function botStepBy(runOpts) {
   var until = Number(runOpts && runOpts.legUntil) || 0;
-  return until ? until - BOT_LEG_MS + BOT_LEG_STEP_MS : 0;
+  if (until) return until - BOT_LEG_MS + BOT_LEG_STEP_MS;
+  return Number(runOpts && runOpts.agentFrom) > 0 ? runOpts.agentFrom + BOT_AGENT_SAVE_MS : 0;
 }
 
 function botLegTurns(env) {
@@ -13286,6 +13288,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         capGuard: turnGuard,
         outRoom: outRoom,
         legUntil: legStarted ? legStarted + BOT_LEG_MS : 0,
+        agentFrom: env.NYM_IN_AGENT ? usageT0 : 0,
         research: researchRun,
         researchBudget: researchBudget,
         team: teamRun,
@@ -18934,6 +18937,7 @@ export {
   botOutMost,
   proOutRoom,
   proOutLower,
+  botStepBy,
   proOutSeen,
   botRunChat,
   botWatchesVideo,
