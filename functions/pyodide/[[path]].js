@@ -108,7 +108,7 @@ export async function onRequest(context) {
   try {
     upstream = await fetch(UPSTREAM + name, {
       headers: { 'Accept': '*/*' },
-      redirect: 'error',
+      redirect: 'manual',
       cf: { cacheEverything: true, cacheTtl: YEAR }
     });
   } catch (_) {
