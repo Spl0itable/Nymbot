@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -18,6 +19,8 @@ import '../models/schedule.dart';
 import '../models/workspace.dart';
 import 'biometrics.dart';
 import 'vault.dart';
+
+typedef _HeldChat = ({String json, String root, bool anon, bool ephemeral});
 
 /// Secrets go to the platform keystore; conversations and preferences to shared preferences.
 class Store {
@@ -359,8 +362,38 @@ class Store {
     return list;
   }
 
+  (String, Map<String, _HeldChat>)? _heldChats;
+
+  static List<String> _chatRows(List<Conversation> list) =>
+      [for (final c in list) jsonEncode(c.toJson())];
+
+  static Map<String, _HeldChat> _holdChats(List<Conversation> list, List<String> rows) => {
+        for (final (i, c) in list.indexed)
+          c.id: (json: rows[i], root: c.rootId, anon: c.anon, ephemeral: c.ephemeral)
+      };
+
+  Map<String, _HeldChat> _chats() {
+    final raw = _prefs.getString('conversations') ?? '';
+    final held = _heldChats;
+    if (held != null && identical(held.$1, raw)) return held.$2;
+    final list = conversations();
+    final next = _holdChats(list, _chatRows(list));
+    _heldChats = (raw, next);
+    return next;
+  }
+
+  bool hasConversation(String convId) => _chats().containsKey(convId);
+
+  String? chatOfRoot(String root) {
+    for (final e in _chats().entries) {
+      if (e.value.root == root) return e.key;
+    }
+    return null;
+  }
+
   Future<void> loadAnonChats() async {
     if (vault.locked) return;
+    _heldChats = null;
     final held = <String, String>{};
     try {
       final v = jsonDecode(await secret(anonChatsKey) ?? '{}');
@@ -371,12 +404,14 @@ class Store {
       }
     } catch (_) {}
     _anonChats = held;
+    _heldChats = null;
     if ((_prefs.getString('conversations') ?? '').contains('"anonPk"')) {
       await _putConversations(conversations());
     }
   }
 
-  Future<void> _putConversations(List<Conversation> kept) async {
+  Future<void> _putConversations(List<Conversation> kept, [List<String>? held]) async {
+    final rows = held ?? _chatRows(kept);
     if (vault.locked) {
       await _prefs.setString('conversations', Conversation.encodeList(kept));
       return;
@@ -390,49 +425,46 @@ class Store {
       }
       _anonChats = keys;
     }
-    await _prefs.setString('conversations',
-        jsonEncode([for (final c in kept) Map<String, dynamic>.of(c.toJson())..remove('anonPk')]));
+    final out = [
+      for (final (i, c) in kept.indexed)
+        rows[i].contains('"anonPk":') ? jsonEncode(c.toJson()..remove('anonPk')) : rows[i]
+    ];
+    await _prefs.setString('conversations', '[${out.join(',')}]');
   }
 
   Future<void> saveConversations(List<Conversation> list) async {
     final kept = list.take(500).toList();
-    final aside = _anonOnly(conversations(), kept);
-    await _putConversations(kept);
+    final rows = _chatRows(kept);
+    final next = _holdChats(kept, rows);
+    final aside = _anonOnly(_chats(), next);
+    final put = _putConversations(kept, rows);
+    _heldChats = (_prefs.getString('conversations') ?? '', next);
+    await put;
     _touched(aside: aside);
   }
 
-  static bool _anonOnly(List<Conversation> before, List<Conversation> after) {
-    final held = {for (final c in before) c.id: jsonEncode(c.toJson())};
+  static bool _anonOnly(Map<String, _HeldChat> before, Map<String, _HeldChat> after) {
     var changed = false;
-    for (final c in after) {
-      final was = held.remove(c.id);
-      if (was != null && was == jsonEncode(c.toJson())) continue;
+    for (final MapEntry(key: id, value: c) in after.entries) {
+      if (before[id]?.json == c.json) continue;
       if (!c.anon) return false;
       changed = true;
     }
-    for (final c in before) {
-      if (!held.containsKey(c.id)) continue;
+    for (final MapEntry(key: id, value: c) in before.entries) {
+      if (after.containsKey(id)) continue;
       if (!c.anon) return false;
       changed = true;
     }
     return changed;
   }
 
-  bool _anonChat(String convId) {
-    for (final c in conversations()) {
-      if (c.id == convId) return c.anon;
-    }
-    return false;
-  }
+  bool _anonChat(String convId) => _chats()[convId]?.anon ?? false;
 
   /// Ghost chats live only in this in-memory map.
   final Map<String, List<ChatMessage>> _ghosts = {};
 
   bool isGhost(String convId) {
-    for (final c in conversations()) {
-      if (c.id == convId) return c.ephemeral;
-    }
-    return _ghosts.containsKey(convId);
+    return _chats()[convId]?.ephemeral ?? _ghosts.containsKey(convId);
   }
 
   static const int _readKept = 64;
@@ -591,13 +623,39 @@ class Store {
     _touched(aside: _anonChat(convId));
   }
 
-  String draft(String convId) => _prefs.getString('draft_$convId') ?? '';
+  static const draftAfter = Duration(milliseconds: 800);
+  final Map<String, String> _drafts = {};
+  Timer? _draftTimer;
 
-  Future<void> setDraft(String convId, String text) => text.isEmpty
-      ? _prefs.remove('draft_$convId')
-      : _prefs.setString('draft_$convId', text);
+  String draft(String convId) => _drafts[convId] ?? _prefs.getString('draft_$convId') ?? '';
+
+  Future<void> setDraft(String convId, String text) {
+    _drafts.remove(convId);
+    if (_drafts.isEmpty) {
+      _draftTimer?.cancel();
+      _draftTimer = null;
+    }
+    final key = 'draft_$convId';
+    if (text.isEmpty) return _prefs.containsKey(key) ? _prefs.remove(key) : Future.value();
+    return _prefs.getString(key) == text ? Future.value() : _prefs.setString(key, text);
+  }
+
+  void draftSoon(String convId, String text) {
+    _drafts[convId] = text;
+    _draftTimer?.cancel();
+    _draftTimer = Timer(draftAfter, () => unawaited(flushDrafts()));
+  }
+
+  Future<void> flushDrafts() async {
+    _draftTimer?.cancel();
+    _draftTimer = null;
+    for (final MapEntry(:key, :value) in {..._drafts}.entries) {
+      await setDraft(key, value);
+    }
+  }
 
   Future<void> dropConversation(String convId) async {
+    _drafts.remove(convId);
     _lowered.remove(convId);
     _readMessages.remove(convId);
     _readArtifacts.remove(convId);
@@ -725,6 +783,10 @@ class Store {
   /// Deletes everything local; there is no server account to log out of.
   Future<void> wipe() async {
     _anonChats = {};
+    _heldChats = null;
+    _draftTimer?.cancel();
+    _draftTimer = null;
+    _drafts.clear();
     _lowered.clear();
     _txCache.clear();
     _ghostTx.clear();

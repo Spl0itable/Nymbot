@@ -66,7 +66,7 @@ var CONTENT_FREE = [
   "nextReserve", "resumeExpiresIn", "retryAfterMs", "stalled", "research", "connectors", "serverRunCredits", "compacted",
   "cache", "required", "resumeExpired", "pendingInvalid", "unavailable", "busy", "rateLimited", "insufficient", "resumable", "handedOff"
 ];
-var META_FIELDS = ["followUps", "sources", "checkpoint", "staged", "actions", "plan", "steerOffer", "steerMissed", "team", "serverRuns", "pro", "proModel", "modelLabel", "taskType", "cost", "costCredits", "balance", "balanceCredits", "dustMilli", "serverRunCredits", "modelCalls"];
+var META_FIELDS = ["followUps", "sources", "checkpoint", "staged", "actions", "plan", "steerOffer", "steerMissed", "team", "serverRuns", "pro", "proModel", "modelLabel", "taskType", "cost", "costCredits", "balance", "balanceCredits", "dustMilli", "serverRunCredits", "modelCalls", "job"];
 var openRate = new Map();
 var LIVE = new Map();
 var tablesReady = new WeakSet();
@@ -247,6 +247,20 @@ async function chanRunGet(env, u, run) {
   var db = env && env.DB_BOT;
   if (!(await chanTables(db))) return null;
   return await db.prepare("SELECT run, ctl_id, phase, at FROM chan_runs WHERE pubkey = ? AND run = ?").bind(u, run).first();
+}
+
+async function chanRunsBg(env, u, runs) {
+  var out = {};
+  var db = env && env.DB_BOT;
+  var ids = (runs || []).slice(0, 50);
+  if (!ids.length) return out;
+  try {
+    if (!(await chanTables(db))) return out;
+    var st = db.prepare("SELECT run FROM chan_runs WHERE pubkey = ? AND phase = 'bg' AND run IN (" + ids.map(function () { return "?"; }).join(",") + ")");
+    var rows = await st.bind.apply(st, [u].concat(ids)).all();
+    ((rows && rows.results) || []).forEach(function (r) { out[r.run] = true; });
+  } catch (e) { }
+  return out;
 }
 
 async function chanWrapPut(env, u, run, phase, wrap) {
@@ -616,6 +630,8 @@ function chanHistory(list) {
   return out;
 }
 
+var CHAN_PEERS_MAX = 16;
+
 function chanSocket(o) {
   var env = o.env;
   var chans = new Map();
@@ -867,6 +883,13 @@ function chanSocket(o) {
     });
   }
 
+  async function holdPeers(ch, list, run) {
+    var want = (Array.isArray(list) ? list : []).filter(function (p) {
+      return p && typeof p === "object" && typeof p.run === "string" && p.run !== run;
+    }).slice(0, CHAN_PEERS_MAX);
+    await Promise.all(want.map(function (p) { return heldBy(ch, { run: p.run, c: p.c }).catch(function () { return false; }); }));
+  }
+
   async function onTurn(ch, t) {
     if (!t || typeof t !== "object") throw Object.assign(new Error("malformed"), { chanCode: "malformed" });
     var rumor = Array.isArray(t.seal) ? joinTurnSeals(ch, t.seal) : openTurnSeal({ secret: ch.secret, seal: t.seal });
@@ -891,6 +914,7 @@ function chanSocket(o) {
       pq: typeof t.pq === "string" ? t.pq : null,
       setSummary: function (text, upto) { ref.summaryOut = text; ref.summaryUpto = upto; }
     };
+    await holdPeers(ch, t.peers, run);
     return await runLeg(ch, ref, body, { turn: chanTurn });
   }
 
@@ -1332,6 +1356,7 @@ export {
   chanHistory,
   chanWrapsGet,
   chanRunGet,
+  chanRunsBg,
   chanRunEnd,
   chanReplyTags,
   chanLegHooks,

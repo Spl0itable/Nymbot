@@ -471,11 +471,6 @@ class MarkdownEditingController extends TextEditingController {
     TextStyle? style,
     required bool withComposing,
   }) {
-    if (withComposing && value.isComposingRangeValid) {
-      return super.buildTextSpan(
-          context: context, style: style, withComposing: withComposing);
-    }
-
     final base = style ?? const TextStyle();
     final theme = Theme.of(context);
     final faint = base.copyWith(
@@ -502,7 +497,42 @@ class MarkdownEditingController extends TextEditingController {
       spans.add(TextSpan(text: '\n', style: base));
       at = nl + 1;
     }
-    return TextSpan(style: base, children: spans);
+    final typing = value.composing;
+    return TextSpan(
+      style: base,
+      children: withComposing && value.isComposingRangeValid && !typing.isCollapsed
+          ? _underlined(spans, typing)
+          : spans,
+    );
+  }
+
+  static List<InlineSpan> _underlined(List<InlineSpan> spans, TextRange range) {
+    final out = <InlineSpan>[];
+    var at = 0;
+    for (final span in spans.cast<TextSpan>()) {
+      final text = span.text ?? '';
+      final end = at + text.length;
+      final from = math.max(range.start, at) - at;
+      final to = math.min(range.end, end) - at;
+      if (from >= to) {
+        out.add(span);
+      } else {
+        final style = span.style ?? const TextStyle();
+        final under = style.decoration;
+        if (from > 0) out.add(TextSpan(text: text.substring(0, from), style: style));
+        out.add(TextSpan(
+          text: text.substring(from, to),
+          style: style.copyWith(
+            decoration: under == null || under == TextDecoration.none
+                ? TextDecoration.underline
+                : TextDecoration.combine([under, TextDecoration.underline]),
+          ),
+        ));
+        if (to < text.length) out.add(TextSpan(text: text.substring(to), style: style));
+      }
+      at = end;
+    }
+    return out;
   }
 
   void _line(List<InlineSpan> spans, String text, int from, int to, TextStyle base,

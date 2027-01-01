@@ -592,6 +592,7 @@ class _ReposSheetState extends State<_ReposSheet> {
             const SizedBox(height: 10),
             TextField(
               controller: _label,
+              textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(
                   labelText: t('Label (optional)'), hintText: 'Frontend'),
             ),

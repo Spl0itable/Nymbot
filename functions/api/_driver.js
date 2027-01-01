@@ -10,6 +10,7 @@ const DRIVER_SCHED_FAIL_MAX = 3;
 const DRIVER_SWEEP_BATCH = 500;
 const DRIVER_FATAL = { 400: true, 401: true, 403: true, 404: true, 409: true, 410: true, 413: true };
 const DRIVER_QUEUE_RETRY_S = 30;
+const DRIVER_JOB_TRIES = 10;
 const DRIVER_END_TRIES = 3;
 const DRIVER_KINDS = { leg: true, end: true, sched: true, watch: true };
 const DRIVER_WATCH_MAX = 5;
@@ -162,26 +163,19 @@ async function driverConsumeOne(msg, env) {
     msg.retry({ delaySeconds: DRIVER_QUEUE_RETRY_S });
     return;
   }
-  const ask = { kind: b.kind, id: b.id, leg: String(b.leg == null ? "" : b.leg), tok: b.tok };
-  let claim = null;
+  let held = null;
   try {
-    claim = await driverOp(ns, pk, Object.assign({ drive: "claim" }, ask));
+    const res = await ns.get(ns.idFromName("j:" + b.tok)).fetch("https://driver/op", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ drive: "job-put", pubkey: pk, kind: b.kind, id: b.id, leg: String(b.leg == null ? "" : b.leg), tok: b.tok })
+    });
+    held = await res.json();
   } catch (e) {
+    held = null;
+  }
+  if (!held || !held.ok) {
     msg.retry({ delaySeconds: DRIVER_QUEUE_RETRY_S });
-    return;
-  }
-  if (!claim || !claim.go) {
-    msg.ack();
-    return;
-  }
-  const out = await driverPost(env, pk, claim.action, claim.runId, claim.leg, claim.extra);
-  const report = Object.assign({ drive: "report", status: out.status, data: out.data, day: claim.day || "" }, ask);
-  let rep = null;
-  for (let i = 0; i < 2 && !rep; i++) {
-    try { rep = await driverOp(ns, pk, report); } catch (e) { rep = null; }
-  }
-  if (rep && driverNum(rep.retry, 0) > 0) {
-    msg.retry({ delaySeconds: Math.ceil(driverNum(rep.retry, DRIVER_QUEUE_RETRY_S)) });
     return;
   }
   msg.ack();
@@ -314,6 +308,7 @@ export class NymRunDriver {
       case "clear": return this.reply(await this.clearAll());
       case "sweep": return this.reply(await this.sweep());
       case "claim": return this.reply(this.claim(body));
+      case "job-put": return this.reply(await this.jobPut(body));
       case "report": return this.reply(await this.report(body));
       case "alarm": await this.alarm(); return this.reply({ ok: true });
       default: return this.reply({ error: "unknown op" }, 400);
@@ -642,8 +637,73 @@ export class NymRunDriver {
     }
   }
 
+  async jobPut(b) {
+    if (!DRIVER_KINDS[b.kind] || typeof b.id !== "string" || !b.id || typeof b.tok !== "string" || !/^[0-9a-f]{32}$/.test(b.tok)) return { ok: false };
+    if (this.metaGet("job")) return { ok: true };
+    this.metaSet("job", JSON.stringify({ pubkey: b.pubkey, kind: b.kind, id: b.id, leg: String(b.leg == null ? "" : b.leg), tok: b.tok }));
+    await this.ctx.storage.setAlarm(this.now());
+    return { ok: true };
+  }
+
+  async jobDone() {
+    this.sql.exec("DELETE FROM meta");
+    await this.ctx.storage.deleteAlarm();
+    if (typeof this.ctx.storage.deleteAll === "function") {
+      await this.ctx.storage.deleteAll();
+      this.ready = false;
+    }
+  }
+
+  async jobRun(job) {
+    const ns = this.env.RUN_DRIVER;
+    const pk = job.pubkey;
+    const ask = { kind: job.kind, id: job.id, leg: job.leg, tok: job.tok };
+    if (this.metaGet("job_sent")) {
+      if (job.kind === "leg") {
+        try { await driverOp(ns, pk, Object.assign({ drive: "report", status: 202, data: null, day: "" }, ask)); } catch (e) { }
+      }
+      await this.jobDone();
+      return;
+    }
+    let claim = null;
+    try {
+      claim = await driverOp(ns, pk, Object.assign({ drive: "claim" }, ask));
+    } catch (e) {
+      const tries = driverNum(this.metaGet("job_tries"), 0) + 1;
+      if (tries > DRIVER_JOB_TRIES) {
+        await this.jobDone();
+        return;
+      }
+      this.metaSet("job_tries", tries);
+      await this.ctx.storage.setAlarm(this.now() + DRIVER_QUEUE_RETRY_S * 1000);
+      return;
+    }
+    if (!claim || !claim.go) {
+      await this.jobDone();
+      return;
+    }
+    this.metaSet("job_sent", "1");
+    const out = await driverPost(this.env, pk, claim.action, claim.runId, claim.leg, claim.extra);
+    const report = Object.assign({ drive: "report", status: out.status, data: out.data, day: claim.day || "" }, ask);
+    let rep = null;
+    for (let i = 0; i < 2 && !rep; i++) {
+      try { rep = await driverOp(ns, pk, report); } catch (e) { rep = null; }
+    }
+    if (rep && driverNum(rep.retry, 0) > 0) {
+      this.sql.exec("DELETE FROM meta WHERE k IN ('job_sent', 'job_tries')");
+      await this.ctx.storage.setAlarm(this.now() + Math.ceil(driverNum(rep.retry, DRIVER_QUEUE_RETRY_S)) * 1000);
+      return;
+    }
+    await this.jobDone();
+  }
+
   async alarm() {
     this.init();
+    const held = this.metaGet("job");
+    if (held) {
+      await this.jobRun(JSON.parse(held));
+      return;
+    }
     const now = this.now();
     const expired = this.rows("SELECT run_id FROM runs WHERE until_at + 60000 < ?", now);
     if (expired.length) await this.sweep();

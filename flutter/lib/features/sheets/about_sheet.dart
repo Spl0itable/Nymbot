@@ -622,6 +622,7 @@ class _AboutSheetState extends State<_AboutSheet> {
           const SizedBox(height: 10),
           TextField(
             key: const ValueKey('contact-message'),
+            textCapitalization: TextCapitalization.sentences,
             controller: _message,
             focusNode: _messageFocus,
             minLines: 3,

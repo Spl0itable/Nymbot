@@ -76,6 +76,7 @@ class _MemorySheetState extends State<_MemorySheet> {
 
     final topic = TextField(
       controller: _topic,
+      textCapitalization: TextCapitalization.sentences,
       decoration: InputDecoration(isDense: true, labelText: t('Topic')),
     );
     final scope = DropdownButtonFormField<String?>(
@@ -150,6 +151,7 @@ class _MemorySheetState extends State<_MemorySheet> {
             const SizedBox(height: 8),
             TextField(
               controller: _text,
+              textCapitalization: TextCapitalization.sentences,
               minLines: 2,
               scrollPadding: textAreaScrollPadding(context, 2),
               maxLines: 4,

@@ -773,6 +773,159 @@
         };
     }
 
+    const JOBS_KEY = 'repo_jobs';
+    const JOBS_MAX = 24;
+    const JOBS_USED = 12;
+    const SIZES_KEY = 'repo_sizes';
+    const SIZES_MAX = 60;
+    const sizesHere = new Map();
+    const jobsSeen = new Set();
+
+    function sizeScale(work, files) {
+        const size = work.size || {};
+        const usual = Number(size.files);
+        if (!(files > 0) || !(usual > 0)) return 1;
+        const scale = 1 + (Number(size.step) || 0) * Math.log2(files / usual);
+        return Math.min(Number(size.high) || 1, Math.max(Number(size.low) || 1, scale));
+    }
+
+    function workCalls(work, repos, sizes) {
+        const scales = Array.from({ length: Math.max(1, repos) }, function (_, i) { return sizeScale(work, sizes ? sizes[i] : 0); })
+            .sort(function (a, b) { return b - a; });
+        const more = scales.slice(1).reduce(function (n, x) { return n + x; }, 0);
+        const low = Number(work.lowCalls) * scales[0] + more * (Number(work.addLowCalls) || 0);
+        const high = Number(work.highCalls) * scales[0] + more * (Number(work.addHighCalls) || 0);
+        return { low: low, high: high, mid: (low + high) / 2 };
+    }
+
+    function workTree(agent, work, repos, sizes) {
+        const usual = agent.treeTokens || 0;
+        const entries = Number(work.treeEntries) || 0;
+        if (!entries || !sizes || !sizes.some(function (n) { return n > 0; })) return usual;
+        const each = Math.max(60, Math.floor(entries / Math.max(1, repos)));
+        let listed = 0;
+        for (let i = 0; i < repos; i++) listed += Math.min(sizes[i] > 0 ? sizes[i] : each, each);
+        return listed * (Number(work.treeEntryTokens) || 0);
+    }
+
+    function workCap(model, work, start) {
+        return Math.max(start, Math.min(Number(work.maxTokens) || Infinity, Number(model.context) > 0 ? Number(model.context) * 0.8 : Infinity));
+    }
+
+    function workPrice(model, work, start, out, calls, cached) {
+        const pin = Number(model.inUsdPerMTok);
+        const pout = Number(model.outUsdPerMTok);
+        const read = !cached ? pin : (Number(model.cacheReadUsdPerMTok) > 0 ? Number(model.cacheReadUsdPerMTok) : pin * 0.1);
+        const wrote = cached && Number(model.cacheWriteUsdPerMTok) > 0 ? Number(model.cacheWriteUsdPerMTok) : pin;
+        const step = Number(work.stepTokens) || 0;
+        const cap = workCap(model, work, start);
+        let kept = 0;
+        for (let i = 2; i <= calls; i++) kept += Math.min(start + (i - 2) * step, cap);
+        return ((start + (calls - 1) * step) * wrote + kept * read + calls * out * pout) / 1e6;
+    }
+
+    function quantile(list, q) {
+        const sorted = list.slice().sort(function (a, b) { return a - b; });
+        const at = (sorted.length - 1) * q;
+        const below = Math.floor(at);
+        const next = Math.min(below + 1, sorted.length - 1);
+        return sorted[below] + (sorted[next] - sorted[below]) * (at - below);
+    }
+
+    function workLearned(work, repos, jobs, sizes) {
+        const mine = workCalls(work, repos, sizes);
+        const calls = [];
+        const rates = [1];
+        (jobs || []).slice(-JOBS_USED).forEach(function (j) {
+            if (!j || !(j.calls > 0) || !(j.repos > 0)) return;
+            calls.push(j.calls / (workCalls(work, j.repos).mid * (j.size > 0 ? j.size : 1)));
+            if (j.cost > 0 && j.pred > 0) rates.push(j.cost / j.pred);
+        });
+        const share = calls.length / (calls.length + 3);
+        const blend = function (usual, q) { return calls.length ? usual * (1 - share) + quantile(calls, q) * share : usual; };
+        return { low: blend(mine.low / mine.mid, 0.2), high: blend(mine.high / mine.mid, 0.85),
+            rate: Math.min(3, Math.max(1 / 3, quantile(rates, 0.5))), jobs: calls.length };
+    }
+
+    function workBudget(b) {
+        const work = b.agent && b.agent.work;
+        return work && Number(work.lowCalls) > 0 && Number(work.highCalls) >= Number(work.lowCalls) ? work : null;
+    }
+
+    function repoJobs() {
+        const held = Store.read(JOBS_KEY, []);
+        return Array.isArray(held) ? held.filter(function (j) { return j && typeof j === 'object'; }) : [];
+    }
+
+    function keepRepoJob(conv, job, pricing) {
+        const model = catalogModel(job.model, pricing);
+        const b = estBudgets(pricing);
+        const work = workBudget(b);
+        const usd = Number(pricing && pricing.usdPerCredit) || 0;
+        const calls = Math.floor(Number(job.calls) || 0);
+        const repos = Math.floor(Number(job.repos) || 0);
+        if (!conv || conv.anon || Store.isGhost(conv.id) || !work || !model || !(usd > 0) || calls < 2 || repos < 1 || !(job.cost > 0)
+            || estPrice(model, 1, 1, 1, false) == null) return false;
+        const agent = b.agent || {};
+        const reasons = model.reasoning === true;
+        const sizes = Array.isArray(job.sizes) ? job.sizes : null;
+        const start = ((b.systemTokens && b.systemTokens.pro) || 0) + (b.scaffoldTokens || 0) + (agent.toolTokens || 0) + workTree(agent, work, repos, sizes);
+        const out = ((reasons ? b.reasoningOutTokens : b.typicalOutTokens) + (reasons ? b.reasoningLongOutTokens : b.longOutTokens)) / 2 || 0;
+        const pred = workPrice(model, work, start, out, calls, model.cachesLegs === true) / usd;
+        const row = { at: Date.now(), calls: calls, repos: repos, cost: Math.round(job.cost * 1000) / 1000, pred: Math.round(pred * 1000) / 1000,
+            size: Math.round(workCalls(work, repos, sizes).mid / workCalls(work, repos).mid * 1000) / 1000 };
+        Store.write(JOBS_KEY, repoJobs().concat([row]).slice(-JOBS_MAX));
+        return true;
+    }
+
+    function sizesKept() {
+        const held = Store.read(SIZES_KEY, []);
+        return Array.isArray(held) ? held.filter(function (r) { return r && typeof r.repo === 'string' && r.files > 0; }) : [];
+    }
+
+    function jobSizes(raw) {
+        return (Array.isArray(raw) ? raw : []).slice(0, SIZES_MAX)
+            .filter(function (r) { return r && typeof r.repo === 'string' && r.repo && Number(r.files) > 0; })
+            .map(function (r) { return { repo: r.repo.slice(0, 200), host: String(r.host || '').slice(0, 200), files: Math.floor(Number(r.files)) }; });
+    }
+
+    function keepRepoSizes(conv, raw) {
+        const rows = jobSizes(raw);
+        if (!conv || !rows.length) return;
+        const where = function (r) { return r.repo.toLowerCase() + '|' + (r.host || '').toLowerCase(); };
+        for (const r of rows) sizesHere.set(where(r), r);
+        if (conv.anon || Store.isGhost(conv.id)) return;
+        const held = sizesKept();
+        const same = rows.every(function (r) { return held.some(function (h) { return where(h) === where(r) && h.files === r.files; }); });
+        if (same) return;
+        const fresh = new Set(rows.map(where));
+        Store.write(SIZES_KEY, held.filter(function (h) { return !fresh.has(where(h)); }).concat(rows).slice(-SIZES_MAX));
+    }
+
+    function repoSizes(repos) {
+        const known = sizesKept().concat([...sizesHere.values()]);
+        return repos.map(function (r) {
+            const hit = known.filter(function (k) {
+                return k.repo.toLowerCase() === String(r.repo || '').toLowerCase()
+                    && (!k.host || !r.host || k.host.toLowerCase() === String(r.host).toLowerCase());
+            }).pop();
+            return hit ? hit.files : 0;
+        });
+    }
+
+    function noteRepoWork(conv, data, res, pricing) {
+        const job = data && data.job && typeof data.job === 'object' ? data.job : null;
+        if (!job || !conv) return;
+        keepRepoSizes(conv, job.sizes);
+        if (data.background || res.resumeToken || data.pendingTool || res.ask || res.proposal || res.failed || res.stopped || res.truncated) return;
+        const id = data.event && data.event.id ? String(data.event.id) : '';
+        if (!id || jobsSeen.has(id)) return;
+        jobsSeen.add(id);
+        if (jobsSeen.size > 200) jobsSeen.delete(jobsSeen.values().next().value);
+        keepRepoJob(conv, { model: { key: String(job.model || '') }, repos: Number(job.repos), calls: Number(job.calls), cost: Number(job.credits),
+            sizes: jobSizes(job.sizes).map(function (r) { return r.files; }) }, pricing);
+    }
+
     function estTurn(opts) {
         const pricing = opts.pricing || {};
         const b = estBudgets(pricing);
@@ -810,6 +963,23 @@
             : opts.calls + (input.dropped ? ((b.recall && b.recall.calls) || 0) : 0);
         const workIn = input.tokens + (opts.agent ? (agent.toolTokens || 0) + (agent.treeTokens || 0) : 0);
         const most = estPrice(model, input.tokens + (opts.agent ? (agent.inTokens || 0) : 0), ceiling, maxLegs, cached) / usd;
+        const work = opts.agent && opts.repos > 0 ? workBudget(b) : null;
+        if (work) {
+            const repos = Math.floor(opts.repos);
+            const sizes = opts.sizes || null;
+            const learned = workLearned(work, repos, opts.jobs, sizes);
+            const mid = workCalls(work, repos, sizes).mid;
+            const done = Math.max(0, Math.floor(Number(opts.done) || 0));
+            const begin = input.tokens + (agent.toolTokens || 0) + workTree(agent, work, repos, sizes);
+            const from = done ? Math.min(begin + done * (Number(work.stepTokens) || 0), workCap(model, work, begin)) : begin;
+            const all = Math.round(mid * learned.low);
+            const lowN = done ? Math.max(2, all - done) : Math.max(1, all);
+            const highN = done ? Math.max(lowN + 2, Math.round(mid * learned.high) - done) : Math.max(lowN + 1, Math.round(mid * learned.high));
+            const priced = function (n, out) { return workPrice(model, work, from, out, n, cached) * learned.rate / usd; };
+            const lowWork = Math.max(floor, priced(lowN, typicalOf(reasons, ceiling)));
+            const highWork = Math.max(lowWork, priced(highN, longOf(reasons, ceiling)));
+            return { low: lowWork, high: highWork, max: Math.max(highWork, most), jobs: learned.jobs, whole: true };
+        }
         const repo = repoSteps(agent.repo, opts.agent ? opts.repos : 0);
         if (repo) {
             const priced = function (n, out) {
@@ -852,14 +1022,16 @@
             }
             return { tier: 'standard', low: 1 + extra, high: 1 + extra, max: 1 + extra, parts: extra + 1, unpriced: unpriced };
         }
-        const repoCount = reposFor(conv || {}).length;
+        const attached = reposFor(conv || {});
+        const repoCount = attached.length;
         const repoTask = repoCount > 0 || connectorsFor(conv || {}).length > 0;
         const calls = repoTask ? 1 : effortCalls(conv);
         const pro = unpriced ? null : estTurn({ wire: wire, history: history, files: files, model: model, web: web, pricing: pricing,
-            calls: calls, agent: repoTask, repos: repoCount, size: reads, summary: summary });
+            calls: calls, agent: repoTask, repos: repoCount, size: reads, summary: summary, jobs: repoCount ? repoJobs() : null,
+            sizes: repoCount ? repoSizes(attached) : null, done: options && options.done });
         if (pro) {
             return { tier: 'pro', low: pro.low + extra, high: pro.high + extra, max: pro.max + extra,
-                calls, parts: extra + 1, repoTask, metered: true };
+                calls, parts: extra + 1, repoTask, metered: true, whole: pro.whole === true };
         }
         const size = String(text || '').length;
         const bump = size > 4000 ? 2 : size > 1200 ? 1 : 0;
@@ -1317,7 +1489,7 @@
                     }, { signal: controller.signal });
                 }
             } catch (e) {
-                return { status: 0, data: { error: chanFailText(e && e.code), retryable: true, chanFailed: (e && e.code) || 'dead' } };
+                return { status: 0, data: { error: (e && e.said) || chanFailText(e && e.code), retryable: true, chanFailed: (e && e.code) || 'dead' } };
             }
             return chanResult(fin);
         },
@@ -1508,7 +1680,7 @@
             if (data.checkpoint) {
                 try { this.rememberBranches(conv, data.checkpoint); } catch (_) { }
             }
-            return {
+            const res = {
                 reply: split.body,
                 wireId: HEX64.test(String(data.event.id || '')) ? String(data.event.id).toLowerCase() : null,
                 thinking: split.thinking,
@@ -1519,6 +1691,7 @@
                 dustMilli: typeof data.dustMilli === 'number' ? data.dustMilli : 0,
                 pro: !!data.pro,
                 modelCalls: data.modelCalls || 1,
+                jobCalls: data.job && Number(data.job.calls) > 0 ? Math.floor(Number(data.job.calls)) : 0,
                 lowBalance: !!data.lowBalance,
                 truncated: !!data.truncated,
                 failed: data.failed === true,
@@ -1557,6 +1730,8 @@
                 msgId: ctx.msgId || null,
                 eventId: ctx.eventId
             };
+            try { noteRepoWork(conv, data, res, window.NymbotUI && window.NymbotUI.models); } catch (_) { }
+            return res;
         },
 
         async claimStored(conv, eventId, opts) {
@@ -1920,6 +2095,11 @@
         historyCost,
         estimateLine,
         estTurn,
+        keepRepoJob,
+        keepRepoSizes,
+        noteRepoWork,
+        repoJobs,
+        repoSizes,
         effortOf,
         effortCalls,
         EFFORT,

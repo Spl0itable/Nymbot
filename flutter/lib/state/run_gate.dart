@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import '../core/utils/jitter.dart';
+
 class RunGate {
   static Duration gap = const Duration(minutes: 2);
   static Duration spread = const Duration(minutes: 3);
@@ -17,6 +19,8 @@ class RunGate {
   int _sockAt = 0;
 
   int _now() => clock?.call() ?? DateTime.now().millisecondsSinceEpoch;
+
+  int get _jitter => math.max(0, Jitter.max.inMilliseconds);
 
   int _spread() {
     final top = spread.inMilliseconds;
@@ -61,7 +65,7 @@ class RunGate {
     final g = gap.inMilliseconds;
     var at = math.max(now, _at[!anon]!) + g + _spread();
     for (final x in [_sockAt, _sock]) {
-      if (x > 0 && (at - x).abs() < g) at = x + g + _spread();
+      if (x > 0 && at + _jitter > x - g && at < x + g) at = x + g + _spread();
     }
     _due[anon] = at;
     return at;
@@ -76,7 +80,7 @@ class RunGate {
       final d = _due[side]!;
       if (d > 0 && now < d + g) from = math.max(from, d);
     }
-    _sock = from + g + _spread();
+    _sock = from + g + _jitter + _spread();
     return _sock - now;
   }
 

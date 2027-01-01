@@ -7,6 +7,8 @@
     const RESUME_MS = 60000;
     const HEX = /^[0-9a-f]{64}$/;
     const STEER_MAX = 2000;
+    const HERE_MAX = 200;
+    const HERE_KEEP_MS = 48 * 3600 * 1000;
     const STEER_KEEP_MS = 2 * 3600 * 1000;
     const KINDS = new Set(['chat', 'research', 'team', 'repo', 'connector', 'server-run', 'media', 'compare']);
     const STATES = new Set(['running', 'parked', 'waiting']);
@@ -32,6 +34,7 @@
     let settleTimer = null;
     let lastPoll = 0;
     const laterTimers = { nym: null, anon: null };
+    const laterAt = { nym: 0, anon: 0 };
     let watching = false;
 
     function clip(v, max) {
@@ -51,6 +54,7 @@
             branches: window.NymbotGitRun ? window.NymbotGitRun.branchSteps(raw.branches) : [],
             state: STATES.has(raw.state) ? raw.state : 'running',
             background: raw.background === true,
+            carrying: raw.carrying === true,
             startedAt: Number(raw.startedAt) || 0,
             updatedAt: Number(raw.updatedAt) || 0,
             sealed: raw.sealed && typeof raw.sealed === 'object' && typeof raw.sealed.label === 'string' && typeof raw.sealed.progress === 'string'
@@ -129,7 +133,32 @@
         for (const [k, at] of [...ended]) if (now - at > ENDED_KEEP_MS) ended.delete(k);
         const at = ended.get(r.replyTo);
         if (!at) return false;
-        return r.state !== 'running' || now - at < ENDED_GRACE_MS;
+        return (r.state !== 'running' && !r.carrying) || now - at < ENDED_GRACE_MS;
+    }
+
+    const hereRuns = new Set();
+
+    function hereHeld() {
+        const held = Store().read('runs_here', []);
+        const now = Date.now();
+        return (Array.isArray(held) ? held : []).filter(x => x && HEX.test(String(x.run || '')) && now - (Number(x.at) || 0) < HERE_KEEP_MS);
+    }
+
+    function startedHere(convId, run) {
+        const id = String(run || '');
+        if (!HEX.test(id) || hereRuns.has(id)) return;
+        hereRuns.add(id);
+        if (hereRuns.size > HERE_MAX) hereRuns.delete(hereRuns.values().next().value);
+        const conv = Store().conversation(convId);
+        if (!conv || conv.anon || Store().isGhost(convId)) return;
+        const kept = hereHeld().filter(x => x.run !== id);
+        kept.push({ run: id, at: Date.now() });
+        Store().write('runs_here', kept.slice(-HERE_MAX));
+    }
+
+    function elsewhere(conv, r) {
+        if (!r || r.background || !conv || conv.anon || Store().isGhost(conv.id)) return false;
+        return !hereRuns.has(r.replyTo) && !hereHeld().some(x => x.run === r.replyTo);
     }
 
     function settled(turn) {
@@ -216,6 +245,10 @@
         return Math.floor(top * (crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296));
     }
 
+    function jitterTop() {
+        return Math.max(0, Number(Api() && Api().JITTER_MS) || 0);
+    }
+
     const gate = {
         at: { nym: 0, anon: 0 },
         due: { nym: 0, anon: 0 },
@@ -250,8 +283,9 @@
             const o = this.other(side);
             this.settle(o, now);
             if (this.busy(o, now)) return 0;
-            let at = Math.max(now, this.at[o]) + api.ANON_GAP_MS + spread();
-            for (const x of [this.sockAt, this.sock]) if (x && Math.abs(at - x) < api.ANON_GAP_MS) at = x + api.ANON_GAP_MS + spread();
+            const gap = Math.max(0, Number(api.ANON_GAP_MS) || 0);
+            let at = Math.max(now, this.at[o]) + gap + spread();
+            for (const x of [this.sockAt, this.sock]) if (x && at + jitterTop() > x - gap && at < x + gap) at = x + gap + spread();
             this.due[side] = at;
             return at;
         },
@@ -263,7 +297,7 @@
                 this.settle(side, now);
                 if (this.due[side] && now < this.due[side] + gap) from = Math.max(from, this.due[side]);
             }
-            this.sock = from + gap + spread();
+            this.sock = from + gap + jitterTop() + spread();
             return this.sock - now;
         },
         free() {
@@ -299,10 +333,14 @@
 
     function later(ui, side) {
         const due = gate.hold(side);
-        if (laterTimers[side]) return;
         const now = Date.now();
         const theirs = gate.due[gate.other(side)];
         const wait = due ? due - now : (theirs > now ? theirs - now : api.ANON_GAP_MS + spread());
+        if (laterTimers[side]) {
+            if (laterAt[side] <= now + wait + Math.max(0, Number(api.ANON_SPREAD_MS) || 0)) return;
+            clearTimeout(laterTimers[side]);
+        }
+        laterAt[side] = now + wait;
         laterTimers[side] = setTimeout(() => {
             laterTimers[side] = null;
             const open = anonOpen(ui);
@@ -325,7 +363,7 @@
         }
         lastPoll = Date.now();
         polling = (async () => {
-            if (open) await readAnon(open);
+            if (open) await readAnon(ui, open);
             else await readNym();
             remote = remote.filter(r => !endedHere(r));
             render(ui, side);
@@ -372,20 +410,23 @@
                         try { Chat().rememberBranchStep(b, null, null); } catch (_) { }
                     }
                 }
-            } else if (res.status && res.status !== 429) {
+            } else if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
                 mine = [];
             }
         } catch (_) { }
         remote = mine != null ? mine : remote.filter(r => !r.anon);
     }
 
-    async function readAnon(open) {
+    async function readAnon(ui, open) {
         const signer = HEX.test(String(open.rootId || '')) ? signerFor(open) : null;
         let theirs = null;
         if (signer) {
             try {
                 await Api().jitter();
-                if (!gate.ready('anon')) return;
+                if (!gate.ready('anon')) {
+                    later(ui, 'anon');
+                    return;
+                }
                 gate.stamp('anon');
                 const res = await Api().liveRuns(open.rootId, { signer });
                 gate.stamp('anon');
@@ -626,6 +667,7 @@
         ended.set(runId, Date.now());
         render(ui);
         if (typeof ui.stoppedRun === 'function') ui.stoppedRun(runId, same ? conv : null);
+        if (same && typeof ui.keepStoppedBranches === 'function') ui.keepStoppedBranches(conv, null, null, runId).catch(() => { });
         if (r && (!r.anon || same)) await cancel(ui, same ? conv : null, runId, null).catch(() => null);
         ui.toast(t('Stopped.'));
     }
@@ -711,11 +753,14 @@
 
     async function steerRemote(ui, runId) {
         if (!remote.some(x => x.replyTo === runId)) await poll(ui).catch(() => { });
+        const own = [...ui.turns.values()].find(x => x.runId === runId);
+        if (own) { await steer(ui, own); return; }
         const r = others(ui).find(x => x.replyTo === runId);
         const conv = r ? convForThread(r.thread) : null;
         if (r && r.anon && !conv) return;
         const text = await askSteer(ui);
         if (!text) return;
+        if (!r && anonOpen(ui)) { await offer(ui, null, text, t('That request has finished')); return; }
         await deliver(ui, conv, runId, null, text, true, !!(r && r.sealed));
     }
 
@@ -731,6 +776,8 @@
         pollNym,
         nymBusy,
         settled,
+        startedHere,
+        elsewhere,
         follow,
         forConv,
         chatOpened,

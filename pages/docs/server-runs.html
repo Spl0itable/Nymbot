@@ -54,7 +54,8 @@
 
             <h2 id="what-it-is">What is a server run</h2>
             <p>A server run starts a fresh container, puts your code in it, runs it, sends back what it
-                printed and destroys the container. You see the most it can cost before it starts, and you
+                printed and destroys the container. In a repository task the container
+                <a href="#kept-server">stays up a few minutes</a> for the task's next command. You see the most it can cost before it starts, and you
                 pay from your <a href="/docs/credits/#two-balances">Pro balance</a> for the time it actually
                 ran.</p>
             <p>There are two ways in: <strong>Run on server</strong> on a code block, and server runs that
@@ -136,6 +137,14 @@
                 are not written to your repository. Changes to the repository come only from the reply's own
                 edits.</p>
 
+            <h3 id="kept-server">The server stays up between commands</h3>
+            <p>Within one task, the server stays up for 5 minutes after each command, so the next command finds
+                the packages and build output that are already there instead of installing everything again.
+                Before each command the repository's own files are put back to the repository plus the reply's
+                edits. When the task ends, the server is destroyed.</p>
+            <p>You pay the server's base rate for the minutes it waits, with no margin and no browser surcharge,
+                as part of the reply. The most this can cost is included in the price on the card.</p>
+
             <h2 id="site-checker">Checking a website</h2>
             <p>The <strong>Site checker</strong> chip opens a public web address in a fresh browser on Nymbot's
                 server and reports what it finds: console errors, failed requests, load times, web app checks, a
@@ -145,9 +154,10 @@
 
             <h2 id="isolation">What is isolated</h2>
             <ul>
-                <li><strong>A fresh container for every run.</strong> Nothing is shared with another run or
-                    another person, and the container is destroyed when the run ends, whether it succeeded or
-                    failed.</li>
+                <li><strong>A container of your own.</strong> Nothing is shared with another person, another
+                    chat or another task. The container is destroyed when the run ends, whether it succeeded or
+                    failed. Only in a repository task does it stay up a few minutes for the same task's next
+                    command.</li>
                 <li><strong>No internet except package registries.</strong> The container can download from
                     the places packages come from: PyPI, npm and yarn, pub.dev and Google's storage for
                     Flutter and Dart, the Go module proxy, crates.io, Maven Central, and GitHub for git

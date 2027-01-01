@@ -55,6 +55,7 @@ String progressLine(TurnStep step, {bool legs = false}) {
     case 'connector-tool':
       return Connectors.progressLine(step);
     case 'thinking':
+    case 'say':
       return step.text;
     case 'check':
       return step.tool == 'nudge' && step.text.isNotEmpty
@@ -87,6 +88,7 @@ String? spanLabel(int at, int end, int now) {
 List<String> timedProgressLines(List<TurnStep> steps, {int now = 0, bool legs = false}) {
   final lines = <({String line, int at, int end})>[];
   for (final s in trimProgress(steps)) {
+    if (s.kind == 'say') continue;
     final line = progressLine(s, legs: legs);
     if (s.at > 0 && lines.isNotEmpty && lines.last.end == 0 && (line.isEmpty || line != lines.last.line)) {
       final last = lines.removeLast();

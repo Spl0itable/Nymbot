@@ -23,6 +23,7 @@ Future<void> showTeamSheet(BuildContext context) async {
     messenger
       ..clearSnackBars()
       ..showSnackBar(SnackBar(
+        persist: false,
         content: UiText(reason),
         action: pick && context.mounted
             ? SnackBarAction(label: t('Pick a Pro model'), onPressed: () => showModelsSheet(context))

@@ -202,6 +202,7 @@ Future<void> runCodeOnServer(
   final app = AppScope.read(context);
   final messenger = ScaffoldMessenger.maybeOf(context);
   void say(String text, {bool buy = false}) => messenger?.showSnackBar(SnackBar(
+        persist: false,
         content: UiText(withoutBuyHints(text)),
         action: buy && !creditPurchasesDisabled && context.mounted
             ? SnackBarAction(label: t('Add Pro credits'), onPressed: () => showCreditsSheet(context, tier: 'pro'))

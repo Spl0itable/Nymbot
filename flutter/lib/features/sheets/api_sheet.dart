@@ -1527,6 +1527,7 @@ class _KeyEditorState extends State<_KeyEditor> {
         children: [
           TextField(
             key: const ValueKey('api-key-name'),
+            textCapitalization: TextCapitalization.sentences,
             controller: _name,
             maxLength: kApiKeyNameMax,
             autofocus: existing == null,

@@ -20,12 +20,28 @@
                 if (!window.indexedDB) { resolve(null); return; }
                 const req = indexedDB.open(SPILL_DB, 1);
                 req.onupgradeneeded = () => { try { req.result.createObjectStore('kv'); } catch (_) { } };
-                req.onsuccess = () => resolve(req.result);
+                req.onsuccess = () => {
+                    const db = req.result;
+                    db.onversionchange = () => { spillDb = null; db.close(); };
+                    resolve(db);
+                };
                 req.onerror = () => resolve(null);
                 req.onblocked = () => resolve(null);
             } catch (_) { resolve(null); }
         });
         return spillDb;
+    }
+
+    function spillDrop() {
+        const held = spillDb;
+        spillDb = null;
+        spilled.clear();
+        if (!held) return;
+        held.then((db) => {
+            if (!db) return;
+            db.close();
+            indexedDB.deleteDatabase(SPILL_DB);
+        }).catch(() => { });
     }
 
     function spillSave(full, text) {
@@ -181,7 +197,7 @@
         }
     }
 
-    const QUIET = /^(?:draft_|thread_|sync_|free_|view_|chan:|runs_inflight$|ecash$)/;
+    const QUIET = /^(?:draft_|thread_|sync_|free_|view_|chan:|runs_inflight$|runs_here$|repo_jobs$|repo_sizes$|repo_notice$|ecash$)/;
     const watchers = [];
 
     // Applying server data is not a local change; without this the sync fed itself.
@@ -1126,8 +1142,7 @@
             epoch++;
             lowered.clear();
             if (window.NymbotVault) window.NymbotVault.clear();
-            for (const k of spilled.keys()) spillSave(k, null);
-            spilled.clear();
+            spillDrop();
             const keys = [];
             for (let i = 0; i < localStorage.length; i++) {
                 const k = localStorage.key(i);

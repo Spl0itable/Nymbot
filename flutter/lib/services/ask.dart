@@ -193,7 +193,7 @@ class Ask {
         ? '${bgRaw['runId']}'
         : null;
     final tok = d['resumeToken'];
-    final token = bg == null && tok is String && RegExp(r'^[0-9a-f]{32,64}$', caseSensitive: false).hasMatch(tok)
+    final token = bg == null && tok is String && RegExp(r'^(?:[0-9a-f]{32,64}|[0-9a-f]{128})$', caseSensitive: false).hasMatch(tok)
         ? tok
         : null;
     return {

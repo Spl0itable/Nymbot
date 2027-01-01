@@ -241,6 +241,7 @@ class _CompareSheetState extends State<_CompareSheet> {
               const SizedBox(height: 12),
               TextField(
                 controller: _prompt,
+                textCapitalization: TextCapitalization.sentences,
                 maxLines: 4,
                 minLines: 2,
                 scrollPadding: textAreaScrollPadding(context, 2),

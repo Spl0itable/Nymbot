@@ -96,11 +96,13 @@ import 'sheets/skills_sheet.dart';
 import '../services/skills.dart';
 import 'sheets/repos_sheet.dart';
 import 'rewind_dialog.dart';
+import 'toast.dart';
 import 'toolbar.dart';
 import 'tour.dart';
 import 'i18n/i18n.dart';
 import 'purchase_policy.dart';
 import 'nym_glyph.dart';
+import 'thread_view.dart';
 
 String supportSendError(ContactOutcome outcome, {required bool connected}) {
   if (outcome == ContactOutcome.tooLong) {
@@ -237,6 +239,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final conv = app.current;
       if (conv != null) _input.setMarkdown(app.store.draft(conv.id));
       app.onCapPrompt = _capPrompt;
+      app.onRepoNotice = _repoNotice;
       app.onGiveBack = (merge) {
         if (!mounted) return;
         _input.setMarkdown(merge(_input.markdown));
@@ -410,6 +413,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(SnackBar(
+        persist: false,
         content: UiText(text),
         duration: const Duration(seconds: 6),
         action: SnackBarAction(
@@ -422,7 +426,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.hidden) _app?.onScreen(false);
-    if (state != AppLifecycleState.resumed) return;
+    if (state != AppLifecycleState.resumed) {
+      unawaited(_app?.store.flushDrafts());
+      return;
+    }
     _app?.onScreen(true);
     unawaited(_app?.resumed());
   }
@@ -960,6 +967,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(SnackBar(
+        persist: false,
         content: UiText(text),
         duration: const Duration(seconds: 8),
         action: SnackBarAction(label: t('Undo'), onPressed: undo),
@@ -1722,6 +1730,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return choice;
   }
 
+  Future<bool> _repoNotice(String body) async {
+    if (!mounted) return false;
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: Text(t('Before Nymbot works on your repository')),
+            content: SingleChildScrollView(child: Text(body)),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: Text(t('Not now'))),
+              FilledButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(t('Start'))),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
   Future<bool?> _backgroundPrompt(double? credits) async {
     if (!mounted) return null;
     return showDialog<bool>(
@@ -2082,6 +2106,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               TextField(
                 controller: controller,
                 autofocus: true,
+                textCapitalization: TextCapitalization.sentences,
                 minLines: 3,
                 scrollPadding: textAreaScrollPadding(context, 3),
                 maxLines: 10,
@@ -2300,7 +2325,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final position = _scroll.position;
       final double target;
       if (first || low == null) {
-        target = position.maxScrollExtent * at / math.max(1, messages.length - 1);
+        target = position.minScrollExtent +
+            (position.maxScrollExtent - position.minScrollExtent) *
+                at /
+                math.max(1, messages.length - 1);
       } else if (at < low) {
         target = position.pixels - position.viewportDimension * 0.8;
       } else {
@@ -2500,9 +2528,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ],
                 ),
               ),
-              Builder(
-                  builder: (context) =>
-                      _composer(context, AppScope.watch(context, _composerPick))),
+              ToastAnchor(
+                child: Builder(
+                    builder: (context) =>
+                        _composer(context, AppScope.watch(context, _composerPick))),
+              ),
             ],
           ),
           ),
@@ -2691,12 +2721,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               builder: (context, now) => TypingIndicator(
                 label: label,
                 showAvatar: app.settings.avatars,
+                said: run.said,
                 steps: timedProgressLines(run.steps, now: now, legs: legs),
               ),
             )
           : TypingIndicator(
               label: label,
               showAvatar: app.settings.avatars,
+              said: run.said,
               steps: _progressLines(run.steps, legs: legs),
             );
       final partial = run.draft?.trim() ?? '';
@@ -2769,6 +2801,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return out;
   }
 
+  static const int _splitOver = 40;
+  static const int _splitTail = 10;
+  static const _tailKey = ValueKey('message-tail');
+  String? _splitConv;
+  String? _splitId;
+  int _splitIndex = 0;
+
+  int _splitOf(String? convId, List<ChatMessage> messages) {
+    if (messages.isEmpty) return 0;
+    if (_splitConv != convId) {
+      _splitConv = convId;
+      _splitId = null;
+      if (messages.length > _splitOver) {
+        _splitIndex = messages.length - _splitTail;
+        _splitId = messages[_splitIndex].id;
+      }
+    }
+    final id = _splitId;
+    if (id == null) return 0;
+    if (_splitIndex < messages.length && messages[_splitIndex].id == id) return _splitIndex;
+    final at = messages.lastIndexWhere((m) => m.id == id);
+    if (at != -1) return _splitIndex = at;
+    if (messages.length <= _splitOver) {
+      _splitId = null;
+      _settleBottom(++_settling, 4);
+      return 0;
+    }
+    _splitIndex = math.min(_splitIndex, messages.length - _splitTail);
+    _splitId = messages[_splitIndex].id;
+    return _splitIndex;
+  }
+
   Widget _messages(BuildContext context, AppController app) {
     final runs = [...app.runsIn(app.current), ...app.backgroundCardsIn(app.current)];
     if (app.messages.isEmpty &&
@@ -2837,7 +2901,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       (remoteBefore[at] ??= []).add(r);
     }
     final entries = <Object>[];
+    final splitAt = _splitOf(app.current?.id, messages);
+    var split = 0;
     for (var i = 0; i <= messages.length; i++) {
+      if (i == splitAt) split = entries.length;
       entries.addAll(before[i] ?? const <ChatTurn>[]);
       entries.addAll(remoteBefore[i] ?? const <RemoteRun>[]);
       if (i < messages.length) {
@@ -2869,18 +2936,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _bubbleConv = conv?.id;
       _bubbles.clear();
     }
-    return StickyAvatarScope(
-      child: NotificationListener<ScrollNotification>(
-        onNotification: _threadScrolled,
-        child: SelectionArea(
-          child: ListView.builder(
-          key: const ValueKey('message-list'),
-          controller: _scroll,
-          physics: const AlwaysScrollableScrollPhysics(),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: EdgeInsets.fromLTRB(inset, 12, inset, 16),
-          itemCount: entries.length,
-          itemBuilder: (context, e) {
+    Widget row(BuildContext context, int e) {
             final entry = entries[e];
             if (entry is DateTime) {
               return SelectionContainer.disabled(child: DayMark(day: entry));
@@ -3035,8 +3091,37 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             );
             if (reusable) _bubbles[m.id] = (m, sig, out);
             return out;
-          },
-        ),
+    }
+
+    return StickyAvatarScope(
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _threadScrolled,
+        child: SelectionArea(
+          child: ThreadView(
+            key: const ValueKey('message-list'),
+            controller: _scroll,
+            physics: const AlwaysScrollableScrollPhysics(),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            center: _tailKey,
+            anchor: split == 0 ? 0 : 1,
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(inset, split == 0 ? 0 : 12, inset, 0),
+                sliver: SliverList.builder(
+                  itemCount: split,
+                  itemBuilder: (context, i) => row(context, split - 1 - i),
+                ),
+              ),
+              SliverPadding(
+                key: _tailKey,
+                padding: EdgeInsets.fromLTRB(inset, split == 0 ? 12 : 0, inset, 16),
+                sliver: SliverList.builder(
+                  itemCount: entries.length - split,
+                  itemBuilder: (context, i) => row(context, split + i),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -3333,6 +3418,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       controller: _input,
                       focusNode: _inputFocus,
                       scrollController: _inputScroll,
+                      textCapitalization: TextCapitalization.sentences,
                       contentInsertionConfiguration:
                           ImagePasteScope.keyboardInsertion(_onPastedImage),
                       contextMenuBuilder: (context, state) =>
@@ -3361,7 +3447,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         }
                         _lastInput = v;
                         final conv = app.current;
-                        if (conv != null) app.store.setDraft(conv.id, _input.markdown);
+                        if (conv != null) app.store.draftSoon(conv.id, _input.markdown);
                         final mentioning = Mentions.typing(v) != null;
                         if (mentioning && app.mentionCatalog == null) {
                           unawaited(app.ensureMentionCatalog());
@@ -3552,7 +3638,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           );
                         }),
                       );
-                if (!support && repoBarCompact(context) && app.activeRepos.isNotEmpty) {
+                if (!support && box.maxWidth < 560 && app.activeRepos.isNotEmpty) {
                   return Column(
                     key: const ValueKey('composer-foot-stacked'),
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3571,7 +3657,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ],
                   );
                 }
-                return Row(children: [Expanded(child: hints), ?meter]);
+                return Row(children: [
+                  if (!support && app.activeRepos.isNotEmpty) ...[
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: math.min(288, box.maxWidth * 0.4)),
+                      child: const RepoPill(),
+                    ),
+                    const SizedBox(width: 2),
+                  ],
+                  Expanded(child: hints),
+                  ?meter,
+                ]);
               },
             ),
           ],
@@ -3669,6 +3765,7 @@ Future<void> runChatMenuChoice(BuildContext context, AppController app,
         messenger
           ..clearSnackBars()
           ..showSnackBar(SnackBar(
+            persist: false,
             content: UiText(t('Cleared.')),
             duration: const Duration(seconds: 8),
             action: SnackBarAction(
@@ -3721,6 +3818,7 @@ Future<void> renameChatDialog(
       content: TextField(
         controller: controller,
         autofocus: true,
+        textCapitalization: TextCapitalization.sentences,
         textInputAction: TextInputAction.done,
         onSubmitted: (value) => Navigator.pop(context, value),
       ),
@@ -3788,6 +3886,7 @@ class _ChatDrawerState extends State<_ChatDrawer> {
   static const double _markSize = 26;
   bool _libraryOpen = false;
   int? _artifactCount;
+  final Map<String, (List<Object?>, Widget)> _rowCache = {};
   late final TextEditingController _search;
 
   @override
@@ -3888,6 +3987,7 @@ class _ChatDrawerState extends State<_ChatDrawer> {
     }
     final list = [for (final group in byGroup.values) ...group];
 
+    final theme = Theme.of(context);
     final rows = <Widget>[];
     String? group;
     for (final conv in list) {
@@ -3910,7 +4010,27 @@ class _ChatDrawerState extends State<_ChatDrawer> {
       final bits = <String>[];
       if (repos.isNotEmpty) bits.add(repos.map((r) => r.display).join(', '));
       if (conv.tags.isNotEmpty) bits.add(conv.tags.map((x) => '#$x').join(' '));
-      rows.add(GestureDetector(
+      final busy = app.sendingIn(conv);
+      final sig = [
+        conv,
+        theme,
+        app.settings,
+        app.settingsRev,
+        conv.id == app.current?.id,
+        conv.pinned,
+        conv.title,
+        conv.anon,
+        conv.support,
+        conv.unread,
+        busy,
+        bits.join(' · '),
+      ];
+      final held = _rowCache[conv.id];
+      if (held != null && listEquals(held.$1, sig)) {
+        rows.add(held.$2);
+        continue;
+      }
+      final row = GestureDetector(
         excludeFromSemantics: true,
         onSecondaryTapUp: (details) => _chatMenu(conv, details.globalPosition),
         child: ListTile(
@@ -3941,7 +4061,7 @@ class _ChatDrawerState extends State<_ChatDrawer> {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (app.sendingIn(conv))
+            if (busy)
               const Padding(
                 padding: EdgeInsets.only(right: 3),
                 child: BusyDots(key: ValueKey('chat-busy')),
@@ -3978,8 +4098,11 @@ class _ChatDrawerState extends State<_ChatDrawer> {
           _close();
         },
         ),
-      ));
+      );
+      _rowCache[conv.id] = (sig, row);
+      rows.add(row);
     }
+    if (_rowCache.length > list.length * 2 + 64) _rowCache.clear();
 
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 3.0);
     final head = <Widget>[
@@ -4435,6 +4558,7 @@ class _FadedChatListState extends State<_FadedChatList> {
 List<String> _progressLines(List<TurnStep> steps, {bool legs = false}) {
   final out = <String>[];
   for (final s in trimProgress(steps)) {
+    if (s.kind == 'say') continue;
     final line = progressLine(s, legs: legs);
     if (line.isEmpty || (out.isNotEmpty && out.last == line)) continue;
     out.add(line);
@@ -4500,6 +4624,10 @@ List<Object?> _drawerPick(AppController app) {
     app.relaysUp,
     app.standardBalance,
     app.proBalance,
+    app.runningCount,
+    app.workspaces.length,
+    app.bots.length,
+    app.schedules.where((s) => s.enabled).length,
     for (final f in app.folders) ...[f.id, f.name],
     for (final r in app.repos) r,
     for (final c in app.visibleConversations) ...[

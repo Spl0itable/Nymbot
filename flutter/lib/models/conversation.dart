@@ -254,6 +254,7 @@ class ChatMessage {
     this.modelMakerName,
     this.pro,
     this.calls = 1,
+    this.jobCalls = 0,
     this.task,
     this.checkpoint,
     this.pendingTool,
@@ -313,6 +314,7 @@ class ChatMessage {
 
   /// What the worker reported for the charge, for the cost breakdown.
   final int calls;
+  final int jobCalls;
   final String? task;
 
   /// Repo changes and the prior branch head, so the run can be reverted.
@@ -398,6 +400,7 @@ class ChatMessage {
         modelMakerName: modelMakerName,
         pro: pro,
         calls: calls,
+        jobCalls: jobCalls,
         task: task,
         checkpoint: checkpoint ?? this.checkpoint,
         pendingTool: pendingTool ?? this.pendingTool,
@@ -449,6 +452,7 @@ class ChatMessage {
         if (modelMakerName != null) 'modelMakerName': modelMakerName,
         if (pro != null) 'pro': pro,
         'calls': calls,
+        if (jobCalls > 0) 'jobCalls': jobCalls,
         if (checkpoint != null) 'checkpoint': checkpoint,
         if (pendingTool != null) 'pendingTool': pendingTool,
         if (staged != null) 'staged': staged,
@@ -503,6 +507,7 @@ class ChatMessage {
         modelMakerName: j['modelMakerName'] as String?,
         pro: j['pro'] as bool?,
         calls: (j['calls'] as num?)?.toInt() ?? 1,
+        jobCalls: (j['jobCalls'] as num?)?.toInt() ?? 0,
         checkpoint: j['checkpoint'] as Map<String, dynamic>?,
         pendingTool: j['pendingTool'] as Map<String, dynamic>?,
         staged: j['staged'] as Map<String, dynamic>?,

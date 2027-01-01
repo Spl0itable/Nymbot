@@ -125,10 +125,11 @@ export function monitorRepeatNudge(rep) {
     "already have: make the change, try a different file or search, or stop and tell the user what is blocking you.";
 }
 
-export function monitorAsk(convo, skip) {
+export function monitorAsk(convo, skip, lead) {
   var list = Array.isArray(convo) ? convo : [];
   var not = Array.isArray(skip) ? skip : [];
   var text = "";
+  var later = [];
   for (var i = list.length - 1; i >= 0; i--) {
     var m = list[i];
     if (!m || m.role !== "user") continue;
@@ -137,18 +138,26 @@ export function monitorAsk(convo, skip) {
       ? c.map(function (p) { return p && p.type === "text" ? String(p.text || "") : ""; }).join(" ")
       : "";
     if (!s || s.indexOf(MONITOR_LEAD) === 0 || not.indexOf(s) !== -1) continue;
+    if (lead && s.indexOf(lead) === 0) {
+      later.unshift(s.slice(s.indexOf("\n") + 1));
+      continue;
+    }
     text = s;
     break;
   }
-  return text.replace(/\s+/g, " ").trim().slice(0, MONITOR_ASK_CHARS);
+  var flat = function (t) { return t.replace(/\s+/g, " ").trim(); };
+  var added = flat(later.join(" ")).slice(0, Math.floor(MONITOR_ASK_CHARS / 2));
+  if (!added) return flat(text).slice(0, MONITOR_ASK_CHARS);
+  var tail = " Added while it worked: " + added;
+  return flat(text).slice(0, MONITOR_ASK_CHARS - tail.length) + tail;
 }
 
-export function monitorDigest(convo, steps, skip) {
+export function monitorDigest(convo, steps, skip, lead) {
   var lines = (steps || []).map(function (s, i) {
     var how = !s.done ? "no result yet" : s.error ? "failed" : "ok, " + s.size + " chars";
     return (i + 1) + ". " + s.name + (s.target ? " " + JSON.stringify(s.target) : "") + ": " + how;
   });
-  return "The user asked:\n" + (monitorAsk(convo, skip) || "(not shown)") + "\n\nThe agent's most recent tool calls, oldest first:\n" +
+  return "The user asked:\n" + (monitorAsk(convo, skip, lead) || "(not shown)") + "\n\nThe agent's most recent tool calls, oldest first:\n" +
     lines.join("\n");
 }
 
@@ -214,7 +223,7 @@ export function monitorNew(opts) {
         if (!model) model = await o.model();
         var r = await o.chat(env, model, [
           { role: "system", content: MONITOR_PROMPT },
-          { role: "user", content: monitorDigest(convo, steps, o.skip) + (o.noThink || "") }
+          { role: "user", content: monitorDigest(convo, steps, o.skip, o.noteLead) + (o.noThink || "") }
         ], MONITOR_MAX_TOKENS, null);
         add(r && r.usage);
         var v = monitorVerdict(typeof o.text === "function" ? o.text(r && r.msg) : (r && r.msg && r.msg.content));

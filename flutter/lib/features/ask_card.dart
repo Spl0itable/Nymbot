@@ -246,6 +246,7 @@ class _AskCardState extends State<AskCard> {
                   padding: const EdgeInsets.only(top: 4),
                   child: TextField(
                     key: ValueKey('ask-other-text-$i'),
+                    textCapitalization: TextCapitalization.sentences,
                     controller: _text[i],
                     enabled: open,
                     maxLength: AskLimits.other,

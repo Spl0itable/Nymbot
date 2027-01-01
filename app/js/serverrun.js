@@ -774,6 +774,7 @@
             command: String(p.command || '').slice(0, COMMAND_KEPT),
             timeoutSec: Math.max(0, Math.floor(Number(p.timeoutSec) || 0)),
             maxCredits: Math.max(0, Number(p.maxCredits) || 0),
+            keptMinutes: Math.max(0, Math.floor(Number(p.keptMinutes) || 0)),
             surcharge: Number(p.surcharge) > 1 ? Number(p.surcharge) : 0,
             creditsPerMinute: Math.max(0, Number(p.creditsPerMinute) || 0),
             repo: p.repo ? String(p.repo).slice(0, 200) : '',
@@ -813,6 +814,7 @@
         card.appendChild(el('div', 'server-run-meta', t('Time limit: {time}', { time: timeLabel(p.timeoutSec) })));
         if (Number(p.surcharge) > 1) for (const n of surchargeNodes(Number(p.creditsPerMinute) || 0)) card.appendChild(n);
         card.appendChild(el('div', 'server-run-price', t('Up to {credits} Pro credits', { credits: credits(p.maxCredits) })));
+        if (Number(p.keptMinutes) > 0) card.appendChild(el('div', 'server-run-meta server-run-kept', t('Includes keeping the server ready for the next command, for up to {time}, at its base rate', { time: timeLabel(p.keptMinutes * 60) })));
         if (p.staged && Array.isArray(p.staged.files) && p.staged.files.length) card.appendChild(stagedNode(p.staged));
         return settleRow(U, m, p, card);
     }

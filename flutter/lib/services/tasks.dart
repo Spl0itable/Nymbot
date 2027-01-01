@@ -24,8 +24,10 @@ class TaskItem {
       this.approval = false,
       this.tool = '',
       this.group = false,
+      this.branch = false,
       this.question = false,
       this.planned = false,
+      this.say = false,
       this.run,
       this.at = 0,
       this.end = 0})
@@ -40,8 +42,10 @@ class TaskItem {
   final bool approval;
   final String tool;
   final bool group;
+  final bool branch;
   final bool question;
   final bool planned;
+  final bool say;
   Map<String, dynamic>? run;
   int at;
   int end;
@@ -79,7 +83,7 @@ class TaskGroup {
 class Tasks {
   const Tasks._();
 
-  static const _kinds = {'team', 'research', 'tool', 'connector', 'server-run', 'search', 'page'};
+  static const _kinds = {'team', 'research', 'tool', 'connector', 'server-run', 'search', 'page', 'say'};
   static const _text = ['stage', 'text', 'query', 'host', 'tool', 'target', 'connector', 'image', 'command', 'model'];
   static const _numbers = ['lane', 'credits', 'code', 'subs', 'queries', 'found', 'sources', 'workers', 'ms', 'round', 'at', 'endAt'];
   static const maxSteps = 160;
@@ -97,7 +101,7 @@ class Tasks {
     final out = <String, dynamic>{'kind': step['kind']};
     for (final k in _text) {
       final v = step[k];
-      if (v is String && v.trim().isNotEmpty) out[k] = _clip(v, 200);
+      if (v is String && v.trim().isNotEmpty) out[k] = _clip(v, step['kind'] == 'say' ? 400 : 200);
     }
     for (final k in _numbers) {
       final v = step[k];
@@ -153,7 +157,7 @@ class Tasks {
       {List<Map<String, dynamic>> plan = const [], int startedAt = 0, int finishedAt = 0}) {
     final steps = _bounded(_closed(live.steps, finishedAt));
     final mode = modeOf(live.team, live.research, steps);
-    if (steps.isEmpty && mode == 'chat' && plan.isEmpty) return null;
+    if (steps.every((s) => s['kind'] == 'say') && mode == 'chat' && plan.isEmpty) return null;
     final workers = (live.team?['workers'] as num?)?.floor() ?? 0;
     return {
       'v': 1,
@@ -276,8 +280,9 @@ class Tasks {
   static String _endState(String end) => end == 'failed' ? 'failed' : (end == 'stopped' ? 'stopped' : 'done');
 
   static List<TaskItem> _settle(List<TaskItem> items, bool live, String end) {
-    if (items.isEmpty) return items;
-    final last = items.last;
+    final steps = items.where((x) => !x.say);
+    if (steps.isEmpty) return items;
+    final last = steps.last;
     if (live) {
       if (last.state == 'done') last.state = 'active';
       return items;
@@ -477,6 +482,11 @@ class Tasks {
       final kind = s['kind'];
       final at = _ms(s['at']);
       final until = _ms(s['endAt']);
+      if (kind == 'say') {
+        final text = '${s['text'] ?? ''}';
+        if (text.isNotEmpty) out.add(TaskItem(text, 'done', say: true));
+        continue;
+      }
       if (kind == 'server-run') {
         if (s['stage'] == 'start') {
           final run = <String, dynamic>{'image': s['image'], 'command': s['command']};
@@ -671,7 +681,8 @@ class Tasks {
       for (final b in branchStepsOf(branches))
         TaskItem(t('Working on branch {branch}', {'branch': '${b['branch']}'}),
             'active',
-            detail: '${b['repo']}'),
+            detail: '${b['repo']}',
+            branch: true),
     ];
     return TaskGroup(
       id: id,
@@ -700,6 +711,29 @@ class Tasks {
       if (g != null) groups.add(g);
     }
     return groups;
+  }
+
+  static const _finished = {'done', 'skipped', 'failed'};
+
+  static ({int done, int total}) tally(TaskGroup g) {
+    final states = g.plan.isNotEmpty
+        ? [for (final p in g.plan) '${p['state']}']
+        : [
+            for (final x in g.items)
+              if (!x.group && !x.branch && !x.say) x.state
+          ];
+    return (done: states.where(_finished.contains).length, total: states.length);
+  }
+
+  static String tallyText(List<TaskGroup> groups) {
+    var done = 0;
+    var total = 0;
+    for (final g in groups) {
+      final n = tally(g);
+      done += n.done;
+      total += n.total > 0 ? n.total : 1;
+    }
+    return total > groups.length ? '$done/$total' : '${groups.length}';
   }
 
   static int waiting(List<ChatMessage> list) {

@@ -704,6 +704,7 @@
                 serverRunCredits: res.serverRunCredits || 0,
                 actions: res.actions || null,
                 calls: res.modelCalls || 1,
+                ...(res.jobCalls > 0 && (res.pendingTool || res.ask || res.proposal) ? { jobCalls: res.jobCalls } : null),
                 task: res.taskType || null,
                 checkpoint: res.checkpoint || null,
                 staged: res.staged || null,

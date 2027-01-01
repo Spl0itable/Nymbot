@@ -1,17 +1,19 @@
 (function () {
     'use strict';
 
-    const KINDS = new Set(['team', 'research', 'tool', 'connector', 'server-run', 'search', 'page', 'model', 'end']);
-    const QUIET_KINDS = new Set(['model', 'end']);
+    const KINDS = new Set(['team', 'research', 'tool', 'connector', 'server-run', 'search', 'page', 'model', 'say', 'end']);
+    const QUIET_KINDS = new Set(['model', 'say', 'end']);
     const TEXT = ['stage', 'text', 'query', 'host', 'tool', 'target', 'connector', 'image', 'command', 'model', 'state'];
     const NUMBERS = ['lane', 'credits', 'code', 'subs', 'queries', 'found', 'sources', 'workers', 'ms', 'round', 'at', 'call'];
+    const SAY_MAX = 400;
     const MAX_STEPS = 160;
     const HEAD_STEPS = 40;
     const MAX_WORKERS = 4;
     const ANNOUNCE_GAP = 1500;
     const RECENT = 40;
     const FINAL = { done: 'done', stopped: 'stopped', failed: 'failed', 'rework-failed': 'failed' };
-    const MARKS = { done: 'check', failed: 'close', stopped: 'stop', waiting: 'dot', skipped: 'circle', pending: 'circle' };
+    const FINISHED = new Set(['done', 'skipped', 'failed']);
+    const MARKS = { done: 'check', failed: 'close', stopped: 'stop', waiting: 'dot', skipped: 'circle', pending: 'circle', say: 'quote' };
 
     const $ = (id) => document.getElementById(id);
     const el = (tag, cls, text) => {
@@ -38,7 +40,7 @@
         if (!step || typeof step !== 'object' || !KINDS.has(step.kind)) return null;
         const out = { kind: step.kind };
         for (const k of TEXT) {
-            if (typeof step[k] === 'string' && step[k].trim()) out[k] = clip(step[k], 200);
+            if (typeof step[k] === 'string' && step[k].trim()) out[k] = clip(step[k], step.kind === 'say' ? SAY_MAX : 200);
         }
         for (const k of NUMBERS) {
             if (step[k] == null || typeof step[k] === 'boolean') continue;
@@ -217,7 +219,8 @@
 
     function settle(items, live, end) {
         if (!items.length) return items;
-        const last = items[items.length - 1];
+        const last = items.filter(x => !x.say).pop();
+        if (!last) return items;
         if (live) {
             if (last.state === 'done') last.state = 'active';
         } else if (end === 'stopped' && (last.state === 'active' || last.state === 'pending')) {
@@ -389,6 +392,10 @@
             if (s.kind === 'end') {
                 if (open && Number(s.at) > 0 && !(open.until > 0)) open.until = Number(s.at);
                 open = null;
+                continue;
+            }
+            if (s.kind === 'say') {
+                if (s.text) out.push(item(s.text, 'done', { say: true }));
                 continue;
             }
             if (s.kind === 'server-run') {
@@ -569,7 +576,7 @@
     function branchItems(list) {
         const Git = window.NymbotGitRun;
         if (!Git) return [];
-        return Git.branchSteps(list).map(b => item(t('Working on branch {branch}', { branch: b.branch }), 'active', { detail: b.repo }));
+        return Git.branchSteps(list).map(b => item(t('Working on branch {branch}', { branch: b.branch }), 'active', { detail: b.repo, branch: true }));
     }
 
     function liveGroups(ui, conv) {
@@ -598,14 +605,17 @@
         const remote = Runs ? Runs.forConv(ui, conv) : [];
         for (const r of remote) {
             const q = list.find(x => x.role === 'self' && x.wire === r.replyTo);
+            const mode = r.kind === 'team' ? 'team' : (r.kind === 'research' ? 'research' : (r.kind === 'repo' ? 'repo' : 'chat'));
+            const steps = bounded((r.stream && Array.isArray(r.stream.steps) ? r.stream.steps : []).map(compact).filter(Boolean));
+            const listed = working(steps) ? itemsFor(ui, mode, steps, null, true, '', 0, 0) : [];
             out.push({
                 id: 'remote-' + r.replyTo, messageId: q ? q.id : 'live', run: 'remote:' + r.replyTo,
-                mode: r.kind === 'team' ? 'team' : (r.kind === 'research' ? 'research' : (r.kind === 'repo' ? 'repo' : 'chat')),
-                live: true, remote: true, steer: true, background: !!r.background,
+                mode,
+                live: true, remote: true, steer: true, background: !Runs.elsewhere(conv, r),
                 title: r.label || t('Nymbot is thinking'),
                 asked: r.label || '',
                 progress: r.progress || '',
-                state: 'running', items: (r.progress ? [item(r.progress, 'active')] : []).concat(branchItems(r.branches)),
+                state: 'running', items: (listed.length ? listed : (r.progress ? [item(r.progress, 'active')] : [])).concat(branchItems(r.branches)),
                 ts: r.startedAt || Date.now(), at: Number(r.startedAt) || 0,
                 plan: planOf(r.plan)
             });
@@ -626,6 +636,22 @@
             if (g) groups.push(g);
         }
         return groups;
+    }
+
+    function tally(g) {
+        const list = g.plan && g.plan.length ? g.plan : g.items.filter(x => !x.group && !x.branch && !x.say);
+        return { done: list.filter(x => FINISHED.has(x.state)).length, total: list.length };
+    }
+
+    function tallyText(groups) {
+        let done = 0;
+        let total = 0;
+        for (const g of groups) {
+            const n = tally(g);
+            done += n.done;
+            total += Math.max(1, n.total);
+        }
+        return total > groups.length ? done + '/' + total : String(groups.length);
     }
 
     function waitingCount(ui, conv) {
@@ -733,14 +759,9 @@
         const badge = btn.querySelector('.tasks-badge');
         let text = '';
         let label = t('Tasks');
-        if (lives.length > 1) {
-            text = String(lives.length);
-            label = t('Tasks: work is running');
-        } else if (live) {
-            const top = live.items.filter(x => !x.depth);
-            const done = top.filter(x => x.state === 'done' || x.state === 'skipped').length;
-            text = top.length > 1 ? done + '/' + top.length : '';
-            label = t('Tasks: work is running');
+        if (live) {
+            text = tallyText(lives);
+            label = t('Tasks: work is running') + ', ' + text;
         } else if (waiting) {
             text = String(waiting);
             label = waiting === 1 ? t('Tasks: 1 waiting for you') : t('Tasks: {n} waiting for you', { n: waiting });
@@ -771,18 +792,21 @@
     }
 
     function itemNode(ui, g, it) {
-        const li = el('li', 'task-item is-' + it.state + (it.depth ? ' is-nested' : ''));
+        const li = el('li', 'task-item is-' + it.state + (it.depth ? ' is-nested' : '') + (it.say ? ' is-say' : ''));
         const row = el('button', 'task-row task-focus');
         row.type = 'button';
         row.tabIndex = -1;
         row.dataset.message = g.messageId;
         if (it.card) row.dataset.card = it.card;
         if (it.state === 'active') row.setAttribute('aria-current', 'step');
-        row.appendChild(mark(it.state));
+        row.appendChild(mark(it.say ? 'say' : it.state));
         const main = el('span', 'task-main');
-        main.appendChild(el('span', 'task-label', it.label));
-        const sr = el('span', 'sr-only', ' (' + statusLabel(it.state) + ')');
-        main.appendChild(sr);
+        const label = el('span', 'task-label', it.label);
+        main.appendChild(label);
+        if (it.say) {
+            label.dir = 'auto';
+            label.dataset.i18nSkip = '';
+        } else main.appendChild(el('span', 'sr-only', ' (' + statusLabel(it.state) + ')'));
         if (it.detail) main.appendChild(el('span', 'task-detail', it.detail));
         row.appendChild(main);
         if (it.at > 0 && (it.until > 0 || it.state === 'active')) row.appendChild(timed(el('span', 'task-time'), it.at, it.until));
@@ -840,8 +864,10 @@
         const meta = [modeLabel(g.mode)];
         if (g.background) meta.push(t('In the background'));
         else if (g.remote) meta.push(t('On another device'));
-        if (g.live) meta.push(t('running'));
-        else if (g.state === 'waiting') meta.push(t('waiting for you'));
+        if (g.live) {
+            meta.push(t('running'));
+            if (tally(g).total > 1) meta.push(tallyText([g]));
+        } else if (g.state === 'waiting') meta.push(t('waiting for you'));
         else if (g.state === 'stopped') meta.push(t('stopped'));
         else if (g.state === 'failed') meta.push(t('failed'));
         else meta.push(t('done'));

@@ -127,7 +127,7 @@ class TranscriptBook {
     _dirty.clear();
     for (final convId in convs) {
       final loud = _loud.remove(convId);
-      if (!store.conversations().any((c) => c.id == convId)) continue;
+      if (!store.hasConversation(convId)) continue;
       var list = listFor(convId);
       if (list.length > TaskTranscript.maxPerChat) list = list.sublist(list.length - TaskTranscript.maxPerChat);
       await store.saveTranscripts(convId, TaskTranscript.fit(list, TaskTranscript.storeMaxChars), quiet: !loud);

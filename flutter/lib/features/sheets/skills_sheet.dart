@@ -217,18 +217,21 @@ class _SkillsSheetState extends State<SkillsSheet> {
             Text(_editingId == null ? t('New skill') : t('Edit skill'), style: theme.textTheme.titleSmall),
             TextField(
               key: const ValueKey('skill-name'),
+              textCapitalization: TextCapitalization.sentences,
               controller: _name,
               maxLength: Skills.nameMax,
               decoration: InputDecoration(labelText: t('Name'), counterText: ''),
             ),
             TextField(
               key: const ValueKey('skill-description'),
+              textCapitalization: TextCapitalization.sentences,
               controller: _description,
               maxLength: Skills.descriptionMax,
               decoration: InputDecoration(labelText: t('Short description (optional)'), counterText: ''),
             ),
             TextField(
               key: const ValueKey('skill-body'),
+              textCapitalization: TextCapitalization.sentences,
               controller: _body,
               minLines: 4,
               maxLines: 10,

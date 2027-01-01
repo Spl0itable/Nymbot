@@ -95,6 +95,7 @@ typedef TurnResult = ({
   double? balance,
   bool pro,
   int modelCalls,
+  int jobCalls,
   bool lowBalance,
   List<String> repos,
   List<Map<String, dynamic>> sources,
@@ -228,6 +229,9 @@ class TurnControl {
   void say(String? status) => onStatus?.call(status);
 }
 
+typedef RepoJob = ({int at, int calls, int repos, double cost, double pred, double size});
+typedef RepoSize = ({String repo, String host, int files});
+
 /// One turn end to end: seal, publish, ask the worker, open the reply.
 class ChatEngine {
   ChatEngine({
@@ -265,12 +269,32 @@ class ChatEngine {
   List<ChatMessage> Function(String convId) messagesOf = (_) => const [];
   void Function(String convId, String run, ChanSummary summary)? onChanSummary;
   void Function(String run, String ctl)? onChanCtl;
+  void Function(Conversation conv, List<RepoSize> sizes, RepoJob? job, String id)? onRepoWork;
+  Map<String, dynamic>? Function()? pricingNow;
   Future<void> Function(String convId)? freshen;
   Future<void> Function(Conversation conv, String? exclude)? recover;
   int Function(Map<String, dynamic>? model, int sent) historyRoomOf =
       (_, sent) => WireLimits.historyRoom(sent, WireLimits.standardContext, WireLimits.standardOut);
   final Map<String, ChanRunView> _chanViews = {};
   final Map<String, ChanRunView> _chanRuns = {};
+  final Map<String, ({String owner, String ctl})> _runCtls = {};
+  static const _peersMax = 16;
+  static final RegExp _ctlRe = RegExp(r'^[0-9a-f]{64}$');
+
+  void _holdCtl(String run, String owner, String? ctl) {
+    _runCtls.removeWhere((k, _) => k == run);
+    if (ctl == null || !_ctlRe.hasMatch(ctl)) return;
+    _runCtls[run] = (owner: owner, ctl: ctl);
+    if (_runCtls.length > 50) {
+      final first = _runCtls.keys.first;
+      _runCtls.removeWhere((k, _) => k == first);
+    }
+  }
+
+  List<Map<String, String>> peersFor(String owner, String run) => [
+        for (final e in _runCtls.entries.toList().reversed)
+          if (e.key != run && e.value.owner == owner) {'run': e.key, 'c': e.value.ctl}
+      ].take(_peersMax).toList();
   int lastTurnBytes = 0;
   int joins = 0;
 
@@ -390,6 +414,7 @@ class ChatEngine {
             final r = await readRunWrap(NostrEvent.fromJson(w.cast<String, dynamic>()), p.signer, anonPk: p.anonPk);
             if (r.ctl != null) {
               view.ctl = r.ctl;
+              _holdCtl(view.run, p.signer.pubkey, r.ctl);
               onChanCtl?.call(view.run, r.ctl!);
             }
           } catch (_) {}
@@ -475,6 +500,7 @@ class ChatEngine {
         final r = await readRunWrap(NostrEvent.fromJson((w['wrap'] as Map).cast<String, dynamic>()), p.signer, anonPk: p.anonPk);
         if (r.run == view.run && r.ctl != null) {
           view.ctl = r.ctl;
+          _holdCtl(view.run, p.signer.pubkey, r.ctl);
           onChanCtl?.call(view.run, r.ctl!);
         }
       } catch (_) {}
@@ -510,8 +536,10 @@ class ChatEngine {
       final Object seal = spec.rumors.length > 1
           ? [for (final r in spec.rumors) (await chanSealTurn(r, p.signer, on.cert)).toJson()]
           : (await chanSealTurn(spec.rumor, p.signer, on.cert)).toJson();
+      final peers = peersFor(p.signer.pubkey, spec.runId);
       msgs.add((ChannelType.turn, {
         'seal': seal,
+        if (peers.isNotEmpty) 'peers': peers,
         ...spec.context,
         'attachments': const <Object>[],
         'pq': spec.pq,
@@ -649,6 +677,7 @@ class ChatEngine {
     final view = _chanViews.putIfAbsent(p.eventId, () => ChanRunView(run));
     _chanRuns[run] = view;
     view.ctl = ctl;
+    _holdCtl(run, signer.pubkey, ctl);
     ChanLink link;
     try {
       link = await ch.take(signer);
@@ -735,6 +764,7 @@ class ChatEngine {
     final view = _chanViews.putIfAbsent(p.eventId, () => ChanRunView(spec.runId));
     _chanRuns[spec.runId] = view;
     view.ctl = ctl;
+    _holdCtl(spec.runId, p.signer.pubkey, ctl);
     () async {
       final link = await ch.take(p.signer);
       joins++;
@@ -827,9 +857,10 @@ class ChatEngine {
     final tail = ws.sublist(ws.lastIndexWhere((w) => w['phase'] == 'live') + 1);
     final handed = tail.indexWhere((w) => w['phase'] == 'done' || w['phase'] == 'park');
     if (handed < 0) return const [];
+    final legs = tail.skip(handed + 1).where((w) => w['phase'] == 'done' || w['phase'] == 'park').toList();
     return [
-      for (final w in tail.skip(handed + 1))
-        if (w['phase'] == 'done') (w['wrap'] as Map).cast<String, dynamic>()
+      for (final w in legs)
+        if (w['phase'] == 'done' || identical(w, legs.last)) (w['wrap'] as Map).cast<String, dynamic>()
     ];
   }
 
@@ -879,6 +910,7 @@ class ChatEngine {
       }
       final got = await pending;
       if (got.ended || got.ctl == null) _sealedCtl.removeWhere((k, _) => k == key);
+      _holdCtl(run, signer.pubkey, got.ended ? null : got.ctl);
       if (got.ended) return (ended: true, label: '', progress: '', plan: null, last: false);
       ctl = got.ctl;
     }
@@ -929,6 +961,7 @@ class ChatEngine {
       }
       final view = _chanRuns.putIfAbsent(run, () => ChanRunView(run));
       view.ctl = ctl;
+      _holdCtl(run, signer.pubkey, ctl);
       view.link = link;
       return await _steerOn(link, run, text);
     } catch (_) {
@@ -1331,6 +1364,182 @@ class ChatEngine {
         1e6;
   }
 
+  static double _sizeScale(Map<String, dynamic> work, int files) {
+    final size = _estMap(work['size']);
+    double rate(String key) => (size[key] as num?)?.toDouble() ?? 0;
+    final usual = rate('files');
+    if (files <= 0 || usual <= 0) return 1;
+    final scale = 1 + rate('step') * math.log(files / usual) / math.ln2;
+    final low = rate('low') > 0 ? rate('low') : 1.0;
+    final high = rate('high') > 0 ? rate('high') : 1.0;
+    return math.min(high, math.max(low, scale));
+  }
+
+  static ({double low, double high, double mid}) _workCalls(
+      Map<String, dynamic> work, int repos, [List<int> sizes = const []]) {
+    final scales = [
+      for (var i = 0; i < math.max(1, repos); i++) _sizeScale(work, i < sizes.length ? sizes[i] : 0)
+    ]..sort((a, b) => b.compareTo(a));
+    final more = scales.skip(1).fold(0.0, (n, x) => n + x);
+    final low = _estInt(work['lowCalls']) * scales.first + more * _estInt(work['addLowCalls']);
+    final high = _estInt(work['highCalls']) * scales.first + more * _estInt(work['addHighCalls']);
+    return (low: low, high: high, mid: (low + high) / 2);
+  }
+
+  static int _workTree(Map<String, dynamic> agent, Map<String, dynamic> work, int repos, List<int> sizes) {
+    final entries = _estInt(work['treeEntries']);
+    if (entries <= 0 || !sizes.any((n) => n > 0)) return _estInt(agent['treeTokens']);
+    final each = math.max(60, entries ~/ math.max(1, repos));
+    var listed = 0;
+    for (var i = 0; i < repos; i++) {
+      final n = i < sizes.length ? sizes[i] : 0;
+      listed += math.min(n > 0 ? n : each, each);
+    }
+    return listed * _estInt(work['treeEntryTokens']);
+  }
+
+  static double _workCap(Map<String, dynamic> model, Map<String, dynamic> work, int start) {
+    final most = _estInt(work['maxTokens']);
+    final context = (model['context'] as num?)?.toDouble() ?? 0;
+    return math.max(
+        start.toDouble(),
+        math.min(most > 0 ? most.toDouble() : double.infinity,
+            context > 0 ? context * 0.8 : double.infinity));
+  }
+
+  static double _workPrice(Map<String, dynamic> model, Map<String, dynamic> work,
+      int start, double out, int calls, bool cached) {
+    double rate(String key) => (model[key] as num?)?.toDouble() ?? 0;
+    final pin = rate('inUsdPerMTok');
+    final read = !cached
+        ? pin
+        : (rate('cacheReadUsdPerMTok') > 0 ? rate('cacheReadUsdPerMTok') : pin * 0.1);
+    final wrote = cached && rate('cacheWriteUsdPerMTok') > 0
+        ? rate('cacheWriteUsdPerMTok')
+        : pin;
+    final step = _estInt(work['stepTokens']);
+    final cap = _workCap(model, work, start);
+    var kept = 0.0;
+    for (var i = 2; i <= calls; i++) {
+      kept += math.min((start + (i - 2) * step).toDouble(), cap);
+    }
+    return ((start + (calls - 1) * step) * wrote +
+            kept * read +
+            calls * out * rate('outUsdPerMTok')) /
+        1e6;
+  }
+
+  static double _quantile(List<double> list, double q) {
+    final sorted = [...list]..sort();
+    final at = (sorted.length - 1) * q;
+    final below = at.floor();
+    final next = math.min(below + 1, sorted.length - 1);
+    return sorted[below] + (sorted[next] - sorted[below]) * (at - below);
+  }
+
+  static const repoJobsMax = 24;
+  static const _repoJobsUsed = 12;
+
+  static ({double low, double high, double rate}) _workLearned(
+      Map<String, dynamic> work, int repos, List<RepoJob> jobs, List<int> sizes) {
+    final mine = _workCalls(work, repos, sizes);
+    final calls = <double>[];
+    final rates = [1.0];
+    for (final j in jobs.skip(math.max(0, jobs.length - _repoJobsUsed))) {
+      if (j.calls <= 0 || j.repos <= 0) continue;
+      calls.add(j.calls / (_workCalls(work, j.repos).mid * (j.size > 0 ? j.size : 1)));
+      if (j.cost > 0 && j.pred > 0) rates.add(j.cost / j.pred);
+    }
+    final share = calls.length / (calls.length + 3);
+    double blend(double usual, double q) =>
+        calls.isEmpty ? usual : usual * (1 - share) + _quantile(calls, q) * share;
+    return (
+      low: blend(mine.low / mine.mid, 0.2),
+      high: blend(mine.high / mine.mid, 0.85),
+      rate: _quantile(rates, 0.5).clamp(1 / 3, 3.0).toDouble()
+    );
+  }
+
+  static Map<String, dynamic>? _workBudget(Map<String, dynamic> b) {
+    final work = _estMap(_estMap(b['agent'])['work']);
+    final low = _estInt(work['lowCalls']);
+    return low > 0 && _estInt(work['highCalls']) >= low ? work : null;
+  }
+
+  static bool pricesWholeTask(Map<String, dynamic>? pricing) => _workBudget(estBudgets(pricing)) != null;
+
+  static List<RepoSize> repoSizesOf(Object? raw) => [
+        for (final r in (raw is List ? raw : const []).take(repoSizesMax))
+          if (r is Map && r['repo'] is String && (r['repo'] as String).isNotEmpty && r['files'] is num && (r['files'] as num) > 0)
+            (repo: r['repo'] as String, host: r['host'] is String ? r['host'] as String : '', files: (r['files'] as num).toInt())
+      ];
+
+  static const repoSizesMax = 60;
+
+  void _noteRepoWork(PreparedTurn prepared, Map<String, dynamic> data, TurnResult res) {
+    final note = onRepoWork;
+    final raw = data['job'];
+    if (note == null || raw is! Map) return;
+    final sizes = repoSizesOf(raw['sizes']);
+    final over = data['background'] == null &&
+        (res.resumeToken ?? '').isEmpty &&
+        data['pendingTool'] == null &&
+        res.ask == null &&
+        res.proposal == null &&
+        !res.failed &&
+        !res.truncated &&
+        data['stopped'] != true;
+    int whole(String key) => raw[key] is num ? (raw[key] as num).toInt() : 0;
+    final job = !over
+        ? null
+        : repoJob(
+            modelKey: raw['model'] is String ? raw['model'] as String : null,
+            repos: whole('repos'),
+            calls: whole('calls'),
+            cost: raw['credits'] is num ? (raw['credits'] as num).toDouble() : 0,
+            sizes: [for (final s in sizes) s.files],
+            pricing: pricingNow?.call());
+    try {
+      note(prepared.conv, sizes, job, res.wireId ?? '');
+    } catch (_) {}
+  }
+
+  static RepoJob? repoJob(
+      {required String? modelKey,
+      required int repos,
+      required int calls,
+      required double cost,
+      List<int> sizes = const [],
+      Map<String, dynamic>? pricing}) {
+    final b = estBudgets(pricing);
+    final work = _workBudget(b);
+    final usd = (pricing?['usdPerCredit'] as num?)?.toDouble() ?? 0;
+    final model = modelKey == null ? null : catalogModel({'key': modelKey}, pricing);
+    if (work == null || model == null || usd <= 0 || calls < 2 || repos < 1 || cost <= 0 ||
+        estPrice(model, 1, 1, 1, false) == null) {
+      return null;
+    }
+    final agent = _estMap(b['agent']);
+    final reasons = model['reasoning'] == true;
+    final start = _estInt(_estMap(b['systemTokens'])['pro']) +
+        _estInt(b['scaffoldTokens']) +
+        _estInt(agent['toolTokens']) +
+        _workTree(agent, work, repos, sizes);
+    final out = (_estInt(b[reasons ? 'reasoningOutTokens' : 'typicalOutTokens']) +
+            _estInt(b[reasons ? 'reasoningLongOutTokens' : 'longOutTokens'])) /
+        2;
+    final pred = _workPrice(model, work, start, out, calls, model['cachesLegs'] == true) / usd;
+    double round(double v) => (v * 1000).round() / 1000;
+    return (
+      at: DateTime.now().millisecondsSinceEpoch,
+      calls: calls,
+      repos: repos,
+      cost: round(cost),
+      pred: round(pred),
+      size: round(_workCalls(work, repos, sizes).mid / _workCalls(work, repos).mid)
+    );
+  }
+
   static ({double low, double high, double max})? estTurn(
       {required String wire,
       required List<EstTurnText> history,
@@ -1342,6 +1551,9 @@ class ChatEngine {
       int held = 0,
       String size = 'standard',
       int summary = 0,
+      List<RepoJob> jobs = const [],
+      List<int> sizes = const [],
+      int done = 0,
       Map<String, dynamic>? pricing}) {
     final b = estBudgets(pricing);
     final cached = model != null && model['cachesLegs'] == true;
@@ -1424,15 +1636,32 @@ class ChatEngine {
         low,
         estPrice(model, workIn, longOf(reasons, ceiling), longLegs, cached)! /
             usd);
-    final max = math.max(
-        high,
-        estPrice(
-                model,
-                input.tokens + (agent ? _estInt(agentBudget['inTokens']) : 0),
-                ceiling,
-                maxLegs,
-                cached)! /
-            usd);
+    final most = estPrice(
+            model,
+            input.tokens + (agent ? _estInt(agentBudget['inTokens']) : 0),
+            ceiling,
+            maxLegs,
+            cached)! /
+        usd;
+    final max = math.max(high, most);
+    final work = agent && repos > 0 ? _workBudget(b) : null;
+    if (work != null) {
+      final learned = _workLearned(work, repos, jobs, sizes);
+      final mid = _workCalls(work, repos, sizes).mid;
+      final begin = input.tokens + _estInt(agentBudget['toolTokens']) + _workTree(agentBudget, work, repos, sizes);
+      final from = done > 0
+          ? math.min((begin + done * _estInt(work['stepTokens'])).toDouble(), _workCap(model, work, begin)).round()
+          : begin;
+      final allLow = (mid * learned.low).round();
+      final allHigh = (mid * learned.high).round();
+      final lowN = done > 0 ? math.max(2, allLow - done) : math.max(1, allLow);
+      final highN = done > 0 ? math.max(lowN + 2, allHigh - done) : math.max(lowN + 1, allHigh);
+      double priced(int n, int out) =>
+          _workPrice(model, work, from, out.toDouble(), n, cached) * learned.rate / usd;
+      final workLow = math.max(floor, priced(lowN, typicalOf(reasons, ceiling)));
+      final workHigh = math.max(workLow, priced(highN, longOf(reasons, ceiling)));
+      return (low: workLow, high: workHigh, max: math.max(workHigh, most));
+    }
     final repo = _estMap(agentBudget['repo']);
     final lowCalls = _estInt(repo['lowCalls']);
     final highCalls = _estInt(repo['highCalls']);
@@ -1552,6 +1781,9 @@ class ChatEngine {
       int held = 0,
       int summary = 0,
       bool web = false,
+      List<RepoJob> jobs = const [],
+      List<int> sizes = const [],
+      int done = 0,
       Map<String, dynamic>? pricing}) {
     // Each extra wrap is charged a credit.
     final size = contextSizeOf(conv);
@@ -1603,6 +1835,9 @@ class ChatEngine {
             calls: calls,
             agent: hasRepos,
             repos: hasRepos ? repos : 0,
+            jobs: jobs,
+            sizes: sizes,
+            done: done,
             pricing: pricing);
     if (pro != null) {
       return (
@@ -2826,7 +3061,7 @@ class ChatEngine {
     final took = Ask.take(split.body);
     final planned = Plan.take(took.ask != null ? took.text : split.body);
     prepared.handBack = BackgroundJobs.handBack(data['background'], data['resumeToken'], planned.text);
-    return (
+    final TurnResult res = (
       reply: planned.text,
       thinking: split.thinking,
       cost: (data['costCredits'] as num?)?.toDouble()
@@ -2835,6 +3070,7 @@ class ChatEngine {
           ?? (data['balance'] as num?)?.toDouble(),
       pro: data['pro'] == true,
       modelCalls: (data['modelCalls'] as num?)?.toInt() ?? 1,
+      jobCalls: data['job'] is Map && (data['job'] as Map)['calls'] is num ? ((data['job'] as Map)['calls'] as num).toInt() : 0,
       lowBalance: data['lowBalance'] == true,
       free: FreeAllowance.fromJson(data['free']),
       repos: prepared.repos,
@@ -2871,6 +3107,8 @@ class ChatEngine {
           : null,
       research: data['research'] == true,
     );
+    _noteRepoWork(prepared, data, res);
+    return res;
   }
 
   static String? wireIdOf(Object? id) =>
@@ -2974,6 +3212,13 @@ class ChatEngine {
             flag: s['seeing'] == true,
             at: stepAt(s),
           );
+
+  static String saidLine(List<TurnStep> steps) {
+    for (final s in steps.reversed) {
+      if (s.kind == 'say' && s.text.isNotEmpty) return s.text;
+    }
+    return '';
+  }
 
   static int stepAt(Map<String, dynamic> s) {
     final at = s['at'];

@@ -1154,10 +1154,11 @@
                 const seal = parts ? await Promise.all(parts.map((x) => sealFor(key, x, ch.cert))) : await sealFor(key, body.rumor, ch.cert);
                 attach(r, ch);
                 r.seen = false;
-                sendOn(ch, P().TYPES.TURN, {
+                const peers = peersOf(key, run);
+                sendOn(ch, P().TYPES.TURN, Object.assign({
                     seal, history: body.history || [], summary: body.summary || null, fold: body.fold || [],
                     attachments: body.attachments || [], pq: body.pq || null, opts: body.opts || {}
-                });
+                }, peers.length ? { peers } : {}));
                 watchAccept(r, ch);
             };
             let lastErr = null;
@@ -1176,7 +1177,10 @@
             }
             if (lastErr) {
                 runs.delete(run);
-                throw lastErr.chan ? lastErr : fail(lastErr.code || 'dead');
+                if (lastErr.chan) throw lastErr;
+                const err = fail(lastErr.code || 'dead');
+                if (lastErr.signer && lastErr.message) err.said = lastErr.message;
+                throw err;
             }
             watchAbort(run, hooks && hooks.signal);
             return r.done;
@@ -1317,6 +1321,17 @@
         }
 
         const ctls = new Map();
+        const opened = new Map();
+        const PEERS_MAX = 16;
+
+        function peersOf(key, run) {
+            const out = new Map();
+            const add = (id, c) => { if (id !== run && !out.has(id) && HEX64.test(String(c || ''))) out.set(id, c); };
+            for (const r of [...runs.values(), ...kept.values()]) if (r.key && r.key.pubkey === key.pubkey) add(r.run, r.c);
+            for (const [id, l] of Object.entries(liveAll())) if (l && l.u === key.pubkey) add(id, l.c);
+            for (const [id, o] of opened) if (o.u === key.pubkey) add(id, o.c);
+            return [...out].slice(0, PEERS_MAX).map(([id, c]) => ({ run: id, c }));
+        }
 
         async function ctlOf(key, run) {
             const r = runs.get(run) || kept.get(run);
@@ -1339,6 +1354,9 @@
             }
             const got = await ctls.get(k);
             if (!got || got.ended) ctls.delete(k);
+            opened.delete(run);
+            if (got && got.c) opened.set(run, { u: key.pubkey, c: got.c });
+            if (opened.size > 50) opened.delete(opened.keys().next().value);
             return got;
         }
 
@@ -1461,7 +1479,7 @@
         return {
             offered, markOffered, warm, channel, turn, resume, join, stored, claimed, steer, steerFrom, openSealed, cancel, decide, progress, watch, sockets, resumed,
             holds: (run) => runs.has(run) || kept.has(run),
-            forget: (run) => { kept.delete(run); liveSave(run, null, null); },
+            forget: (run) => { kept.delete(run); opened.delete(run); liveSave(run, null, null); },
             live: (run) => liveAll()[run] || null
         };
     }

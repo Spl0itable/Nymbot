@@ -254,6 +254,7 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
             const SizedBox(height: 10),
             TextField(
               key: const ValueKey('connectorName'),
+              textCapitalization: TextCapitalization.sentences,
               controller: _name,
               decoration: InputDecoration(labelText: t('Name'), hintText: 'Docs'),
             ),

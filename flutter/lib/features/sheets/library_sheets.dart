@@ -288,6 +288,7 @@ class _TagsSheetState extends State<_TagsSheet> {
                 Expanded(
                   child: TextField(
                     controller: _folder,
+                    textCapitalization: TextCapitalization.sentences,
                     decoration: InputDecoration(
                         labelText: t('Or create one'), hintText: 'Projects'),
                   ),

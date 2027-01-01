@@ -106,10 +106,26 @@ ThemeData nymbotTheme(Brightness brightness,
     outlinedButtonTheme: OutlinedButtonThemeData(style: _buttonStyle),
     textButtonTheme: TextButtonThemeData(style: _buttonStyle),
     elevatedButtonTheme: ElevatedButtonThemeData(style: _buttonStyle),
+    snackBarTheme: toastTheme(p, fontScale: fontScale),
     dialogTheme: DialogThemeData(backgroundColor: raised, surfaceTintColor: Colors.transparent),
     listTileTheme: ListTileThemeData(iconColor: p.textDim),
   );
 }
+
+SnackBarThemeData toastTheme(NymPalette p, {double fontScale = 1}) => SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: p.bgRaised,
+      contentTextStyle: TextStyle(
+          fontFamily: NymFonts.sansFamily, fontSize: NymType.md * fontScale, height: 1.4, color: p.text),
+      actionTextColor: p.primary,
+      actionBackgroundColor: p.primary.withValues(alpha: 0.14),
+      elevation: 8,
+      insetPadding: const EdgeInsets.fromLTRB(12, 5, 12, 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(NymRadius.lg),
+        side: BorderSide(color: p.lineStrong),
+      ),
+    );
 
 extension NymSurfaceTint on ThemeData {
   NymPalette get nym =>

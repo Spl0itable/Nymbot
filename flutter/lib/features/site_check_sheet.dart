@@ -72,6 +72,7 @@ class _SiteCheckSheetState extends State<SiteCheckSheet> {
       if (!mounted) return;
       _say(text, warn: true);
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+        persist: false,
         content: UiText(text),
         action: creditPurchasesDisabled
             ? null

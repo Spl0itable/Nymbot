@@ -69,6 +69,8 @@ export const RUNNER_MARGIN_MAX = 3.0;
 export const RUNNER_BILL_STEP_MS = 10000;
 export const RUNNER_DEADLINE_SLACK_MS = 120000;
 export const RUNNER_SETTINGS_TTL_MS = 60000;
+export const RUNNER_KEEP_SEC = 300;
+export const RUNNER_KEEP_MAX_SEC = 600;
 export const RUNNER_OUTPUT_BYTES = 256 * 1024;
 export const RUNNER_CODE_MAX_BYTES = 1024 * 1024;
 export const RUNNER_FILES_MAX = 200;
@@ -224,6 +226,40 @@ export function runnerChargeMilli(image, billedMs, usd, btcUsd, opts) {
   const factor = marginOf(opts) * runnerSurchargeFor(image, opts && opts.surcharge);
   const milli = Math.max(1, Math.ceil(Number(toMilli(cost * factor, btcUsd)) || 0));
   return Math.min(max, milli);
+}
+
+export function runnerKeepSeconds(env) {
+  const raw = env ? env.RUNNER_KEEP_SECONDS : null;
+  if (raw === undefined || raw === null || String(raw).trim() === "") return RUNNER_KEEP_SEC;
+  const n = Math.floor(Number(raw));
+  return Number.isFinite(n) && n > 0 ? Math.min(RUNNER_KEEP_MAX_SEC, n) : 0;
+}
+
+export function runnerBaseMilli(image, ms, btcUsd, opts) {
+  const time = Math.max(0, Number(ms) || 0);
+  if (!hasImage(image) || !(time > 0)) return 0;
+  return Math.max(1, Math.ceil(Number(converter(opts)(time / 1000 * runnerUsdPerSecond(image), btcUsd)) || 0));
+}
+
+export async function callKept(env, op, image, box, ms) {
+  if (!env || !env.RUNNER || typeof env.RUNNER.fetch !== "function") return null;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), ms || 20000);
+  try {
+    const res = await env.RUNNER.fetch("https://runner/kept", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Runner-Secret": String(env.RUNNER_SECRET || "").trim() },
+      body: JSON.stringify({ op, image, box }),
+      signal: abort.signal
+    });
+    const data = await res.json();
+    if (!res.ok || !data || data.error) return null;
+    return { billedMs: Math.max(0, Number(data.billedMs) || 0), running: !!data.running };
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function runnerCredits(milli) {

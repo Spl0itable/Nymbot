@@ -1318,11 +1318,13 @@ class TypingIndicator extends StatelessWidget {
     super.key,
     required this.label,
     this.showAvatar = true,
+    this.said = '',
     this.steps = const [],
   });
 
   final String label;
   final bool showAvatar;
+  final String said;
 
   /// Worker-reported steps, newest last, shown under the label.
   final List<String> steps;
@@ -1366,6 +1368,22 @@ class TypingIndicator extends StatelessWidget {
                       const _Dot(300),
                     ],
                   ),
+                  if (said.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 3),
+                      child: Text(
+                        said,
+                        key: const ValueKey('turn-said'),
+                        maxLines: 5,
+                        textAlign: TextAlign.center,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: NymType.sm,
+                          height: 1.4,
+                          color: theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.8),
+                        ),
+                      ),
+                    ),
                   for (final step in recent)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),

@@ -49,9 +49,11 @@
         EAGER_AFTER_MS: 8000,
         LOG_MS: 30000,
         RECLAIM_MS: 10000,
+        LEG_TRIES: 3,
         _reclaimAt: new Map(),
         COLLECT_EVERY_MS: 120000,
         _logAt: new Map(),
+        _chanDoneAt: new Map(),
         MAX_LEGS,
         _lastCollect: 0,
         _collecting: null,
@@ -236,15 +238,26 @@
             if (R && R.forConv(ui, conv).some(r => !r.background && !waits(r.replyTo))) ui.recoverReplies(conv, null);
         },
 
-        async follow(ui, turn, res) {
-            const bg = res.background;
-            const runId = String(bg.runId);
-            const until = Number(bg.until) || (Date.now() + WINDOW_MS);
-            turn.runId = runId;
-            turn.sent = true;
-            const rec = { runId, convId: turn.convId, asked: turn.asked || null, claimed: [], at: Date.now(), until };
+        remember(turn, res) {
+            const bg = res && res.background;
+            const runId = String((bg && bg.runId) || '');
+            if (!HEX.test(runId)) return null;
+            const had = this.record(runId);
+            const rec = Object.assign({ claimed: [] }, had || {}, {
+                runId, convId: turn.convId, asked: turn.asked || (had && had.asked) || null, waiting: false,
+                at: had ? Number(had.at) || Date.now() : Date.now(),
+                until: Number(bg.until) || (Date.now() + WINDOW_MS)
+            });
             this.keep(rec);
             this.jobKnown(rec);
+            return rec;
+        },
+
+        async follow(ui, turn, res) {
+            const rec = this.remember(turn, res);
+            if (!rec) return null;
+            turn.runId = rec.runId;
+            turn.sent = true;
             return this.track(ui, turn, rec);
         },
 
@@ -322,17 +335,43 @@
             let res;
             try { res = await this.nymRead(ui, () => Api().call('pm-claim', { run: rec.runId }, { timeout: 15000 })); } catch (_) { return null; }
             if (res === null) return { held: true };
+            if (res && res.status === 404) {
+                cc.forget(rec.runId);
+                return null;
+            }
             const data = res && res.status === 200 ? res.data : null;
             if (!data || !Array.isArray(data.wraps)) return null;
             const wraps = data.wraps.filter(w => w && w.wrap && w.wrap.id);
             const tail = wraps.slice(wraps.map(w => w.phase).lastIndexOf('live') + 1);
             const handed = tail.findIndex(w => w.phase === 'done' || w.phase === 'park');
-            const done = handed < 0 ? [] : tail.slice(handed + 1).filter(w => w.phase === 'done');
+            const done = handed < 0 ? [] : tail.slice(handed + 1).filter(w => w.phase === 'done' || w.phase === 'park')
+                .filter((w, i, all) => w.phase === 'done' || i === all.length - 1);
             if (!this._chanWraps) this._chanWraps = new Map();
             for (const w of done) this._chanWraps.set('cw:' + w.wrap.id, w.wrap);
             const running = data.phase === 'bg' || data.phase === 'live';
             if (!running) cc.forget(rec.runId);
-            return { state: running ? 'running' : 'done', legs: done.map(w => 'cw:' + w.wrap.id), listed: running, live: data.phase === 'live' };
+            return { state: running ? 'running' : 'done', legs: done.map(w => 'cw:' + w.wrap.id), listed: running, live: data.phase === 'live', carrying: running };
+        },
+
+        CHAN_DONE_MS: 60000,
+
+        async chanLegs(ui, rec, cc, row, sealed) {
+            const bare = row.state === 'done' && !row.legs.length && !(rec.claimed || []).length;
+            if (!cc || !(sealed || rec.chan || bare)) return row;
+            const got = await this.chanStatus(ui, rec, cc);
+            if (!got || got.held) return got || row;
+            if (!rec.chan) {
+                rec.chan = true;
+                this.keep(rec);
+            }
+            const out = Object.assign({}, row, { legs: got.legs, live: got.live });
+            if (row.state !== 'done' || got.state !== 'running') {
+                this._chanDoneAt.delete(rec.runId);
+                return out;
+            }
+            if (!this._chanDoneAt.has(rec.runId)) this._chanDoneAt.set(rec.runId, Date.now());
+            if (Date.now() - this._chanDoneAt.get(rec.runId) < this.CHAN_DONE_MS) out.state = 'running';
+            return out;
         },
 
         async status(ui, rec) {
@@ -346,16 +385,20 @@
                 if (fresh) this._logAt.set(rec.runId, Date.now());
                 const runs = live && live.status === 200 && live.data && Array.isArray(live.data.runs) ? live.data.runs : null;
                 const hit = runs ? runs.find(r => r && r.replyTo === rec.runId) : null;
-                if (hit) return { state: LIVE.has(hit.state) ? hit.state : 'running', legs: this.legIds(hit.legs), listed: true, log: hit.log };
+                if (hit) {
+                    return this.chanLegs(ui, rec, cc,
+                        { state: LIVE.has(hit.state) ? hit.state : 'running', legs: this.legIds(hit.legs), listed: true, log: hit.log, plan: hit.plan, carrying: hit.carrying === true },
+                        !!(hit.sealed && typeof hit.sealed === 'object'));
+                }
                 const done = await this.nymRead(ui, () => Api().call('pm-done-since', { since: Math.max(0, (Number(rec.at) || Date.now()) - 60000), log: rec.runId }, { timeout: 10000 }));
                 if (done === null) return { held: true };
                 const ended = done && done.status === 200 && done.data && Array.isArray(done.data.runs) ? done.data.runs : null;
                 const end = ended ? ended.find(r => r && r.replyTo === rec.runId) : null;
                 if (end) {
-                    return {
-                        state: String(end.state || ''), legs: this.legIds(end.legs), listed: false, log: end.log,
+                    return this.chanLegs(ui, rec, cc, {
+                        state: String(end.state || ''), legs: this.legIds(end.legs), listed: false, log: end.log, carrying: end.carrying === true,
                         resumeToken: end.resumable && typeof end.resumeToken === 'string' ? end.resumeToken : null
-                    };
+                    }, false);
                 }
                 return runs || ended ? { state: '', legs: [], listed: false } : null;
             } catch (_) {
@@ -434,6 +477,16 @@
                 && (!text || text === this.CARRY_ON_REPLY);
         },
 
+        settledHere(ui, conv, next) {
+            if (!next.ask && !next.proposal) return false;
+            const id = ui.replyIdFor(next);
+            const m = Store().messages(conv.id).find(x => x.id === id);
+            const Ask = window.NymbotAsk;
+            const Plan = window.NymbotPlan;
+            const over = (s) => ['answered', 'skipped', 'approved', 'edited', 'rejected', 'revised'].includes(s);
+            return !!(m && ((m.ask && Ask && over(Ask.stateOf(m.ask))) || (m.proposal && Plan && over(Plan.stateOf(m.proposal)))));
+        },
+
         async claimLeg(ui, turn, rec, legId, at) {
             let res;
             const chanWrap = String(legId).startsWith('cw:') && this._chanWraps ? this._chanWraps.get(legId) : null;
@@ -442,12 +495,12 @@
                     ? { status: 200, data: (await Chat().chanData(Store().conversation(rec.convId), chanWrap)) || {} }
                     : await this.nymRead(ui, () => Api().claimRun(legId, { controller: turn.controller }));
             } catch (_) {
-                return chanWrap ? { skip: true } : { wait: true };
+                return chanWrap ? { retry: true } : { wait: true };
             }
             if (!res || res.aborted || turn.stopped) return { wait: true };
             const data = res.data || {};
             if (res.status === 202 || data.pending) return { wait: true };
-            if (res.status === 404 || data.unknown) return { skip: true };
+            if (res.status === 404 || data.unknown) return { missing: true };
             if (data.noCredits) return { end: 'nocredits', token: data.resumable && data.resumeToken ? String(data.resumeToken) : null };
             if (data.capExceeded) return { end: 'capexceeded' };
             if (!data.event) return res.status >= 500 || res.status === 0 ? { wait: true } : { skip: true };
@@ -460,7 +513,7 @@
                     eventId: null, msgId: null, partWraps: []
                 });
             } catch (_) {
-                return { skip: true };
+                return { retry: true };
             }
             if (turn.stopped) return { wait: true };
             if (next.stopped) return { end: 'stopped' };
@@ -484,6 +537,7 @@
                 ui.placeLeg(turn, conv, next);
             }
             if (next.failed) return { end: 'failed', next };
+            if (this.settledHere(ui, conv, next)) return { more: true };
             if (data.expired === true) return { end: 'expired', next };
             if (next.ask && next.ask.runId) return { end: 'question', next };
             if (next.proposal && next.proposal.runId) return { end: 'question', next, plan: true };
@@ -496,9 +550,23 @@
             return { end: 'done', next };
         },
 
+        takePlan(ui, turn, raw) {
+            const plan = Chat().planOf ? Chat().planOf(raw) : null;
+            if (!plan || !plan.length) return;
+            turn.plan = plan;
+            ui.renderCard(turn);
+            if (window.NymbotTasks) window.NymbotTasks.refresh(ui);
+        },
+
         async track(ui, turn, rec) {
             this.mark(ui, turn);
             const claimed = new Set(rec.claimed || []);
+            const tried = new Map();
+            const again = (leg) => {
+                const n = (tried.get(leg) || 0) + 1;
+                tried.set(leg, n);
+                return n < this.LEG_TRIES;
+            };
             let end = null;
             let misses = 0;
             let idle = 0;
@@ -515,6 +583,7 @@
                 if (turn.stopped) break;
                 if (!seen || seen.held) continue;
                 if (window.NymbotTranscripts) window.NymbotTranscripts.server(ui, turn, seen);
+                if (!turn.plan) this.takePlan(ui, turn, seen.plan);
                 let waiting = false;
                 const over = seen.state === 'failed' || seen.state === 'stopped' || seen.state === 'expired';
                 const tail = seen.live ? null : seen.legs[seen.legs.length - 1];
@@ -523,7 +592,8 @@
                     if (this.anonShown(ui)) { waiting = true; break; }
                     const got = await this.claimLeg(ui, turn, rec, leg, { last: leg === tail, first: claimed.size === 0 });
                     if (turn.stopped) break;
-                    if (got.wait && !over) {
+                    if (got.missing && seen.carrying && leg === seen.legs[seen.legs.length - 1]) break;
+                    if ((got.wait && !over) || ((got.wait || got.retry || (got.missing && seen.listed)) && again(leg))) {
                         waiting = true;
                         break;
                     }

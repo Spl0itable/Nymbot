@@ -381,11 +381,13 @@ class _SchedulesSheetState extends State<_SchedulesSheet> {
             const SizedBox(height: 10),
             TextField(
               controller: _title,
+              textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(labelText: t('Name')),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _prompt,
+              textCapitalization: TextCapitalization.sentences,
               maxLines: 4,
               minLines: 2,
               scrollPadding: textAreaScrollPadding(context, 2),

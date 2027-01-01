@@ -261,7 +261,9 @@ class AppController extends ChangeNotifier {
     ..freshen = ((_) => _freshen())
     ..recover = ((conv, exclude) => recoverStored(conv, exclude: exclude))
     ..historyRoomOf = historyRoom
-    ..onChanCtl = _keepChanCtl;
+    ..onChanCtl = _keepChanCtl
+    ..onRepoWork = _noteRepoWork
+    ..pricingNow = (() => catalogPricing);
 
   void _keepChanCtl(String run, String ctl) {
     final list = _storedClaims();
@@ -380,6 +382,135 @@ class AppController extends ChangeNotifier {
     }
     final kept = [..._stoppedHeld().where((x) => x['run'] != run), {'run': run, 'at': DateTime.now().millisecondsSinceEpoch}];
     unawaited(store.setString('runs_stopped', jsonEncode(kept.length > 200 ? kept.sublist(kept.length - 200) : kept)).catchError((_) {}));
+  }
+
+  static const _hereKeep = Duration(hours: 48);
+  static const _hereMax = 200;
+
+  final Set<String> _hereRuns = {};
+  Map<String, int>? _hereRead;
+
+  Map<String, int> _hereHeld() {
+    final held = _hereRead;
+    if (held != null) return held;
+    final out = <String, int>{};
+    try {
+      final v = jsonDecode(store.getString('runs_here') ?? '[]');
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (final x in v is List ? v : const []) {
+        if (x is Map && x['run'] is String && x['at'] is num && now - (x['at'] as num) < _hereKeep.inMilliseconds) {
+          out[x['run'] as String] = (x['at'] as num).toInt();
+        }
+      }
+    } catch (_) {}
+    return _hereRead = out;
+  }
+
+  List<RepoJob> get repoJobs {
+    final raw = store.getString('repo_jobs') ?? '';
+    if (raw == _repoJobsRead.raw) return _repoJobsRead.jobs;
+    final out = <RepoJob>[];
+    try {
+      final v = jsonDecode(raw);
+      for (final x in v is List ? v : const []) {
+        if (x is! Map) continue;
+        int whole(String k) => x[k] is num ? (x[k] as num).toInt() : 0;
+        double part(String k) => x[k] is num ? (x[k] as num).toDouble() : 0;
+        out.add((at: whole('at'), calls: whole('calls'), repos: whole('repos'), cost: part('cost'), pred: part('pred'), size: part('size')));
+      }
+    } catch (_) {}
+    _repoJobsRead = (raw: raw, jobs: out);
+    return out;
+  }
+
+  ({String raw, List<RepoJob> jobs}) _repoJobsRead = (raw: '', jobs: const []);
+
+  final Set<String> _jobsSeen = {};
+  final List<RepoSize> _sizesHere = [];
+
+  static bool _sameRepo(RepoSize a, RepoSize b) =>
+      a.repo.toLowerCase() == b.repo.toLowerCase() && a.host.toLowerCase() == b.host.toLowerCase();
+
+  List<RepoSize> _sizesKept() {
+    final raw = store.getString('repo_sizes') ?? '';
+    if (raw == _sizesRead.raw) return _sizesRead.sizes;
+    var out = const <RepoSize>[];
+    try {
+      out = ChatEngine.repoSizesOf(jsonDecode(raw));
+    } catch (_) {}
+    _sizesRead = (raw: raw, sizes: out);
+    return out;
+  }
+
+  ({String raw, List<RepoSize> sizes}) _sizesRead = (raw: '', sizes: const []);
+
+  List<int> repoSizes(Conversation? conv) {
+    final repos = reposOf(conv);
+    if (repos.isEmpty) return const [];
+    final known = [..._sizesKept(), ..._sizesHere];
+    return [
+      for (final r in repos)
+        known
+                .where((k) =>
+                    k.repo.toLowerCase() == r.repo.toLowerCase() &&
+                    (k.host.isEmpty || r.host.isEmpty || k.host.toLowerCase() == r.host.toLowerCase()))
+                .lastOrNull
+                ?.files ??
+            0
+    ];
+  }
+
+  void _noteRepoWork(Conversation conv, List<RepoSize> sizes, RepoJob? job, String id) {
+    for (final s in sizes) {
+      _sizesHere
+        ..removeWhere((x) => _sameRepo(x, s))
+        ..add(s);
+    }
+    if (conv.anon || conv.ephemeral) return;
+    final held = _sizesKept();
+    if (sizes.any((s) => !held.any((h) => _sameRepo(h, s) && h.files == s.files))) {
+      final next = [
+        ...held.where((h) => !sizes.any((s) => _sameRepo(h, s))),
+        ...sizes,
+      ];
+      unawaited(store
+          .setString('repo_sizes', jsonEncode([
+            for (final s in next.skip(math.max(0, next.length - ChatEngine.repoSizesMax)))
+              {'repo': s.repo, 'host': s.host, 'files': s.files},
+          ]))
+          .catchError((_) {}));
+    }
+    if (job == null || id.isEmpty || !_jobsSeen.add(id)) return;
+    if (_jobsSeen.length > 200) _jobsSeen.remove(_jobsSeen.first);
+    final next = [...repoJobs, job];
+    final keep = next.sublist(math.max(0, next.length - ChatEngine.repoJobsMax));
+    unawaited(store
+        .setString('repo_jobs', jsonEncode([
+          for (final j in keep)
+            {'at': j.at, 'calls': j.calls, 'repos': j.repos, 'cost': j.cost, 'pred': j.pred, 'size': j.size},
+        ]))
+        .catchError((_) {}));
+  }
+
+  void _startedHere(Conversation conv, String run) {
+    if (run.isEmpty || !_hereRuns.add(run)) return;
+    if (_hereRuns.length > _hereMax) _hereRuns.remove(_hereRuns.first);
+    if (conv.anon || conv.ephemeral) return;
+    final held = _hereHeld();
+    held.remove(run);
+    held[run] = DateTime.now().millisecondsSinceEpoch;
+    while (held.length > _hereMax) {
+      held.remove(held.keys.first);
+    }
+    unawaited(store
+        .setString('runs_here', jsonEncode([for (final e in held.entries) {'run': e.key, 'at': e.value}]))
+        .catchError((_) {}));
+  }
+
+  bool runsElsewhere(RemoteRun r, [Conversation? conv]) {
+    final chat = conv ?? chatOfThread(r.thread);
+    if (r.background || (chat != null && (chat.anon || chat.ephemeral))) return false;
+    return !_hereRuns.contains(r.replyTo) && !_hereHeld().containsKey(r.replyTo);
   }
 
   Future<Set<String>> _stoppedIn(Conversation conv) async => {
@@ -815,6 +946,30 @@ class AppController extends ChangeNotifier {
   List<Attachment> attachments = [];
 
   Future<String> Function(CapPrompt prompt)? onCapPrompt;
+  Future<bool> Function(String body)? onRepoNotice;
+
+  Future<bool> _repoNotice(Conversation conv, String body, Map<String, dynamic>? asked) async {
+    final show = onRepoNotice;
+    if (show == null || store.getBool('repo_notice') || reposOf(conv).isEmpty) return true;
+    final est = _capEstimate(conv, body, model: asked);
+    if (est.tier != 'pro' || mediaModelOf(conv) != null) return true;
+    final model = asked ?? modelOf(conv);
+    double shown(double v) => v >= 10 ? v.ceilToDouble() : (v * 100).ceil() / 100;
+    final high = math.max(est.low, est.high);
+    final go = await show([
+      t('Work on a repository costs more than a chat message. Nymbot searches and reads files, makes changes and checks them, and every step is another call to the model you picked. The cost goes up with the model\'s price, the number of repositories and how large they are.'),
+      if (!est.unpriced && high > 0)
+        t('With {model}, a task here usually costs {low}–{high} Pro credits. A long task can cost more.', {
+          'model': '${model?['label'] ?? model?['key'] ?? t('this model')}',
+          'low': creditAmount(shown(est.low), true),
+          'high': creditAmount(shown(high), true),
+        }),
+      t('Models make mistakes. The one you picked can misread code, miss something or break what worked, so read the changes before you merge them.'),
+      t('You can stop a task at any time, and set a spending cap for each chat.'),
+    ].join('\n\n'));
+    if (go) await store.setBool('repo_notice', true);
+    return go;
+  }
   String? _capReturned;
   void Function(String Function(String now) merge)? onGiveBack;
   void Function(String? from, String to)? onOpen;
@@ -2515,6 +2670,8 @@ class AppController extends ChangeNotifier {
           conv: conv,
           hasRepos: reposOf(conv).isNotEmpty,
           repos: reposOf(conv).length,
+          jobs: repoJobs,
+          sizes: repoSizes(conv),
           web: webOn,
           history: ChatEngine.estHistoryOf(_messagesOf(conv)),
           summary: ChatEngine.estSummaryChars(_messagesOf(conv), catalogPricing),
@@ -5661,9 +5818,7 @@ class AppController extends ChangeNotifier {
     _stopped(turn.runId, turn.conv);
     _stopped(turn.prepared?.chan?.run ?? '', turn.conv);
     final prepared = turn.prepared;
-    if (prepared != null) {
-      unawaited(_keepStoppedBranches(turn.conv, prepared).catchError((_) {}));
-    }
+    unawaited(_keepStoppedBranches(turn.conv, prepared, turn.runId).catchError((_) {}));
     try {
       final signer = turn.prepared?.signer ?? await _signerOf(turn.conv);
       final res = await api.cancelRun(signer, turn.runId);
@@ -5674,18 +5829,32 @@ class AppController extends ChangeNotifier {
   @visibleForTesting
   static Duration stoppedBranchWait = const Duration(minutes: 2);
 
+  @visibleForTesting
+  static Duration stoppedBranchHeld = const Duration(minutes: 10);
+
   Future<void> _keepStoppedBranches(
-      Conversation conv, PreparedTurn prepared) async {
+      Conversation conv, PreparedTurn? prepared, String ran) async {
     if (!reposOf(conv).any((r) => r.allowWrites && r.jobBranches)) return;
-    final run = prepared.chan?.runId;
-    final until = DateTime.now().add(stoppedBranchWait);
+    final run = prepared == null ? ran : prepared.chan?.runId;
+    if (run != null && run.isEmpty) return;
+    final signer = prepared?.signer ?? await _signerOf(conv);
+    final last = DateTime.now().add(stoppedBranchHeld);
+    var until = DateTime.now().add(stoppedBranchWait);
+    bool open() => !_gone && DateTime.now().isBefore(until) && DateTime.now().isBefore(last);
     var i = 0;
-    while (!_gone && DateTime.now().isBefore(until)) {
+    while (open()) {
       final step = claimBackoff[math.min(i++, claimBackoff.length - 1)];
+      final from = DateTime.now();
       await Future<void>.delayed(step + Jitter.next(step ~/ 4));
-      if (_gone || !DateTime.now().isBefore(until)) return;
+      if (!open()) return;
+      if (_anonShown != conv.anon || !runGate.ready(conv.anon)) {
+        until = until.add(DateTime.now().difference(from));
+        continue;
+      }
+      runGate.stamp(conv.anon);
       if (run != null) {
-        final got = await _stoppedChanMark(conv, run, prepared);
+        final got = await _stoppedChanMark(conv, run, signer, prepared?.anonPk ?? (conv.anon ? conv.anonPk : null));
+        runGate.stamp(conv.anon);
         if (!got.done) continue;
         final mark = got.mark;
         if (mark != null) {
@@ -5693,7 +5862,8 @@ class AppController extends ChangeNotifier {
         }
         return;
       }
-      final res = await api.claimRun(prepared.signer, prepared.eventId);
+      final res = await api.claimRun(signer, prepared!.eventId);
+      runGate.stamp(conv.anon);
       final data = res.data;
       if (res.status == 0 || res.status == 202 || data['pending'] == true) {
         continue;
@@ -5708,10 +5878,9 @@ class AppController extends ChangeNotifier {
   }
 
   Future<({bool done, Map<String, dynamic>? mark})> _stoppedChanMark(
-      Conversation conv, String run, PreparedTurn prepared) async {
+      Conversation conv, String run, EventSigner signer, String? anonPk) async {
     try {
-      final got = await chat.claimChan(conv, run, prepared.signer,
-          anonPk: prepared.anonPk);
+      final got = await chat.claimChan(conv, run, signer, anonPk: anonPk);
       return (done: got != null, mark: got?.checkpoint);
     } on ChatFailure catch (e) {
       return (done: true, mark: e.checkpoint);
@@ -5828,6 +5997,7 @@ class AppController extends ChangeNotifier {
 
   Future<TurnResult> _deliver(ChatTurn turn, {Duration? timeout}) async {
     turn.sent = true;
+    _startedHere(turn.conv, turn.runId);
     turn.leg = DateTime.now();
     turn.phase = 'running';
     notifyListeners();
@@ -5906,6 +6076,15 @@ class AppController extends ChangeNotifier {
     return true;
   }
 
+  Future<void> _takeLanded(ChatTurn turn, String id, TurnResult res) async {
+    final conv = turn.conv;
+    await _releaseTaken(turn);
+    if (turn.lastReplyId != id) await _setResume(conv, turn.lastReplyId);
+    turn.lastReplyId = id;
+    _creditBalance(res.pro, res.balance,
+        anonKey: conv.anon, anonPk: conv.anonPk);
+  }
+
   Future<void> _setResume(Conversation conv, String? id,
       [Map<String, dynamic>? resume]) async {
     if (id == null) return;
@@ -5935,6 +6114,7 @@ class AppController extends ChangeNotifier {
       modelMaker: by.maker?.slug,
       modelMakerName: by.maker?.name,
       calls: res.modelCalls,
+      jobCalls: res.pendingTool != null || res.ask != null || res.proposal != null ? res.jobCalls : 0,
       checkpoint: res.checkpoint,
       pendingTool: res.pendingTool,
       staged: res.staged,
@@ -5970,6 +6150,9 @@ class AppController extends ChangeNotifier {
           conv: conv,
           hasRepos: reposOf(conv).isNotEmpty,
           repos: reposOf(conv).length,
+          jobs: repoJobs,
+          sizes: repoSizes(conv),
+          done: m.jobCalls,
           web: webOn,
           history: ChatEngine.estHistoryOf(_messagesOf(conv)),
           summary: ChatEngine.estSummaryChars(_messagesOf(conv), catalogPricing),
@@ -5980,7 +6163,8 @@ class AppController extends ChangeNotifier {
     if (est.unpriced) return null;
     final pro = est.tier == 'pro' || run;
     final have = conv.anon ? (pro ? anonProBalance : anonStandardBalance) : (pro ? proBalance : standardBalance);
-    return (low: est.low, max: math.max(est.low, est.max + extra), pro: pro, metered: est.metered, have: have);
+    final whole = est.metered && est.tier == 'pro' && reposOf(conv).isNotEmpty && ChatEngine.pricesWholeTask(catalogPricing);
+    return (low: est.low, max: math.max(est.low, (whole ? est.high : est.max) + extra), pro: pro, metered: est.metered, have: have);
   }
 
   Map<String, dynamic>? _runModel(Conversation conv, ChatMessage m) {
@@ -6050,10 +6234,25 @@ class AppController extends ChangeNotifier {
     turn.outcome = _outcomeOf(res);
     if (turn.drafted) streamedReplies.add(reply.id);
     turn.draft = null;
-    if (!await _placeReply(conv, reply, res)) return null;
+    final handed = prepared?.background;
+    if (!await _placeReply(conv, reply, res)) {
+      await _takeLanded(turn, reply.id, res);
+      if (res.failed) return null;
+      if (handed != null) {
+        turn.outcome = 'background';
+        await _trackBackground(turn, handed);
+        return null;
+      }
+      final there = _messagesOf(conv).any((m) => m.id == reply.id);
+      return res.truncated && there ? res : null;
+    }
     await _releaseTaken(turn);
     await _setResume(conv, turn.lastReplyId);
     turn.lastReplyId = reply.id;
+    if (handed != null) {
+      turn.outcome = 'background';
+      await _trackBackground(turn, handed);
+    }
     if (reply.checkpoint != null) unawaited(prWatchAuto(conv, reply).catchError((_) => 0));
     await harvestArtifacts(reply, conv: conv);
     if (conv.seed != null) conv.seed = null;
@@ -6068,11 +6267,6 @@ class AppController extends ChangeNotifier {
     }
     if (conv.anon && anonStandardBalance == null && current?.id == conv.id) {
       unawaited(refreshAnonBalance());
-    }
-    final handed = prepared?.background;
-    if (handed != null) {
-      turn.outcome = 'background';
-      await _trackBackground(turn, handed);
     }
     if (res.lowBalance) {
       // In an anonymous chat, a low balance usually means the throwaway key ran dry.
@@ -6465,6 +6659,8 @@ class AppController extends ChangeNotifier {
               conv: conv);
         }
       }
+
+      if (!unattended && !await _repoNotice(conv, body, asked)) return await bail();
 
       double? maxCost;
       if (SpendCaps.any(conv, botOf(conv))) {
@@ -7072,7 +7268,10 @@ class AppController extends ChangeNotifier {
     for (final t in turns.values) {
       if (t.runId == runId) local = t;
     }
-    if (local == null && conv == null && _anonRuns.any((r) => r.replyTo == runId)) return 'failed';
+    if (local == null && conv == null) {
+      if (_anonRuns.any((r) => r.replyTo == runId)) return 'failed';
+      if ((current?.anon ?? false) && !_mineRuns.any((r) => r.replyTo == runId)) return 'finished';
+    }
     final owner = local?.conv ?? conv;
     final signer = local?.prepared?.signer ??
         (owner != null ? await _signerOf(owner) : identity.signer);
@@ -7612,6 +7811,19 @@ class AppController extends ChangeNotifier {
   final Set<String> _reclaimHeld = {};
   final Map<String, BackgroundRun> _claimedGone = {};
   final Set<String> _legsOwed = {};
+  final Map<String, int> _legTries = {};
+  static const _legTriesMax = 3;
+
+  bool _legAgain(String leg) {
+    final n = (_legTries[leg] ?? 0) + 1;
+    if (n >= _legTriesMax) {
+      _legTries.remove(leg);
+      return false;
+    }
+    _legTries[leg] = n;
+    return true;
+  }
+
   final Map<String, Map<String, Map<String, dynamic>>> _chanWraps = {};
   final Map<String, int> _chanDoneAt = {};
 
@@ -7690,6 +7902,7 @@ class AppController extends ChangeNotifier {
         await stopRemote(remote);
       } else {
         _stopped(id, card.conv);
+        unawaited(_keepStoppedBranches(card.conv, null, id).catchError((_) {}));
         await api.cancelRun(identity.signer, id);
       }
     } catch (_) {}
@@ -7815,6 +8028,13 @@ class AppController extends ChangeNotifier {
     final res = await api.claimChanRun(identity.signer, run.runId);
     runGate.stamp(false);
     final wraps = res.data['wraps'];
+    if (res.status == 404) {
+      if (run.chan) {
+        run.chan = false;
+        await _saveBackground();
+      }
+      return row;
+    }
     if (res.status != 200 || wraps is! List) return null;
     if (!run.chan) {
       run.chan = true;
@@ -7910,13 +8130,19 @@ class AppController extends ChangeNotifier {
         status = got.status;
         data = got.data;
       }
+      if (status == 404) {
+        if (r['carrying'] == true && leg == legs.last) break;
+        if (!over && _legAgain(leg)) break;
+      }
       if (card != null) _legLanded(card, leg);
       if (status != 404) {
-        await _landLeg(conv, run, leg, status, data,
+        final opened = await _landLeg(conv, run, leg, status, data,
             last: leg == legs.last,
             halted: live == 'stopped' || (card?.stopped ?? false) || _stoppedRuns.contains(run.runId));
+        if (!opened && _legAgain(leg)) break;
         landed = true;
       }
+      _legTries.remove(leg);
       run.claimed.add(leg);
       await _saveBackground();
       _chanWraps[run.runId]?.remove(leg);
@@ -8027,7 +8253,7 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> _landLeg(Conversation conv, BackgroundRun run, String leg,
+  Future<bool> _landLeg(Conversation conv, BackgroundRun run, String leg,
       int status, Map<String, dynamic> data, {bool last = true, bool halted = false}) async {
     var seen = data;
     final shadow = ChatTurn(conv, msgId: run.runId)..model = modelOf(conv);
@@ -8041,11 +8267,11 @@ class AppController extends ChangeNotifier {
       final back = BackgroundJobs.handBack(bg, token, res.reply);
       if (back && (!last || !_mayCarry(run))) {
         run.last = {};
-        return;
+        return true;
       }
       if (seen['stopped'] == true || (halted && last && res.reply.trim() == BackgroundJobs.stoppedReply)) {
         run.last = {'end': 'stopped'};
-        return;
+        return true;
       }
       final id = replyIdOf(res);
       final held = res.wireId == null
@@ -8083,9 +8309,9 @@ class AppController extends ChangeNotifier {
       };
       if (back) {
         run.taken = true;
-        return;
+        return true;
       }
-      if (checkpoint) return;
+      if (checkpoint) return true;
       run.spent += res.cost + res.serverRunCredits;
       if (end == null &&
           res.ask == null &&
@@ -8093,7 +8319,7 @@ class AppController extends ChangeNotifier {
           res.pendingTool == null &&
           BackgroundJobs.quietLeg(bg, res.reply)) {
         await _count(conv, res, message: false);
-        return;
+        return true;
       }
       var reply = _replyOf(shadow, res, handed: handed);
       if (reply.resume == null && stopped && token.isNotEmpty) {
@@ -8103,14 +8329,19 @@ class AppController extends ChangeNotifier {
           'research': res.research,
         });
       }
-      if (!await _placeReply(conv, reply, res)) return;
+      final placed = await _placeReply(conv, reply, res);
       for (final m in [..._messagesOf(conv)]) {
         if (m.id != reply.id && m.replyTo == run.runId && m.resume != null) {
           await _setResume(conv, m.id);
         }
       }
+      if (!placed) {
+        _creditBalance(res.pro, res.balance, anonKey: conv.anon, anonPk: conv.anonPk);
+        return true;
+      }
       await harvestArtifacts(reply, conv: conv);
       await _count(conv, res);
+      return true;
     } on ChatFailure catch (e) {
       run.last = {
         if (data['noCredits'] == true) 'noCredits': true,
@@ -8118,9 +8349,12 @@ class AppController extends ChangeNotifier {
         if (data['background'] is Map) 'background': data['background'],
         if (data['noCredits'] == true && (e.resumeToken ?? '').isNotEmpty) 'held': e.resumeToken,
       };
-      if (data['noCredits'] == true || data['capExceeded'] == true) return;
+      if (data['noCredits'] == true || data['capExceeded'] == true) return true;
       await note(e.message, conv: conv, replyTo: run.runId);
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<String?> setServerSchedules(bool on) async {
@@ -8425,6 +8659,9 @@ class AppController extends ChangeNotifier {
   late final RunGate runGate = RunGate(shown: (anon) => _anonShown == anon);
   Timer? _anonRunsTimer;
   Timer? _nymRunsTimer;
+  int _anonRunsAt = 0;
+  int _nymRunsAt = 0;
+  String? _anonRunsChat;
   List<RemoteRun> _mineRuns = [];
   List<RemoteRun> _anonRuns = [];
   static const _endedGrace = Duration(seconds: 60);
@@ -8508,7 +8745,7 @@ class AppController extends ChangeNotifier {
 
   Future<bool> _refreshNymRuns() async {
     final open = current;
-    if (open != null && open.anon) return false;
+    if (!identity.present || (open != null && open.anon)) return false;
     if (!runGate.ready(false)) {
       _nymRunsLater();
       return false;
@@ -8583,7 +8820,11 @@ class AppController extends ChangeNotifier {
 
   void _nymRunsLater() {
     final (:due, :wait) = _laterWait(false);
-    if (_nymRunsTimer != null || _gone) return;
+    if (_gone) return;
+    final at = DateTime.now().millisecondsSinceEpoch + wait;
+    if (_nymRunsTimer != null && _nymRunsAt <= at + anonRunsSpread.inMilliseconds) return;
+    _nymRunsTimer?.cancel();
+    _nymRunsAt = at;
     _nymRunsTimer = Timer(Duration(milliseconds: wait), () {
       _nymRunsTimer = null;
       final open = current;
@@ -8597,7 +8838,12 @@ class AppController extends ChangeNotifier {
 
   void _anonRunsLater(Conversation ask) {
     final (:due, :wait) = _laterWait(true);
-    if (_anonRunsTimer != null || _gone) return;
+    if (_gone) return;
+    final at = DateTime.now().millisecondsSinceEpoch + wait;
+    if (_anonRunsTimer != null && _anonRunsChat == ask.id && _anonRunsAt <= at + anonRunsSpread.inMilliseconds) return;
+    _anonRunsTimer?.cancel();
+    _anonRunsAt = at;
+    _anonRunsChat = ask.id;
     _anonRunsTimer = Timer(Duration(milliseconds: wait), () {
       _anonRunsTimer = null;
       final open = current;
@@ -8634,7 +8880,8 @@ class AppController extends ChangeNotifier {
     _endedRuns.removeWhere((_, at) => now - at > _endedKeep.inMilliseconds);
     final at = _endedRuns[r.replyTo];
     if (at == null) return false;
-    return r.state != 'running' || now - at < _endedGrace.inMilliseconds;
+    final over = r.state != 'running' && _runsRaw[r.replyTo]?['carrying'] != true;
+    return over || now - at < _endedGrace.inMilliseconds;
   }
 
   void _settleRun(ChatTurn turn) {
@@ -8819,7 +9066,16 @@ class AppController extends ChangeNotifier {
   List<RemoteRun> get otherRuns =>
       [for (final r in _streamedRuns()) if (!_isLocal(r.replyTo)) r];
 
-  int get runningCount => turns.values.length + otherRuns.length;
+  List<ChatTurn> get backgroundCards {
+    final listed = {for (final r in otherRuns) r.replyTo};
+    return [
+      for (final r in backgroundRuns)
+        if (!listed.contains(r.runId) && !turns.values.any((t) => t.runId == r.runId || t.msgId == r.runId))
+          if (_cardOf(r) case final card? when !card.stopped) card
+    ];
+  }
+
+  int get runningCount => turns.values.length + otherRuns.length + backgroundCards.length;
 
   Conversation? chatOfThread(String thread) {
     if (thread.isEmpty) return null;
@@ -8855,6 +9111,9 @@ class AppController extends ChangeNotifier {
     _stopped(run.replyTo, conv == null || anon != conv.anon ? null : conv);
     if (!anon && !mine && liveView(run.replyTo) == null) return;
     if (anon && (conv == null || !conv.anon)) return;
+    if (conv != null && conv.anon == anon) {
+      unawaited(_keepStoppedBranches(conv, null, run.replyTo).catchError((_) {}));
+    }
     final signer = conv != null && conv.anon == anon ? await _signerOf(conv) : identity.signer;
     await api.cancelRun(signer, run.replyTo);
   }
@@ -8990,6 +9249,8 @@ class AppController extends ChangeNotifier {
               conv: conv,
               hasRepos: reposOf(conv).isNotEmpty,
               repos: reposOf(conv).length,
+              jobs: repoJobs,
+              sizes: repoSizes(conv),
               web: webOn,
               history: ChatEngine.estHistoryOf(_messagesOf(conv)),
               summary: ChatEngine.estSummaryChars(_messagesOf(conv), catalogPricing),
@@ -9056,6 +9317,7 @@ class AppController extends ChangeNotifier {
           onPrepared: (p) {
             turn.prepared = p;
             turn.sent = true;
+            _startedHere(conv, turn.runId);
           },
           slot: () async {
             await _takeSlot(turn);
@@ -9142,6 +9404,8 @@ class AppController extends ChangeNotifier {
         conv: conv,
         hasRepos: reposOf(conv).isNotEmpty,
         repos: reposOf(conv).length,
+        jobs: repoJobs,
+        sizes: repoSizes(conv),
         web: webOn,
         history: ChatEngine.estHistoryOf(msgs),
         summary: ChatEngine.estSummaryChars(msgs, catalogPricing),
@@ -9279,6 +9543,7 @@ class AppController extends ChangeNotifier {
         balance: null,
         pro: false,
         modelCalls: 1,
+        jobCalls: 0,
         lowBalance: false,
         repos: const <String>[],
         sources: const <Map<String, dynamic>>[],
@@ -9607,6 +9872,7 @@ class AppController extends ChangeNotifier {
         modelMaker: by.maker?.slug,
         modelMakerName: by.maker?.name,
         calls: next.modelCalls,
+        jobCalls: next.pendingTool != null || next.ask != null || next.proposal != null ? next.jobCalls : 0,
         pendingTool: next.pendingTool,
         checkpoint: next.checkpoint,
         staged: next.staged,
@@ -9625,28 +9891,32 @@ class AppController extends ChangeNotifier {
         resume: resumeOf(next, handed: prepared?.background != null),
       );
       turn.outcome = _outcomeOf(next);
-      if (!await _placeReply(conv, more, next)) return;
-      await _releaseTaken(turn);
-      await _setResume(conv, turn.lastReplyId);
-      turn.lastReplyId = more.id;
-      await harvestArtifacts(more, conv: conv);
       final handed = prepared?.background;
-      _bumpSpent(conv, next.cost + next.serverRunCredits, next.pro);
-      conv.messageCount += 1;
-      conv.creditsSpent += next.cost + next.serverRunCredits;
-      _touch(conv);
-      await store.saveConversations(conversations);
-      await store.recordUsage(next.cost);
+      if (await _placeReply(conv, more, next)) {
+        await _releaseTaken(turn);
+        await _setResume(conv, turn.lastReplyId);
+        turn.lastReplyId = more.id;
+        if (handed != null) await _trackBackground(turn, handed);
+        await harvestArtifacts(more, conv: conv);
+        _bumpSpent(conv, next.cost + next.serverRunCredits, next.pro);
+        conv.messageCount += 1;
+        conv.creditsSpent += next.cost + next.serverRunCredits;
+        _touch(conv);
+        await store.saveConversations(conversations);
+        await store.recordUsage(next.cost);
+        _creditBalance(next.pro, next.balance,
+            anonKey: conv.anon, anonPk: conv.anonPk);
+      } else {
+        await _takeLanded(turn, more.id, next);
+        if (handed != null) await _trackBackground(turn, handed);
+      }
       if (turn.ownLeg) {
         turn.ownLeg = false;
       } else {
         turn.continuedSpend += next.cost;
       }
-      _creditBalance(next.pro, next.balance,
-          anonKey: conv.anon, anonPk: conv.anonPk);
       if (handed != null) {
         turn.outcome = 'background';
-        await _trackBackground(turn, handed);
         return;
       }
       if (next.failed) return;
@@ -10383,6 +10653,8 @@ class AppController extends ChangeNotifier {
       conv: current,
       hasRepos: activeRepos.isNotEmpty,
       repos: activeRepos.length,
+      jobs: repoJobs,
+      sizes: repoSizes(current),
       pricing: catalogPricing,
       history: ChatEngine.estHistoryOf(messages),
       summary: ChatEngine.estSummaryChars(messages, catalogPricing),
@@ -10804,6 +11076,8 @@ class AppController extends ChangeNotifier {
     _storedReads.clear();
     _storedAt.clear();
     _landing.clear();
+    _hereRuns.clear();
+    _hereRead = null;
     remoteRuns = [];
     _mineRuns = [];
     _anonRuns = [];
@@ -10840,7 +11114,15 @@ class ChatTurn {
   bool unattended = false;
 
   /// The running turn's steps, newest last; emptied when a turn ends.
-  List<TurnStep> steps = [];
+  List<TurnStep> get steps => _steps;
+  set steps(List<TurnStep> next) {
+    _steps = next;
+    final line = ChatEngine.saidLine(next);
+    if (line.isNotEmpty) said = line;
+  }
+
+  List<TurnStep> _steps = [];
+  String said = '';
 
   List<Map<String, dynamic>> wire = [];
   List<Map<String, dynamic>> log = [];

@@ -115,7 +115,7 @@ export function apiNwcRelayProblem(uri) {
   if (u.username || u.password) return "The wallet relay URL must not carry credentials.";
   if (u.port && u.port !== "443") return "The wallet relay must use the standard port 443.";
   const host = u.hostname.toLowerCase().replace(/\.+$/, "");
-  if (!host || isPrivateHostUrl(cfg.relay) || OWN_HOST_RE.test(host)) return "The wallet relay points at a private, local or reserved address.";
+  if (!host || isPrivateHostUrl(cfg.relay.replace(/^wss:/i, "https:")) || OWN_HOST_RE.test(host)) return "The wallet relay points at a private, local or reserved address.";
   return null;
 }
 

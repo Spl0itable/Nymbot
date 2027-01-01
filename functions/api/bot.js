@@ -1,6 +1,6 @@
 // Nymchat bot: public `?` commands (see ?help) plus the private, paid Nymbot conversation.
 
-import { chanRequired, chanWrapsGet, chanRunGet, chanRunEnd, chanReplyTags, chanLegHooks } from "./_chanserve.js";
+import { chanRequired, chanWrapsGet, chanRunGet, chanRunsBg, chanRunEnd, chanReplyTags, chanLegHooks } from "./_chanserve.js";
 import { agentReady, agentHttp } from "./_agentio.js";
 import { ledgerCall } from "./_ledger.js";
 import { btcPriceGet, btcPriceSane, BtcPriceUnavailable } from "./_btcprice.js";
@@ -108,7 +108,7 @@ import { paceProviderOf, paceTpmFor, paceEstimateTokens, paceUsageTokens, paceBu
 import { gitCompactConvo, gitCompactWhenFull, gitConvoChars, GIT_CONTEXT_MAX_CHARS, GIT_CONTEXT_DEFAULT_CHARS, GIT_CONTEXT_FLOOR_CHARS, gitReadRange, gitApplyEdits, gitStageEntry, gitStagePut, gitStageFiles,
   gitStageBranches, gitCommitMessage, gitStagedPayload, gitParseStaged, gitTextHash,
   gitSnapshotFromTar, gitGunzip, gitSnapshotList, gitSearchTexts, gitFormatMatches,
-  gitCommitFiles, gitArchiveUrl, gitFetchArchive, gitFetchSnapshot, gitSnapshotNote, gitBulkFile, gitCiStatus, GIT_ARCHIVE_DEFAULT_MB,
+  gitCommitFiles, gitArchiveUrl, gitFetchArchive, gitFetchSnapshot, gitSnapshotNote, gitBulkFile, gitCiWait, GIT_ARCHIVE_DEFAULT_MB,
   gitSafePath, gitNeedsReview, gitBranchNeedsReview, gitRefValid, gitRefNorm, gitSameBranch,
   gitStageNew, gitStageBranch, gitStageRestore, gitReservedKey, gitParsePaths, gitPathInScope, gitDirInScope,
   gitScopeRefusal, gitScopeListing, gitScopeSnapshot, gitUntrusted,
@@ -117,13 +117,14 @@ import { gitCompactConvo, gitCompactWhenFull, gitConvoChars, GIT_CONTEXT_MAX_CHA
   gitGrep, gitGlobList, gitGlobMatcher, GIT_SEARCH_MAX_CHARS, GIT_SEARCH_MAX_MATCHES, GIT_ARCHIVE_MAX_TOTAL_BYTES,
   gitCiLogs, gitFetchTail, gitIssueRead, gitPullRead, gitCompareFiles, gitUnifiedDiff, gitMessageClean, gitMessageSubject,
   GIT_LOG_TAIL_CHARS, gitIgnoreMatcher } from "./_gitrun.js";
-import { runnerSettings, runnerAvailable, runnerInfo, runnerMargin, runnerBrowserSurcharge, runnerChargeMilli } from "./_runner.js";
+import { runnerSettings, runnerAvailable, runnerInfo, runnerMargin, runnerBrowserSurcharge, runnerChargeMilli, runnerBaseMilli, runnerKeepSeconds } from "./_runner.js";
 import { wsEnabled, wsIds, wsCall, wsBase64, wsNeedsPcre, wsSnapshot, WS_OPEN_MS, WS_OP_MS, WS_READ_BYTES, WS_POOL_BYTES, WS_POOL_FILES } from "./_workspace.js";
-import { serverRunAction, serverRunTool, serverRunKeepAliveMs, serverRunPauseReply, serverRunStagedBranch, serverRunSourceBranch, SERVER_RUN_TOOL, SERVER_RUN_KEEP_MAX } from "./_serverrun.js";
+import { serverRunAction, serverRunTool, serverRunKeepAliveMs, serverRunPauseReply, serverRunStagedBranch, serverRunSourceBranch, serverRunKeptMeter, serverRunKeptSaved, serverRunKeptRestore, SERVER_RUN_TOOL, SERVER_RUN_KEEP_MAX } from "./_serverrun.js";
 import { fileSession, filePrompt, fileRecallBlock, renderArtifact, FILE_TOOL } from "./_files.js";
 import { convertWith, convertAvailable } from "./_convert.js";
 import { archiveParse, archiveIds, archiveSession, archivePrompt, archiveToolDefs, archivePut, archiveHas, ARCHIVE_TOOL_NAMES, ARCHIVE_ROUNDS, ARCHIVE_TOOLS_PER_TURN, ARCHIVE_GONE } from "./_archive.js";
 import { monitorNew, MONITOR_MAX_TOKENS } from "./_monitor.js";
+import { agentSaid, agentRepairCalls, agentEndCheck, agentPromised, agentFinalText, agentWeb, AGENT_SAY_GUIDE, AGENT_WEB_GUIDE } from "./_agentloop.js";
 import {
   siteCheckAvailable, siteCheckUsdPerMinute, siteCheckInfo, siteCheckAction, siteCheckTool, SITE_CHECK_TOOL,
   callSiteRender, siteRenderMilli,
@@ -382,6 +383,7 @@ var BOT_SATS_PER_CREDIT = 10;
 var BOT_MODEL_DEFAULT = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 // Small, fast, non-reasoning model for short structured one-shots.
 var BOT_MODEL_UTILITY = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
+var BOT_MODEL_FALLBACK = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 // Qwen3's soft switch for its hybrid reasoning mode.
 var BOT_FREE_NO_THINK = "\n\n/no_think";
 // Free public-channel reply budget, including the stripped reasoning block.
@@ -1979,7 +1981,7 @@ function botServerRunOption(context, pubkey, settings, btcUsd, capGuardRef, prog
         }),
         env: env, context: context, pubkey: pubkey, settings: settings, repos: repos,
         btcUsd: btcUsd, margin: runnerMargin(env, settings), milliForUsd: botRunnerMilliForUsd,
-        surcharge: runnerBrowserSurcharge(env, settings), hostArtifact: hostArtifact || null,
+        surcharge: runnerBrowserSurcharge(env, settings), hostArtifact: hostArtifact || null, keepSeconds: runnerKeepSeconds(env),
         capGuard: capGuardRef, progress: progress, keepTurn: keepTurn, autoRun: autoRun === true,
         rateLimit: BOT_PM_RATE_LIMIT, rateWindowMs: BOT_PM_RATE_WINDOW_MS,
         balanceOf: botRunnerBalanceOf(env, pubkey),
@@ -2004,12 +2006,17 @@ function botServerRunOption(context, pubkey, settings, btcUsd, capGuardRef, prog
   };
 }
 
+function botPaysCacheWrites(m) {
+  var transport = String((m && m.transport) || "");
+  return /^anthropic\//.test(String((m && m.model) || "")) || transport === "anthropic" || transport === "anthropic-compat"
+    || String((m && m.apiPath) || "") === "messages";
+}
+
 function botCachesLegs(m) {
   var id = String((m && m.model) || "");
-  var transport = String((m && m.transport) || "");
-  var path = String((m && m.apiPath) || "");
-  if (/^anthropic\//.test(id) || transport === "anthropic" || transport === "anthropic-compat" || path === "messages") return true;
-  return /^(?:openai|google|deepseek|xai)\//.test(id);
+  if (botPaysCacheWrites(m)) return true;
+  if (/^(?:openai|google|deepseek|xai)\//.test(id)) return true;
+  return PRO_WORKERS_AI_RE.test(id) && Number(m && m.cacheReadUsdPerMTok) > 0;
 }
 
 function botChargeRate(m, which) {
@@ -2104,6 +2111,10 @@ var BOT_EST_REPO_CALLS = [3, 6];
 var BOT_EST_REPO_ADD_CALLS = [2, 5];
 var BOT_EST_REPO_STEP_TOKENS = 8000;
 var BOT_EST_REPO_CARRY_STEPS = 3;
+var BOT_EST_WORK_CALLS = [6, 24];
+var BOT_EST_WORK_ADD_CALLS = [4, 12];
+var BOT_EST_WORK_STEP_TOKENS = 7000;
+var BOT_EST_WORK_SIZE = { files: 600, step: 0.12, low: 0.6, high: 1.6 };
 
 function botWebReserveTokens(pro) {
   var tier = pro ? PAGE_BUDGETS.pro : PAGE_BUDGETS.standard;
@@ -2225,6 +2236,12 @@ function botEstimateBudgets() {
         lowCalls: BOT_EST_REPO_CALLS[0], highCalls: BOT_EST_REPO_CALLS[1],
         addLowCalls: BOT_EST_REPO_ADD_CALLS[0], addHighCalls: BOT_EST_REPO_ADD_CALLS[1],
         stepTokens: BOT_EST_REPO_STEP_TOKENS, carrySteps: BOT_EST_REPO_CARRY_STEPS
+      },
+      work: {
+        lowCalls: BOT_EST_WORK_CALLS[0], highCalls: BOT_EST_WORK_CALLS[1],
+        addLowCalls: BOT_EST_WORK_ADD_CALLS[0], addHighCalls: BOT_EST_WORK_ADD_CALLS[1],
+        size: BOT_EST_WORK_SIZE, treeEntries: BOT_GIT_MAX_TREE_ENTRIES, treeEntryTokens: BOT_RESERVE_TREE_ENTRY_CHARS / BOT_RESERVE_CHARS_PER_TOKEN,
+        stepTokens: BOT_EST_WORK_STEP_TOKENS, maxTokens: Math.floor(GIT_CONTEXT_MAX_CHARS / BOT_CONTEXT_CHARS_PER_TOKEN)
       }
     },
     recall: {
@@ -2401,6 +2418,10 @@ async function botSideChargeMilli(env, side) {
       total += await botWorkspaceMilli(env, part.billedMs);
       continue;
     }
+    if (part && part.kind === "kept") {
+      total += runnerBaseMilli(part.image, part.billedMs, await botBtcPrice(), { milliForUsd: botRunnerMilliForUsd });
+      continue;
+    }
     if (part && part.kind === "browser") {
       total += await botBrowserMilli(env, part.browserMs);
       continue;
@@ -2517,8 +2538,24 @@ function proGatewayAuthToken(env) {
   return env.AI_GATEWAY_TOKEN || proApiToken(env);
 }
 
-function proCompatHeaders(env, kind, model) {
-  var headers = { "Content-Type": "application/json" };
+var PRO_WORKERS_AI_RE = /^(?:workers-ai\/)?@cf\//;
+var PRO_KEYED_CACHE_RE = /^openai\//;
+
+function botCacheId(secret, scope) {
+  var key = String(scope || "");
+  return key ? bytesToHex(sha256(utf8ToBytes("nymbot-cache-v1|" + String(secret || "") + "|" + key))).slice(0, 32) : "";
+}
+
+function proCacheHeaders(model, cacheId) {
+  if (!cacheId) return null;
+  var id = String(model || "");
+  if (PRO_WORKERS_AI_RE.test(id)) return { "x-session-affinity": cacheId };
+  if (/^(?:xai|grok)\//.test(id)) return { "x-grok-conv-id": cacheId };
+  return null;
+}
+
+function proCompatHeaders(env, kind, model, cacheId) {
+  var headers = Object.assign({ "Content-Type": "application/json" }, proCacheHeaders(model, cacheId));
   var token = proApiToken(env);
   if (kind === "api") {
     if (token) headers["Authorization"] = "Bearer " + token;
@@ -2701,6 +2738,7 @@ function anthropicizeRequest(messages, maxTokens, tools, cacheAt, modelId) {
   var out = [];
   var anchors = Array.isArray(cacheAt) ? cacheAt.filter(Boolean) : (cacheAt ? [cacheAt] : []);
   var sharedAt = [];
+  var stepAt = -1;
   for (var i = 0; i < (messages || []).length; i++) {
     var m = messages[i];
     if (!m) continue;
@@ -2721,6 +2759,7 @@ function anthropicizeRequest(messages, maxTokens, tools, cacheAt, modelId) {
         try { args = JSON.parse((tc.function && tc.function.arguments) || "{}"); } catch (e) { }
         blocks.push({ type: "tool_use", id: tc.id, name: tc.function && tc.function.name, input: args });
       }
+      stepAt = out.length - 1;
       out.push({ role: "assistant", content: blocks });
       continue;
     }
@@ -2749,15 +2788,20 @@ function anthropicizeRequest(messages, maxTokens, tools, cacheAt, modelId) {
   if (system) req.system = system;
   var caching = proCacheOn(modelId);
   var used = 0;
+  var stepped = caching && tools && tools.length ? stepAt : -1;
   if (tools && tools.length) {
     req.tools = tools.map(function (t) {
       var f = t.function || {};
       return { name: f.name, description: f.description || "", input_schema: f.parameters || { type: "object" } };
     });
     if (caching) {
-      used += proMarkStaticPrefix(req, lead, late);
+      used += proMarkStaticPrefix(req, lead, late, stepped >= 0 ? 2 : 1);
       proMarkLastBlock(out);
       used++;
+      if (stepped >= 0) {
+        proMarkBlockAt(out, stepped);
+        used++;
+      }
     }
   } else if (caching && (sharedAt.length || (lead || "").length >= PRO_CACHE_SYSTEM_MIN_CHARS)) {
     used += proMarkStaticPrefix(req, lead, late);
@@ -2773,7 +2817,7 @@ function anthropicizeRequest(messages, maxTokens, tools, cacheAt, modelId) {
 var PRO_CACHE_BREAKPOINTS = 4;
 var PRO_CACHE_SYSTEM_MIN_CHARS = 2000;
 
-function proMarkStaticPrefix(req, lead, late) {
+function proMarkStaticPrefix(req, lead, late, others) {
   var marked = 0;
   var mark = { cache_control: { type: "ephemeral" } };
   if (typeof req.system === "string" && req.system) {
@@ -2785,7 +2829,7 @@ function proMarkStaticPrefix(req, lead, late) {
       marked++;
     }
   }
-  if (Array.isArray(req.tools) && req.tools.length) {
+  if (Array.isArray(req.tools) && req.tools.length && marked + (Number(others) || 0) < PRO_CACHE_BREAKPOINTS) {
     var at = req.tools.length - 1;
     req.tools[at] = Object.assign({}, req.tools[at], mark);
     marked++;
@@ -2997,6 +3041,7 @@ var PRO_OUT_SEEN_MAX = 200;
 var PRO_GEMINI_UNSTREAMED_TOKENS = 32768;
 var BOT_LEG_MS = 13 * 60000;
 var BOT_LEG_STEP_MS = 4 * 60000;
+var BOT_CI_WAIT_EXTRA_MS = 3 * 60000;
 var BOT_AGENT_HAND_MS = 10 * 60000;
 var BOT_AGENT_SAVE_MS = 10 * 60000;
 var proOutSeen = new Map();
@@ -3286,6 +3331,8 @@ async function proAttemptOnce(env, step, messages, maxTokens, tools, draft, cach
       : (step.anthropicBody || /^anthropic\//.test(step.model) ? "anthropic" : "chat"), step);
     if (boundExtra) Object.assign(boundReq, boundExtra);
     var opts = env.AI_GATEWAY_NAME ? { gateway: { id: env.AI_GATEWAY_NAME } } : undefined;
+    var boundHeaders = proCacheHeaders(step.model, step.cacheId);
+    if (boundHeaders) opts = Object.assign({}, opts, { extraHeaders: boundHeaders });
     var boundStream = canStream && /^@cf\//.test(step.model) && !step.anthropicBody;
     if (boundStream) boundReq.stream = true;
     var bound;
@@ -3346,6 +3393,9 @@ async function proAttemptOnce(env, step, messages, maxTokens, tools, draft, cach
     req[step.maxTokensField || (/^openai\//.test(step.model)
       ? "max_completion_tokens" : "max_tokens")] = maxTokens;
   }
+  if (step.cacheId && step.apiPath !== "messages" && PRO_KEYED_CACHE_RE.test(String(step.model || "")) && proCacheOn(step.model)) {
+    req.prompt_cache_key = step.cacheId;
+  }
   var compatExtra = proExtraParams(params, step.apiPath === "responses" ? "responses"
     : (step.apiPath === "messages" ? "anthropic" : "chat"), step);
   if (compatExtra) Object.assign(req, compatExtra);
@@ -3371,7 +3421,7 @@ async function proAttemptOnce(env, step, messages, maxTokens, tools, draft, cach
   for (var i = 0; i < endpoints.length; i++) {
     try {
       return proUsageFold(await proHttpChat(proSwapApiPath(endpoints[i].url, step.apiPath),
-        proCompatHeaders(env, endpoints[i].kind, step.model),
+        proCompatHeaders(env, endpoints[i].kind, step.model, step.cacheId),
         Object.assign({ model: step.model }, req),
         canStream ? draft : null, step.apiPath === "messages" ? "anthropic" : "chat", step.stopAt, step.waitMs), spent);
     } catch (e) {
@@ -3435,7 +3485,7 @@ function proCacheRejected(err) {
   if (!err || err.noRetry || proRateLimited(err)) return false;
   var status = err.httpStatus;
   if (status !== 400 && status !== 422) return false;
-  return /cache_control/i.test(String(err.message || ""));
+  return /cache_control|prompt_cache/i.test(String(err.message || ""));
 }
 
 function proPaceGapMs() {
@@ -3557,6 +3607,7 @@ async function proGatewayChat(env, proModel, messages, maxTokens, tools, watch) 
   var wasted = botUsageZero();
   if (watch && watch.stopAt) plan.forEach(function (st) { st.stopAt = watch.stopAt; });
   if (env.NYM_IN_AGENT) plan.forEach(function (st) { st.waitMs = PRO_CALL_TIMING.agentMs; });
+  if (watch && watch.cacheId) plan.forEach(function (st) { st.cacheId = watch.cacheId; });
   if (proOutSeen.has(modelId)) maxTokens = Math.min(maxTokens, proOutSeen.get(modelId));
   var cacheAt = watch && watch.cacheAt ? watch.cacheAt : null;
   var provider = paceProviderOf(modelId);
@@ -3578,6 +3629,7 @@ async function proGatewayChat(env, proModel, messages, maxTokens, tools, watch) 
         if (clock) clock.since("model", callFrom);
         var spent = paceUsageTokens(answered && answered.usage);
         if (spent > 0) await proGateSettle(env, provider, estimate - spent);
+        if (answered && answered.msg && tools && tools.length) answered.msg = agentRepairCalls(answered.msg, proMessageText(answered.msg), tools);
         return answered;
       } catch (e) {
         failure = e;
@@ -3716,6 +3768,9 @@ function proCacheUsage(resp) {
     var cached = Math.min(fresh, proUsageCached(u));
     fresh -= cached;
     read = cached;
+    var details = u.prompt_tokens_details || u.input_tokens_details;
+    wrote = Math.min(fresh, proUsageNumber(details && typeof details === "object" ? details.cache_write_tokens : 0));
+    fresh -= wrote;
   }
   return { read: read, wrote: wrote, fresh: fresh };
 }
@@ -4214,6 +4269,12 @@ function botFailText(generic, where, e, context, model) {
 }
 
 var BOT_GIT_HOST_REFUSED = "That git host is a private or local address, which Nymbot's servers cannot reach.";
+var BOT_GIT_PORT_REFUSED = "Nymbot's servers reach git hosts on ports 443 and 8443 only. Put that host behind one of those ports, then update the repository.";
+
+function gitPortRefused(host) {
+  var m = /:(\d{1,5})$/.exec(host);
+  return !!m && m[1] !== "443" && m[1] !== "8443" && !gitHostBlocked(host.slice(0, m.index));
+}
 
 function gitCanonicalHost(raw) {
   var h = String(raw || "").trim().toLowerCase();
@@ -4241,7 +4302,7 @@ function gitConfigRefused(body) {
   var list = Array.isArray(body && body.repos) && body.repos.length ? body.repos : [body && body.git];
   for (var i = 0; i < list.length; i++) {
     var h = list[i] && typeof list[i].host === "string" ? list[i].host.trim() : "";
-    if (h && gitHostBlocked(h)) return BOT_GIT_HOST_REFUSED;
+    if (h && gitHostBlocked(h)) return gitPortRefused(h) ? BOT_GIT_PORT_REFUSED : BOT_GIT_HOST_REFUSED;
   }
   return "";
 }
@@ -4689,6 +4750,18 @@ async function prepareGitRepo(cfg) {
   return files;
 }
 
+function gitRepoSizes(configs) {
+  var out = [];
+  (configs || []).forEach(function (cfg) {
+    if (!cfg || !Array.isArray(cfg.treePaths) || !cfg.treePaths.length) return;
+    out.push({
+      repo: String(cfg.repo), host: String(cfg.host || ""),
+      files: cfg.treePaths.reduce(function (n, p) { return n + (gitSkipPath(p) ? 0 : 1); }, 0)
+    });
+  });
+  return out;
+}
+
 var BOT_GIT_GUIDE_FILES = ["AGENTS.md", "CLAUDE.md", ".cursorrules", ".github/copilot-instructions.md"];
 var BOT_GIT_GUIDE_CHARS = 8000;
 var BOT_GIT_README_CHARS = 2000;
@@ -4901,7 +4974,7 @@ function gitToolGuide(all, explore) {
     out.push("To change an existing file, use edit_file with exact {old, new} snippets copied from what you read (without the line numbers); each old must match exactly one place. It costs far fewer tokens than write_file, which is for new files or complete rewrites. Your changes are staged and committed together as ONE commit per repository when you finish; call commit with a message to commit sooner. open_pull_request, create_branch and ci_status commit what is staged on their branch first.");
     out.push("delete_file removes a file and move_file renames one; both are staged like edits.");
     out.push("Check your work before you finish: after changing code, run the project's tests, build or linter with run_command when that tool is available to you, and call git_diff to review your own changes as a whole, fixing anything unintended.");
-    out.push("After pushing commits or opening a " + GIT_PROVIDERS[writable[0].provider].prLabel + ", call ci_status on the branch and report the CI result (passing, failing and which checks, or still running) in your summary; when a check fails, ci_logs shows why.");
+    out.push("After pushing commits or opening a " + GIT_PROVIDERS[writable[0].provider].prLabel + ", call ci_status on the branch with wait_seconds and report the CI result (passing, failing and which checks, or still running) in your summary. Waiting in one call costs less than asking again and again. When a check fails, ci_logs shows why; if your change caused it, fix it and check again.");
   }
   if (reviewed.length) {
     out.push("Ask before committing is ON for " + reviewed.map(function (c) { return c.repo; }).join(", ") +
@@ -4986,8 +5059,11 @@ function gitToolDefs(allowWrites, repos, options) {
     type: "function",
     function: {
       name: "ci_status",
-      description: "Read the CI result (checks, statuses or pipelines) for a branch or commit.",
-      parameters: withRepo({ ref: { type: "string", description: "Branch name or commit sha; defaults to the working branch" } })
+      description: "Read the CI result (checks, statuses or pipelines) for a branch or commit, and wait for it with wait_seconds.",
+      parameters: withRepo({
+        ref: { type: "string", description: "Branch name or commit sha; defaults to the working branch" },
+        wait_seconds: { type: "integer", description: "Wait up to this many seconds (at most 240) for checks that have not finished, and return as soon as they pass or one fails. Defaults to 0." }
+      })
     }
   }, {
     type: "function",
@@ -5136,7 +5212,7 @@ function gitToolDefs(allowWrites, repos, options) {
 function gitRecordNew(cfg, baseSha) {
   return { cfg: cfg, baseSha: baseSha || null, paths: [], branches: [], pulls: [], prs: [],
     stage: gitStageNew(), stageMessage: "", stageBranch: null, commits: [], committed: Object.create(null),
-    job: gitJobOn(cfg) ? { branch: gitJobBranchName(cfg.jobId), base: "", made: false, sha: null, title: "", info: null } : null };
+    job: gitJobOn(cfg) ? { branch: gitJobBranchName(cfg.jobId), base: "", made: false, sha: null, title: "", info: null } : null, kept: null };
 }
 
 async function gitJobEnsure(cfg, record) {
@@ -5179,18 +5255,22 @@ function gitJobParked(records) {
   for (var k in records) {
     if (!Object.prototype.hasOwnProperty.call(records, k)) continue;
     var j = records[k] && records[k].job;
-    if (!j || !(j.title || j.prTitle)) continue;
+    var kept = serverRunKeptSaved(records[k]);
+    if (!kept && (!j || !(j.title || j.prTitle))) continue;
     out = out || {};
-    out[k] = { title: j.title || "", prTitle: j.prTitle || "", prBody: j.prBody || "" };
+    out[k] = { title: (j && j.title) || "", prTitle: (j && j.prTitle) || "", prBody: (j && j.prBody) || "" };
+    if (kept) out[k].kept = kept;
   }
   return out;
 }
 
 function gitJobRestore(record, saved) {
   var j = record && record.job;
-  if (!j || !saved || typeof saved !== "object" || !Object.prototype.hasOwnProperty.call(saved, record.cfg.repo)) return;
+  if (!record || !saved || typeof saved !== "object" || !Object.prototype.hasOwnProperty.call(saved, record.cfg.repo)) return;
   var was = saved[record.cfg.repo];
   if (!was || typeof was !== "object") return;
+  serverRunKeptRestore(record, was.kept);
+  if (!j) return;
   if (typeof was.title === "string" && !j.title) j.title = gitMessageSubject(was.title);
   if (typeof was.prTitle === "string" && was.prTitle) j.prTitle = gitMessageSubject(was.prTitle);
   if (typeof was.prBody === "string" && was.prBody) j.prBody = was.prBody.slice(0, 4000);
@@ -5426,6 +5506,7 @@ function gitWorkspaceAttach(env, list) {
       value: on ? { env: env, off: false, live: false, ids: null, mark: null } : null,
       writable: true, configurable: true, enumerable: false
     });
+    Object.defineProperty(c, "_runnerEnv", { value: env, writable: true, configurable: true, enumerable: false });
   });
 }
 
@@ -5614,10 +5695,15 @@ async function gitWorkspaceBill(records, closing) {
   for (var k in records) {
     if (Object.prototype.hasOwnProperty.call(records, k) && records[k] && records[k].cfg) cfgs.push(records[k].cfg);
   }
+  var stood = Promise.all(Object.keys(records).map(function (name) {
+    var rec = records[name];
+    return rec && rec.kept && rec.cfg ? serverRunKeptMeter(rec.cfg._runnerEnv, rec, closing) : [];
+  }));
   var got = await Promise.all(cfgs.map(function (c) { return gitWorkspaceMeter(c, closing); }));
   var ms = got.reduce(function (a, b) { return a + b; }, 0);
-  if (!(ms > 0)) return null;
-  return [{ kind: "workspace", billedMs: Math.ceil(ms / 1000) * 1000 }];
+  var out = ms > 0 ? [{ kind: "workspace", billedMs: Math.ceil(ms / 1000) * 1000 }] : [];
+  (await stood).forEach(function (parts) { out = out.concat(parts); });
+  return out.length ? out : null;
 }
 
 function botSidesWith(sides, more) {
@@ -6268,7 +6354,7 @@ async function execGitTool(cfg, name, args, record, scope, limits) {
       ciPre = (await gitFlushRecord(cfg, record, ciRef, "")).split("\n").filter(function (l) { return /^Error:/.test(l); }).join("\n");
     }
     return (ciPre ? ciPre + "\nThe CI status below is for the branch without those changes.\n" : "") +
-      gitUntrusted(cfg.repo + " CI", await gitCiStatus(cfg, gitCallFor(cfg), gitJobRead(cfg, record, ciRef)));
+      gitUntrusted(cfg.repo + " CI", await gitCiWait(cfg, gitCallFor(cfg), gitJobRead(cfg, record, ciRef), args.wait_seconds, record.wait));
   }
 
   if (name === "ci_logs") {
@@ -6576,7 +6662,8 @@ function botRunMonitor(env, saved, progress) {
     available: function () { return botMonitorAvailable(env); },
     text: proMessageText,
     noThink: BOT_FREE_NO_THINK,
-    skip: [BOT_GIT_CONTINUE_PROMPT]
+    skip: [BOT_GIT_CONTINUE_PROMPT],
+    noteLead: BOT_STEER_OPEN
   });
 }
 
@@ -6622,10 +6709,11 @@ async function gitRunExplore(env, all, records, args, state, progress) {
     { role: "system", content: BOT_GIT_EXPLORE_PROMPT + " Repositories: " + where + "." },
     { role: "user", content: question + BOT_FREE_NO_THINK }
   ];
+  var sharedCache = state.cacheId ? { cacheId: state.cacheId } : null;
   try {
     for (var step = 0; step < BOT_GIT_EXPLORE_STEPS; step++) {
       var last = step === BOT_GIT_EXPLORE_STEPS - 1;
-      var r = await proGatewayChat(env, model, gitCompactConvo(convo, { keepSteps: 1 }), model.maxTokens, last ? null : tools);
+      var r = await proGatewayChat(env, model, gitCompactWhenFull(convo, { maxChars: botContextChars(model) }), model.maxTokens, last ? null : tools, sharedCache);
       botUsageAdd(state.usage, r.usage);
       var calls = toolCallsUnique(convo, r.msg && Array.isArray(r.msg.tool_calls) ? r.msg.tool_calls.slice(0, 6) : [], step + 1);
       if (!calls.length || last) {
@@ -6674,6 +6762,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
   if (typeof opts.plan === "function") tools = tools.concat([BOT_PLAN_TOOL]);
   if (opts.files) tools = tools.concat([opts.files.tool]);
   if (opts.ask === true) tools = tools.concat([ASK_TOOL]);
+  if (opts.web) tools = tools.concat(opts.web.tools);
   var gateIn = opts.planGate && typeof opts.planGate === "object" ? opts.planGate : {};
   var gateMode = opts.planGate && typeof opts.planGate === "object" ? planMode(gateIn.mode) : "never";
   var gateOn = planGate(gateMode, anyWrites, true);
@@ -6683,7 +6772,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
     if (!gateOn || planned.approved) return false;
     if (name === "plan_update" || name === ASK_TOOL_NAME || name === PLAN_TOOL_NAME) return false;
     if (gateMode === "always") return true;
-    return name !== FILE_TOOL && name !== "explore" && !Object.prototype.hasOwnProperty.call(BOT_GIT_READ_ONLY_TOOLS, name);
+    return name !== FILE_TOOL && name !== "explore" && !(opts.web && opts.web.has(name)) && !Object.prototype.hasOwnProperty.call(BOT_GIT_READ_ONLY_TOOLS, name);
   };
   var convo = messages.slice();
   if (gateIn.answer && typeof gateIn.answer.text === "string") {
@@ -6693,7 +6782,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
   var calls = 0;
   var outputTokens = 0;
   var usage = botUsageZero();
-  var explorer = { used: 0, usage: botUsageZero(), model: null };
+  var explorer = { used: 0, usage: botUsageZero(), model: null, cacheId: opts.cacheId || "" };
   var monitor = opts.monitor || botRunMonitor(env, opts.monitorState, progress);
   var archiveBytes = gitArchiveBytes(env);
   gitShareMemory(env, all);
@@ -6783,13 +6872,17 @@ async function runProGitChat(env, proModel, repos, messages, options) {
     var sides = botSidesWith(botSides(explorer, monitor), wsSide);
     if (sides) out.sideUsage = sides;
     out.monitor = monitor.saved();
+    if (opts.web) out.sources = opts.web.sources();
     return out;
   };
   // A resumed run keeps counting so credit figures cover the whole task.
   var priorCalls = Math.max(0, Math.floor(Number(opts.priorCalls) || 0));
   var budget = Math.max(1, Math.floor(Number(opts.maxCalls) || BOT_GIT_MAX_TURNS));
   var stepBy = Number(opts.stepBy) || 0;
+  for (var wk in records) records[wk].wait = { until: stepBy ? stepBy + BOT_CI_WAIT_EXTRA_MS : 0, stopped: opts.stopped };
   var sofar = "";
+  var held = "";
+  var endChecks = 0;
   var lastUsage = null;
   var gitChat = typeof opts.chat === "function" ? opts.chat : proGatewayChat;
   var retried = 0;
@@ -6852,6 +6945,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
       });
     }
     convo = await monitor.tick(convo);
+    if (typeof opts.notes === "function") await opts.notes(convo);
     calls++;
     progress({ kind: "model", call: priorCalls + calls,
       model: proModel.label || proModel.model || "" });
@@ -6951,9 +7045,23 @@ async function runProGitChat(env, proModel, repos, messages, options) {
     var askedCalls = toolCallsUnique(convo, msg && Array.isArray(msg.tool_calls) ? msg.tool_calls.slice(0, TOOL_CALLS_SEEN_MAX) : [], calls);
     var toolCalls = askedCalls.slice(0, BOT_GIT_MAX_TOOLS_PER_TURN);
     var droppedCalls = askedCalls.slice(BOT_GIT_MAX_TOOLS_PER_TURN);
+    var said = proMessageText(msg);
+    var saidLine = agentSaid(said);
     if (!toolCalls.length) {
+      var more = calls <= budget && !(stepBy && Date.now() >= stepBy) &&
+        (!opts.capGuard || opts.capGuard.room(usage, 1, botUsageTier(proModel, capNextUsage(convo, tools, botOutCeiling(proModel), lastUsage))))
+        ? agentEndCheck({ text: said, plan: opts.plan && typeof opts.plan.items === "function" ? opts.plan.items() : null, checks: endChecks }) : "";
+      if (more) {
+        endChecks++;
+        sofar = said;
+        held = agentPromised(said) ? "" : proMessageWithThinking(msg);
+        if (saidLine) progress({ kind: "say", text: saidLine });
+        convo.push({ role: "assistant", content: said });
+        convo.push({ role: "user", content: more });
+        continue;
+      }
       return await finish({
-        reply: proMessageWithThinking(msg),
+        reply: agentFinalText(held, proMessageWithThinking(msg)),
         modelCalls: calls,
         outputTokens: outputTokens,
         usage: usage,
@@ -6961,7 +7069,9 @@ async function runProGitChat(env, proModel, repos, messages, options) {
         convo: null
       });
     }
-    if (proMessageText(msg).trim()) sofar = proMessageText(msg);
+    if (said.trim()) sofar = said;
+    if (saidLine) progress({ kind: "say", text: saidLine });
+    if (toolCalls.some(function (tc) { return !tc || !tc.function || tc.function.name !== "plan_update"; })) held = "";
     convo.push({ role: "assistant", content: msg.content || null, tool_calls: toolCalls.concat(droppedCalls) });
     var toolPlan = toolCalls.map(function (tc) {
       var fnArgs = {};
@@ -6971,7 +7081,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
     var asking = null;
     var proposing = null;
     var toolOut = await runBatched(toolPlan, function (t) {
-      return Object.prototype.hasOwnProperty.call(BOT_GIT_READ_ONLY_TOOLS, t.fnName) && !gitGated(t.fnName);
+      return (Object.prototype.hasOwnProperty.call(BOT_GIT_READ_ONLY_TOOLS, t.fnName) || (opts.web && opts.web.has(t.fnName))) && !gitGated(t.fnName);
     }, BOT_TOOL_PARALLEL, async function (t) {
       var fnName = t.fnName;
       var fnArgs = t.fnArgs;
@@ -6994,6 +7104,7 @@ async function runProGitChat(env, proModel, repos, messages, options) {
         t.asked = true;
         return "";
       }
+      if (opts.web && opts.web.has(fnName)) return await opts.web.exec(fnName, fnArgs, convo);
       progress({ kind: "tool", tool: String(fnName || ""),
         target: gitToolTarget(fnName, fnArgs, all.length > 1) });
       if (fnName === "plan_update" && typeof opts.plan === "function") return opts.plan(fnArgs);
@@ -7061,6 +7172,7 @@ function mcpGitAdapter(all, env, parked, serverRun, options) {
     records[c.repo] = gitRecordNew(c, null);
     records[c.repo].resultChars = Number(adapterOpts.resultChars) || MCP_MAX_RESULT_CHARS;
     records[c.repo].jobText = adapterOpts.jobText || null;
+    records[c.repo].wait = { until: Number(adapterOpts.stepBy) ? Number(adapterOpts.stepBy) + BOT_CI_WAIT_EXTRA_MS : 0, stopped: adapterOpts.stopped };
     var hold = parked && typeof parked === "object" ? parked[c.repo] : null;
     if (hold && c.allowWrites && (c.approve || hold.review || hold.unsent) && hold.stage && typeof hold.stage === "object") {
       records[c.repo].stage = gitStageRestore(hold.stage);
@@ -7081,7 +7193,7 @@ function mcpGitAdapter(all, env, parked, serverRun, options) {
     return marks[0];
   };
   var exploreOn = adapterOpts.explore === false ? false : gitExploreAvailable(env);
-  var explorer = { used: 0, usage: botUsageZero(), model: null };
+  var explorer = { used: 0, usage: botUsageZero(), model: null, cacheId: adapterOpts.cacheId || "" };
   var tools = gitToolDefs(anyWrites, all, { explore: exploreOn });
   if (serverRun) tools = tools.concat([serverRun.tool], serverRun.extraTools || []);
   var gitNames = Object.create(null);
@@ -7544,13 +7656,38 @@ async function gitBranchAction(cfg, body, now, who) {
   return { status: 400, body: { error: "Unknown branch action." } };
 }
 
+function botAgentWeb(env, runOpts, cited) {
+  return agentWeb({
+    sources: cited,
+    progress: runOpts.progress,
+    note: BOT_UNTRUSTED_WEB_NOTE,
+    untrusted: botUntrusted,
+    blocked: function (url) { return isPrivateHostUrl(url) || LINK_SKIP_EXT.test(url); },
+    search: async function (query) {
+      var found = await webSearch(query, null, env, { tier: "agent" });
+      return {
+        results: searchCitations(found),
+        reachable: found.reachable === true,
+        pages: (found.pages || []).map(function (p) {
+          return botUntrusted("WEB PAGE " + p.url, (p.title ? p.title + "\n" : "") + p.text);
+        }).join("")
+      };
+    },
+    read: async function (url, find, room) {
+      var doc = await fetchPageDocument(url, PAGE_READ_CHARS, { parts: true });
+      return { title: doc.title, text: selectPageText(doc.parts, find, "", room) };
+    }
+  });
+}
+
 async function runPmConnectors(context, proModel, messages, ghConfig, runOpts) {
   var resume = runOpts.resume && Array.isArray(runOpts.resume.convo) && runOpts.resume.convo.length
     ? runOpts.resume : null;
   var runtime = await mcpPrepare(runOpts.mcp || [], null, runOpts.progress, runOpts.policy);
   var serverRun = ghConfig && runOpts.serverRun ? runOpts.serverRun.build(ghConfig) : null;
   var git = ghConfig ? mcpGitAdapter(ghConfig, context.env, resume ? resume.stage : null, serverRun,
-    { progress: runOpts.progress, jobText: resume ? resume.job : null, maxChars: botContextChars(proModel) }) : null;
+    { progress: runOpts.progress, jobText: resume ? resume.job : null, maxChars: botContextChars(proModel), cacheId: runOpts.cacheId || "",
+      stepBy: botStepBy(runOpts), stopped: runOpts.run ? runOpts.run.stopped : null }) : null;
   if (serverRun) serverRun.bind(git);
   var convo;
   var waiting = !!(resume && Array.isArray(resume.mcpQueue) && resume.mcpQueue.length);
@@ -7566,6 +7703,8 @@ async function runPmConnectors(context, proModel, messages, ghConfig, runOpts) {
     var planChanging = (git ? git.tools.some(function (t) { return git.writes(t.function.name); }) : false) ||
       runtime.tools.some(function (t) { var sp = runtime.byName[t.function.name]; return !!(sp && !sp.readOnly); });
     if (planGate(runOpts.planFirst, planChanging, (git ? git.tools.length : 0) + runtime.tools.length > 0)) messages[0].content += "\n" + PLAN_GUIDELINE;
+    if ((git ? git.tools.length : 0) + runtime.tools.length > 0) messages[0].content += "\n\n" + AGENT_SAY_GUIDE;
+    if (runOpts.agentWeb) messages[0].content += "\n\n" + AGENT_WEB_GUIDE;
     convo = messages;
   }
   if (git) await git.ready();
@@ -7588,9 +7727,11 @@ async function runPmConnectors(context, proModel, messages, ghConfig, runOpts) {
     decline: typeof runOpts.runDecline === "string" ? runOpts.runDecline : "",
     capGuard: runOpts.capGuard || null,
     stopped: runOpts.run ? runOpts.run.stopped : null,
+    notes: runOpts.run ? runOpts.run.settle : null,
     plan: runOpts.run ? botPlanTool(runOpts.run, runOpts.progress) : null,
     planTool: BOT_PLAN_TOOL,
     files: runOpts.files || null,
+    web: runOpts.agentWeb || null,
     ask: runOpts.ask === true,
     answer: runOpts.pendingReply || null,
     planGate: { mode: runOpts.planFirst, approved: !!(resume && resume.planOk) },
@@ -7640,7 +7781,8 @@ async function runPmConnectors(context, proModel, messages, ghConfig, runOpts) {
         planOk: out.planOk ? true : undefined,
         stage: fin && fin.parkedStage ? fin.parkedStage : undefined,
         job: fin && fin.parkedJob ? fin.parkedJob : undefined,
-        monitor: monitor ? monitor.saved() : undefined
+        monitor: monitor ? monitor.saved() : undefined,
+        sources: runOpts.agentWeb && runOpts.agentWeb.sources().length ? runOpts.agentWeb.sources() : undefined
       }
       : null
   };
@@ -7653,6 +7795,7 @@ function gitResumeState(result, calls) {
   if (result.pendingTool) state.pending = result.pendingTool;
   if (result.planOk) state.planOk = true;
   if (result.monitor) state.monitor = result.monitor;
+  if (result.sources && result.sources.length) state.sources = result.sources;
   return state;
 }
 
@@ -8263,7 +8406,38 @@ var BOT_STEER_PASSED = "I passed that on to the running request.";
 var BOT_STEER_OFFER = "You can send your message as a new request instead.";
 var BOT_STEER_NOWHERE = "The request this was meant for can no longer take instructions, so I couldn't pass this on.";
 var BOT_STEER_FINAL = "That request is already writing its answer, so it can't take instructions now. Send this as a new message instead.";
-var BOT_STEER_PREFIX = "Update from the user while you were working. Apply it from here on, and keep replying in the format asked for above:\n";
+var BOT_STEER_OPEN = "Update from the user while you were working.";
+var BOT_STEER_PREFIX = BOT_STEER_OPEN + " Apply it from here on, and keep replying in the format asked for above:\n";
+
+function botNotesMessage(notes) {
+  return { role: "user", content: BOT_STEER_PREFIX + notes.map(function (n) { return "- " + n; }).join("\n") };
+}
+
+function botNotesMissing(messages, notes) {
+  if (!notes.length) return [];
+  var held = (messages || []).filter(function (m) {
+    return m && m.role === "user" && typeof m.content === "string" && m.content.indexOf(BOT_STEER_OPEN) === 0;
+  }).map(function (m) { return m.content; });
+  if (!held.length) return notes.slice();
+  var seen = new Map();
+  var timesIn = function (note) {
+    var mark = "\n- " + note;
+    return held.reduce(function (sum, text) {
+      var n = 0;
+      for (var at = text.indexOf(mark); at !== -1; at = text.indexOf(mark, at + 1)) {
+        var end = at + mark.length;
+        if (end === text.length || text.startsWith("\n- ", end)) n++;
+      }
+      return sum + n;
+    }, 0);
+  };
+  return notes.filter(function (note) {
+    if (!seen.has(note)) seen.set(note, timesIn(note));
+    var left = seen.get(note);
+    if (left > 0) seen.set(note, left - 1);
+    return left <= 0;
+  });
+}
 var BOT_PENDING_TEXT = "Nymbot is still working on that message — ask again in a moment and the reply will be waiting.";
 var BOT_STEER_TAG_RE = /<steer_run\s+id\s*=\s*["']?(R\d{1,2})["']?\s*>([\s\S]*?)<\/steer_run\s*>/gi;
 var botRunLocal = new Map();
@@ -8353,7 +8527,8 @@ function botRunChat(runOpts) {
   var progress = runOpts && typeof runOpts.progress === "function" ? runOpts.progress : null;
   var outRoom = runOpts && typeof runOpts.outRoom === "function" ? runOpts.outRoom : null;
   var stopAt = Number(runOpts && runOpts.legUntil) || 0;
-  if (!ctl && !progress && !outRoom && !stopAt) return proGatewayChat;
+  var cacheId = String((runOpts && runOpts.cacheId) || "");
+  if (!ctl && !progress && !outRoom && !stopAt && !cacheId) return proGatewayChat;
   var told = 0;
   var used = botUsageZero();
   return async function (env, model, messages, maxTokens, tools, watch) {
@@ -8363,6 +8538,7 @@ function botRunChat(runOpts) {
     var room = outRoom && maxTokens === model.maxTokens ? outRoom(model, sent, tools, used) : null;
     var got;
     if (stopAt) watch = Object.assign({}, watch, { stopAt: stopAt });
+    if (cacheId) watch = Object.assign({}, watch, { cacheId: cacheId });
     try {
       got = await proGatewayChat(env, model, sent, room ? room.tokens : maxTokens, tools, watch);
     } catch (e) {
@@ -8658,8 +8834,7 @@ function botRunControl(env, context, pk, cipher) {
     if (ctl.asked && Date.now() - ctl.lastCheck >= BOT_RUN_CHECK_MS) botRunWait(context, ctl.refresh());
     return false;
   };
-  ctl.inject = async function (messages) {
-    if (!ctl.asked || !Array.isArray(messages)) return messages;
+  ctl.pull = async function () {
     var rows = await runSteerList(db, pk, ctl.asked);
     var fresh = [];
     for (var i = 0; i < rows.length; i++) {
@@ -8675,8 +8850,19 @@ function botRunControl(env, context, pk, cipher) {
       await runSteerMark(db, pk, ctl.asked, fresh, Date.now());
       ctl.note({ kind: "steer" });
     }
-    if (!ctl.notes.length) return messages;
-    return messages.concat([{ role: "user", content: BOT_STEER_PREFIX + ctl.notes.map(function (n) { return "- " + n; }).join("\n") }]);
+  };
+  ctl.inject = async function (messages) {
+    if (!ctl.asked || !Array.isArray(messages)) return messages;
+    if (!ctl.settles) await ctl.pull();
+    var open = botNotesMissing(messages, ctl.notes);
+    return open.length ? messages.concat([botNotesMessage(open)]) : messages;
+  };
+  ctl.settle = async function (convo) {
+    if (!ctl.asked || !Array.isArray(convo)) return;
+    ctl.settles = true;
+    await ctl.pull();
+    var open = botNotesMissing(convo, ctl.notes);
+    if (open.length) convo.push(botNotesMessage(open));
   };
   ctl.markFinal = async function () {
     if (ctl.final) return;
@@ -8845,6 +9031,7 @@ function botPlanTool(ctl, progress) {
     since = 0;
     return "\n\n[Checklist the user is watching. Call plan_update with step numbers as you start and finish steps, for example {\"done\": [1], \"doing\": [2]}.]\n" + botPlanLines(plan);
   };
+  fn.items = function () { return Array.isArray(ctl.plan) ? ctl.plan : []; };
   return fn;
 }
 
@@ -8979,6 +9166,8 @@ async function botRunOthers(db, pk, thread, exclude, cipherOf) {
       label: runLabel(cipher.open(r.label)),
       progress: got.p,
       plan: got.plan,
+      branches: got.branches,
+      steps: got.log.map(function (it) { return { text: it[1], ago: botRunAge(now - it[0]) }; }),
       age: botRunAge(now - (Number(r.started_at) || now))
     };
   });
@@ -8986,13 +9175,32 @@ async function botRunOthers(db, pk, thread, exclude, cipherOf) {
 
 var BOT_RUN_RECENT_MS = 30 * 60 * 1000;
 
+var BOT_RUN_CARRY_MS = 30 * 60000;
+
+function runCarried(row, bg, now) {
+  if (!row || !bg || Number(row.cancel)) return false;
+  if (row.state !== "running" && !(row.state === "parked" && !row.resume)) return false;
+  return Number(row.beat_at) > (now || Date.now()) - BOT_RUN_CARRY_MS;
+}
+
+async function botRunsBg(env, pk, rows, cipherOf) {
+  var out = {};
+  var sealed = [];
+  rows.forEach(function (r) {
+    var cipher = cipherOf(r) || BOT_RUN_NO_CIPHER;
+    if (botRunUnpack(cipher, r.progress).bg) out[r.asked] = true;
+    else if (r.progress && !cipher.open(r.progress)) sealed.push(r.asked);
+  });
+  return sealed.length ? Object.assign(out, await chanRunsBg(env, pk, sealed)) : out;
+}
+
 async function botRunRecent(db, pk, thread, exclude, cipherOf) {
   var now = Date.now();
   var rows = await runThreadPast(db, pk, thread, exclude, now, 4);
   return rows.filter(function (r) { return r.kind && r.kind !== "chat" && r.kind !== "compare" && now - (Number(r.beat_at) || 0) < BOT_RUN_RECENT_MS; }).map(function (r) {
     var cipher = cipherOf(r) || BOT_RUN_NO_CIPHER;
     var got = botRunUnpack(cipher, r.progress);
-    var state = Number(r.cancel) ? "stopped" : (runLost(r, now) ? "lost" : String(r.state || ""));
+    var state = Number(r.cancel) ? "stopped" : (runLost(r, now) ? (runCarried(r, got.bg, now) ? "parked" : "lost") : String(r.state || ""));
     return {
       kind: r.kind || "chat",
       state: state,
@@ -9005,17 +9213,27 @@ async function botRunRecent(db, pk, thread, exclude, cipherOf) {
   });
 }
 
+function botRunPlanText(plan) {
+  return Array.isArray(plan) && plan.length
+    ? "; plan: " + plan.filter(function (p) { return p && p.state === "done"; }).length + " of " + plan.length + " steps done" +
+      " (" + plan.map(function (p) { return String((p && p.text) || "").slice(0, 80) + " — " + String((p && p.state) || "planned"); }).join("; ") + ")"
+    : "";
+}
+
+function botRunCommits(branches) {
+  return (branches || []).map(function (b) { return b.repo + " on " + b.branch + (b.sha ? " at " + b.sha.slice(0, 7) : ""); });
+}
+
+var BOT_RUN_STEPS_SHOWN = 8;
+
 function botRunRecentBlock(recent) {
   var said = {
     done: "finished", stopped: "was stopped by the user", failed: "failed before it finished", lost: "stopped answering before it finished",
     expired: "ran out of time", parked: "paused, carries on next", waiting: "is waiting for the user's approval", awaiting: "is waiting for the user's answer"
   };
   var lines = recent.map(function (o) {
-    var plan = Array.isArray(o.plan) && o.plan.length
-      ? "; plan: " + o.plan.filter(function (p) { return p && p.state === "done"; }).length + " of " + o.plan.length + " steps done" +
-        " (" + o.plan.map(function (p) { return String((p && p.text) || "").slice(0, 80) + " — " + String((p && p.state) || "planned"); }).join("; ") + ")"
-      : "";
-    var commits = (o.branches || []).map(function (b) { return b.repo + " on " + b.branch + (b.sha ? " at " + b.sha.slice(0, 7) : ""); });
+    var plan = botRunPlanText(o.plan);
+    var commits = botRunCommits(o.branches);
     return "- (" + o.kind + ") \"" + String(o.label || "").replace(/"/g, "'") + "\" " + (said[o.state] || o.state) + " " + o.ended + plan +
       (commits.length ? "; committed to " + commits.join(", ") : "") + (o.progress && o.state !== "done" ? "; last step: " + o.progress : "");
   });
@@ -9030,16 +9248,19 @@ function botRunOthersBlock(others) {
   var lines = others.map(function (o) {
     var bits = [o.kind + ", started " + o.age];
     var now = o.state === "waiting" ? "waiting for the user's approval" : (o.state === "awaiting" ? "waiting for the user's answer to its question" : (o.state === "parked" ? "paused, carries on next" : o.progress));
-    var plan = Array.isArray(o.plan) && o.plan.length
-      ? "; plan: " + o.plan.filter(function (p) { return p && p.state === "done"; }).length + " of " + o.plan.length + " steps done"
-      : "";
+    var steps = Array.isArray(o.steps) ? o.steps : [];
+    var commits = botRunCommits(o.branches);
+    var more = botRunPlanText(o.plan) +
+      (commits.length ? "; committed so far to " + commits.join(", ") : "") +
+      (steps.length ? "; " + steps.length + (steps.length >= BOT_RUN_LOG_MAX ? " or more" : "") + (steps.length === 1 ? " step" : " steps") + " taken, latest last: " +
+        steps.slice(-BOT_RUN_STEPS_SHOWN).map(function (s) { return String(s.text).replace(/\s+/g, " ") + " (" + s.ago + ")"; }).join("; ") : "");
     if (!o.steerable) now = "writing its answer now, can no longer take instructions";
     return (o.steerable ? "[" + o.handle + "]" : "-") + " (" + bits.join("") + ") \"" + String(o.label || "").replace(/"/g, "'") + "\"" +
-      (now ? " — now: " + now : "") + plan;
+      (now ? " — now: " + now : "") + more;
   });
   return "OTHER REQUESTS STILL RUNNING IN THIS CHAT: the user sent these earlier and they are still being worked on separately; their answers will arrive on their own.\n" +
     lines.join("\n") +
-    "\nDo not redo or repeat these requests in this reply. If the user asks about them, say they are still in progress; you may report the progress shown here, but never invent their results." +
+    "\nDo not redo or repeat these requests in this reply. If the user asks about them, or asks for an update, say they are still in progress and give a short status from this list: what is done, what it is doing now, what is left and what it has committed. Never invent results or progress it does not show; if a line shows no progress, say you can't see its details from here." +
     (open.length
       ? "\nTo pass the user's instruction to one of the requests with an id in brackets (for example \"for that research, also cover X\"), write on its own line <steer_run id=\"" + open[0].handle + "\">the instruction</steer_run> using its id from the list, and tell the user briefly that you passed it on. Only do this when the message is clearly meant for that running request; if it is unclear which one, ask. The line is removed before the user sees your reply."
       : "") +
@@ -9072,6 +9293,7 @@ function botSteerRefusal(row, cipher, now) {
   var live = !row.cancel && (
     (row.state === "running" && beat > now - RUN_LIVE_MS) ||
     (row.state === "parked" && beat > now - RUN_PARKED_MS) ||
+    runCarried(row, botRunUnpack(cipher, row.progress).bg, now) ||
     (row.state === "waiting" && beat > now - RUN_WAITING_MS) ||
     (row.state === "awaiting" && beat > now - RUN_AWAITING_MS));
   if (!live) {
@@ -10185,6 +10407,12 @@ async function botTeamRepoTurn(context, proModel, messages, ghConfig, runOpts) {
   var secrets = leadKit.runtime ? leadKit.runtime.secrets : [];
   if (parked) {
     for (var gp = 0; gp < ghConfig.length; gp++) await prepareGitRepo(ghConfig[gp]);
+    if (parked.kept && typeof parked.kept === "object") {
+      for (var pk in git.records) {
+        if (Object.prototype.hasOwnProperty.call(git.records, pk) && Object.prototype.hasOwnProperty.call(parked.kept, pk)) serverRunKeptRestore(git.records[pk], parked.kept[pk]);
+      }
+      delete parked.kept;
+    }
     var held = parked.stage && typeof parked.stage === "object" ? parked.stage : {};
     for (var hk in held) {
       if (!Object.prototype.hasOwnProperty.call(held, hk) || !Object.prototype.hasOwnProperty.call(git.records, hk)) continue;
@@ -10265,7 +10493,19 @@ async function botTeamRepoTurn(context, proModel, messages, ghConfig, runOpts) {
     repos: ghConfig.map(function (c) { return { repo: c.repo, writable: !!c.allowWrites }; }),
     state: parked
   });
+  var teamParks = !!(result.truncated || result.pendingTool);
+  if (teamParks) {
+    for (var ks in git.records) {
+      var stood = Object.prototype.hasOwnProperty.call(git.records, ks) ? serverRunKeptSaved(git.records[ks]) : null;
+      if (stood) { result.state.kept = result.state.kept || {}; result.state.kept[ks] = stood; }
+    }
+  }
+  var keptSides = [];
+  for (var kb in git.records) {
+    if (Object.prototype.hasOwnProperty.call(git.records, kb)) keptSides = keptSides.concat(await serverRunKeptMeter(env, git.records[kb], !teamParks));
+  }
   var runExtras = {
+    keptSides: keptSides.length ? keptSides : undefined,
     connectors: leadKit.runtime ? leadKit.runtime.servers.length : undefined,
     serverRunMilli: serverRun ? serverRun.chargedMilli() : 0,
     serverRuns: serverRun && serverRun.runs().length ? serverRun.runs() : undefined
@@ -10429,10 +10669,11 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
       freeLeft = Math.max(0, freeLeft - split.quoted.length);
     }
   }
+  var resumed = !!(proModel && !runOpts.team && (ghConfig || runOpts.mcp) && runOpts.resume && Array.isArray(runOpts.resume.convo) && runOpts.resume.convo.length);
   var pmClock = runOpts.clock || null;
   var pmLinkFrom = Date.now();
   var pmLinkUrls = botExtractPageUrls(question).length;
-  var pmLinkChars = freeBudget ? (freeLeft >= BOT_FREE_MIN_PART && pmLinkUrls ? Math.floor(freeLeft / pmLinkUrls) : 0) : LINK_READ_CHARS;
+  var pmLinkChars = resumed ? 0 : freeBudget ? (freeLeft >= BOT_FREE_MIN_PART && pmLinkUrls ? Math.floor(freeLeft / pmLinkUrls) : 0) : LINK_READ_CHARS;
   var pmLinkBack = freeBudget || freshOnly || ghConfig || runOpts.free === true ? [] : botEarlierPageUrls(question, history);
   var pmLinkRead = (pmLinkChars > 0 ? botReadLinkedPages(question, runOpts.progress, pmLinkChars, pmLinkBack) : Promise.resolve({ pages: [], failed: [] })).then(function (got) {
     if (pmClock) pmClock.since("pages", pmLinkFrom);
@@ -10503,7 +10744,9 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
   var pmKbCtx = "";
   var pmSearchFrom = Date.now();
   try {
-    if (needsChangelogContext(question)) {
+    if (resumed) {
+      pmCitations = Array.isArray(runOpts.resume.sources) ? runOpts.resume.sources : [];
+    } else if (needsChangelogContext(question)) {
       var pmReleases = await fetchNymchatReleases(15);
       pmChangelogCtx = buildChangelogContext(pmReleases);
       if (pmClock) pmClock.since("search", pmSearchFrom);
@@ -10615,10 +10858,11 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
       teamDone.sources = pmCitations;
       return teamDone;
     }
+    if (runOpts.web === true && (runOpts.mcp || ghConfig)) runOpts.agentWeb = botAgentWeb(context.env, runOpts, pmCitations);
     if (runOpts.mcp || (ghConfig && runOpts.serverRun)) {
       var mcpDone = await runPmConnectors(context, proModel, messages, ghConfig, runOpts);
       mcpDone.taskType = taskType;
-      mcpDone.sources = pmCitations;
+      mcpDone.sources = runOpts.agentWeb ? runOpts.agentWeb.sources() : pmCitations;
       return mcpDone;
     }
     if (ghConfig) {
@@ -10635,13 +10879,18 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
       } else {
         messages[0].content += "\n" + await buildGitContext(ghConfig, { explore: gitExploreAvailable(context.env) });
         if (planGate(runOpts.planFirst, ghConfig.some(function (c) { return c.allowWrites; }), true)) messages[0].content += "\n" + PLAN_GUIDELINE;
+        messages[0].content += "\n\n" + AGENT_SAY_GUIDE;
+        if (runOpts.agentWeb) messages[0].content += "\n\n" + AGENT_WEB_GUIDE;
         ghMessages = messages;
       }
       var ghResult = await runProGitChat(context.env, proModel, ghConfig, ghMessages, {
         chat: botRunChat(runOpts),
+        cacheId: runOpts.cacheId || "",
+        notes: runOpts.run ? runOpts.run.settle : null,
         stopped: runOpts.run ? runOpts.run.stopped : null,
         plan: runOpts.run ? botPlanTool(runOpts.run, runOpts.progress) : null,
         files: runOpts.files || null,
+        web: runOpts.agentWeb || null,
         ask: runOpts.ask === true,
         planGate: {
           mode: runOpts.planFirst,
@@ -10665,7 +10914,7 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
       return {
         reply: sanitizeBotResponse(ghResult.reply, true),
         taskType: taskType,
-        sources: pmCitations,
+        sources: ghResult.sources || pmCitations,
         modelCalls: ghResult.modelCalls,
         outputTokens: ghResult.outputTokens,
         usage: ghResult.usage || null,
@@ -10764,6 +11013,7 @@ async function handleBotPMChat(rawMessage, history, context, preTaskType, proMod
   var std = await botStandardRun(ai, pmModel, messages, maxOut, {
     draft: runOpts.draft || null,
     clock: pmClock,
+    cacheId: runOpts.cacheId || "",
     vision: !!(canSee && (visionUrls.length || historyImages || frameCount))
   });
   return { reply: std.reply, taskType: taskType, sources: pmCitations,
@@ -10787,6 +11037,8 @@ async function botStandardRun(ai, pmModel, messages, maxOut, opts) {
   };
   if (o.vision) messages = await botInlineVisionImages(messages);
   var stdDraft = o.draft || null;
+  var stdHeaders = proCacheHeaders(pmModel, o.cacheId);
+  var stdOpts = stdHeaders ? { extraHeaders: stdHeaders } : undefined;
   var stdFrom = Date.now();
   var cutOff = null;
   try {
@@ -10794,7 +11046,7 @@ async function botStandardRun(ai, pmModel, messages, maxOut, opts) {
     if (stdDraft) {
       var streamReq = withExtra({ messages: messages, max_tokens: maxOut, stream: true });
       try {
-        primary = await aiRun(ai, pmModel, streamReq);
+        primary = await aiRun(ai, pmModel, streamReq, stdOpts);
         if (botIsStream(primary)) {
           botDraftAccepted(stdDraft);
           var got = await botCollectChatStream(primary, function (t) { stdDraft.push(t); },
@@ -10812,7 +11064,7 @@ async function botStandardRun(ai, pmModel, messages, maxOut, opts) {
       }
     }
     if (!cutOff) {
-      if (!primary) primary = await aiRun(ai, pmModel, withExtra({ messages: messages, max_tokens: maxOut }));
+      if (!primary) primary = await aiRun(ai, pmModel, withExtra({ messages: messages, max_tokens: maxOut }), stdOpts);
       spentOn(pmModel, proCallUsage(primary));
       reply = primary && primary.response ? clean(primary.response) : "";
     }
@@ -10828,7 +11080,8 @@ async function botStandardRun(ai, pmModel, messages, maxOut, opts) {
   if (stdDraft && !botTakeFollowUps(reply).text.trim()) stdDraft.reset();
   // Fall back down a ladder ending in a non-reasoning model, since a truncated <think> sanitizes to nothing.
   var fallbacks = (o.vision ? BOT_PM_VISION_FALLBACKS : [])
-    .concat([BOT_MODEL_DEFAULT, BOT_MODEL_UTILITY]);
+    .concat([BOT_MODEL_DEFAULT, BOT_MODEL_UTILITY, BOT_MODEL_FALLBACK])
+    .filter(function (m, i, all) { return all.indexOf(m) === i; });
   // The last two can't see, so image blocks collapse back to plain text.
   var textOnly = messages.map(function (m) {
     if (!Array.isArray(m.content)) return m;
@@ -10966,6 +11219,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         inUsdPerMTok: botChargeRate(m, "in"),
         outUsdPerMTok: botChargeRate(m, "out"),
         cacheReadUsdPerMTok: botChargeRate(m, "cacheRead"),
+        cacheWriteUsdPerMTok: botPaysCacheWrites(m) ? botChargeRate(m, "cacheWrite") : null,
         cachesLegs: botCachesLegs(m),
         repoCredits: m.baseCredits * BOT_GIT_CALL_MULTIPLIER,
         repoMax: (m.max != null ? m.max - m.baseCredits : (m.outTokensPerCredit
@@ -11276,6 +11530,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       if (!isHex64(body.replyTo)) return null;
       var claimRun = await runGet(env.DB_BOT, String(userPubkey).toLowerCase(), String(body.replyTo).toLowerCase());
       var claimLost = runLost(claimRun, Date.now());
+      if (claimLost && runCarried(claimRun, (await botRunsBg(env, String(userPubkey).toLowerCase(), [claimRun], function () { return runCipher; }))[claimRun.asked], Date.now())) return null;
       if (!claimLost && (running || !claimRun || claimRun.state !== "failed" || Number(claimRun.cancel))) return null;
       var claimAgain = String(claimRun.resume || "");
       return json({
@@ -11362,16 +11617,18 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       var since = Math.max(Number(body.since) || 0, sinceNow - RUN_ROW_KEEP_MS);
       var ended = await runListSince(env.DB_BOT, ctlPk, since, 50, sinceNow);
       var sinceLog = isHex64(body.log) ? String(body.log).toLowerCase() : "";
+      var sinceBg = await botRunsBg(env, ctlPk, ended.filter(function (r) { return runCarried(r, true, sinceNow); }), function () { return runCipher; });
       return json({ now: sinceNow, runs: ended.map(function (r) {
         var got = botRunUnpack(runCipher, r.progress);
-        var lost = runLost(r, sinceNow);
-        var endedState = r.cancel ? "stopped" : (lost ? "failed" : r.state);
+        var carrying = !!sinceBg[r.asked];
+        var lost = !carrying && runLost(r, sinceNow);
+        var endedState = r.cancel ? "stopped" : (carrying ? "parked" : (lost ? "failed" : r.state));
         var again = endedState === "failed" ? String(r.resume || "") : "";
         return {
           replyTo: r.asked, thread: r.thread || "", kind: r.kind || "chat",
           state: endedState, finishedAt: Number(r.beat_at) || 0,
           startedAt: Number(r.started_at) || 0,
-          lost: lost || undefined,
+          lost: lost || undefined, carrying: carrying || undefined,
           resumable: again ? true : undefined, resumeToken: again || undefined,
           background: got.bg ? true : undefined, legs: got.legs.length ? got.legs : undefined,
           log: sinceLog && r.asked === sinceLog ? got.log : undefined
@@ -11384,10 +11641,11 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       var wantThread = typeof body.thread === "string" ? body.thread : null;
       var withNymchat = body.all === true;
       var listLog = isHex64(body.log) ? String(body.log).toLowerCase() : "";
+      var listBg = await botRunsBg(env, ctlPk, listed.filter(function (r) { return runCarried(r, true, listNow); }), function () { return runCipher; });
       return json({ runs: listed.filter(function (r) {
         if (wantThread != null && r.thread !== wantThread) return false;
         if (!withNymchat && String(r.thread || "").indexOf("nymchat:") === 0) return false;
-        return !(r.state === "running" && Number(r.beat_at) <= listNow - RUN_LIVE_MS) && !r.cancel;
+        return !(runLost(r, listNow) && !listBg[r.asked]) && !r.cancel;
       }).map(function (r) {
         var got = botRunUnpack(runCipher, r.progress);
         var sealedRow = !!r.progress && !runCipher.open(r.progress);
@@ -11399,6 +11657,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
           background: got.bg ? true : undefined, until: got.bg || undefined,
           legs: got.legs.length ? got.legs : undefined,
           log: listLog && r.asked === listLog ? got.log : undefined,
+          carrying: listBg[r.asked] ? true : undefined,
           state: r.state, startedAt: Number(r.started_at) || 0, updatedAt: Number(r.beat_at) || 0,
           app: String(r.thread || "").indexOf("nymchat:") === 0 ? "nymchat" : undefined
         };
@@ -12014,21 +12273,31 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       turnKeys = [];
       for (var i = 0; i < keys.length; i++) await botTurnAbort(env, keys[i], context);
     };
+    var legRetries = function (obj, status) {
+      return !!(leg && leg.bg) && !(obj && obj.noCredits) && (status >= 500 || (status === 429 && !(obj && obj.runCap)));
+    };
     var turnFail = async function (obj, status) {
       runLinked(obj);
+      var failAgain = legRetries(obj, status);
+      if (failAgain && obj && obj.resumeToken) {
+        try { await ledgerCall(env, { op: "resume-take", id: String(obj.resumeToken), owner: userPubkey }); } catch (e) { }
+        delete obj.resumeToken;
+        delete obj.resumable;
+        delete obj.resumeExpiresIn;
+      }
       if (obj && typeof obj === "object" && !obj.checkpoint) {
         var failMark = botJobCheckpoint(ghConfig, "failed");
         if (failMark) obj.checkpoint = failMark;
       }
-      runNotice("failed");
+      runNotice(failAgain ? "background" : "failed");
       if (runCtl && runCtl.spare && obj && typeof obj === "object" && !obj.resumeToken) {
         obj.resumeToken = runCtl.spare;
         obj.resumable = true;
         if (runCtl.spareExpires) obj.resumeExpiresIn = runCtl.spareExpires;
         runCtl.spare = "";
       }
-      botEndStep(obj, "failed");
-      if (runCtl) await runCtl.finish("failed", obj && obj.resumeToken ? obj.resumeToken : null);
+      botEndStep(obj, failAgain ? "parked" : "failed");
+      if (runCtl) await runCtl.finish(failAgain ? "parked" : "failed", obj && obj.resumeToken ? obj.resumeToken : null);
       if (runCtl && runCtl.stale) {
         obj = await botRunDropStale(env, context, runPk, obj);
         status = 409;
@@ -13324,6 +13593,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     try {
       chatResult = await handleBotPMChat(message, history, context, taskType, proModel, ghConfig, {
         progress: pushProgress,
+        cacheId: botCacheId(botPrivkey, userPubkey + "|" + (threadKey || runRoot)),
         files: fileOut,
         convert: convertAvailable(env),
         archive: pmArchive,
@@ -13461,7 +13731,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       var sideMilli = landed > 0 ? await botSideChargeMilli(env, chatResult.sideUsage) : 0;
       if (teamRun && chatResult.team) {
         costMilli = Math.min(
-          Math.max(0, Number(chatResult.teamMilli) || 0) + await botSideChargeMilli(env, agentSide) + botPartSurcharge(askedIds.length) * BOT_MILLI_PER_CREDIT,
+          Math.max(0, Number(chatResult.teamMilli) || 0) + await botSideChargeMilli(env, botSidesWith(agentSide, chatResult.keptSides)) + botPartSurcharge(askedIds.length) * BOT_MILLI_PER_CREDIT,
           proCapMilli);
         cost = 0;
       } else if (metered != null) {
@@ -13469,10 +13739,15 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
         heldCapMilli = proCapMilli;
         cost = 0;
       } else {
+        var keptMilli = landed > 0 ? await botSideChargeMilli(env, (chatResult.sideUsage || []).filter(function (p) { return p && p.kind === "kept"; })) : 0;
         cost = landed <= 0 ? 0 : Math.min(
           botProCost(proModel, landed, outTok, agentTask) + botPartSurcharge(askedIds.length)
-            + Math.ceil(sideMilli / BOT_MILLI_PER_CREDIT),
+            + Math.ceil((sideMilli - keptMilli) / BOT_MILLI_PER_CREDIT),
           proRequired + holdGrown);
+        if (keptMilli > 0) {
+          costMilli = Math.min(cost * BOT_MILLI_PER_CREDIT + keptMilli, proCapMilli);
+          cost = 0;
+        }
       }
     }
     var runMilli = Math.max(0, Number(chatResult.serverRunMilli) || 0);
@@ -13530,6 +13805,11 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
     var resumeExpiresIn = 0;
     var researchNext = 0;
     var bgPark = null;
+    var jobTotal = ghConfig && proModel && !teamRun && !researchRun ? {
+      calls: (resumeState ? Number(resumeState.calls) || 0 : 0) + (Number(chatResult.modelCalls) || 0),
+      milli: (resumeState ? Number(resumeState.milli) || 0 : 0) + (costMilli > 0 ? costMilli : cost * BOT_MILLI_PER_CREDIT)
+    } : null;
+    if (jobTotal && chatResult.resumeState) chatResult.resumeState.milli = jobTotal.milli;
     if ((chatResult.truncated || chatResult.pendingTool) && chatResult.resumeState) {
       var jobIdsNow = botJobIds(ghConfig, runRoot);
       if (jobIdsNow) chatResult.resumeState.jobIds = jobIdsNow;
@@ -13623,6 +13903,7 @@ async function handleBotPMActionPriced(context, body, botPrivkey, botPubkey) {
       proModel: proModel ? proModelKey : undefined,
       git: !!ghConfig,
       modelCalls: chatResult.modelCalls,
+      job: jobTotal ? { calls: jobTotal.calls, credits: Math.round(jobTotal.milli) / BOT_MILLI_PER_CREDIT, model: proModelKey, repos: ghConfig.length, sizes: gitRepoSizes(ghConfig) } : undefined,
       steerOffer: chatResult.steerOffer && !runStopped ? chatResult.steerOffer : undefined,
       // What this reply changed in the repository, so the device can put it back.
       checkpoint: chatResult.checkpoint || undefined,
@@ -16681,7 +16962,7 @@ async function webSearch(query, geohash, env, opts) {
   // Which engines contributed, so the reply can say when it rests on just one.
   merged.sources = used;
   merged.reachable = reachable;
-  return merged.length ? await attachPageContent(merged, { query: query, pro: !!(opts && opts.pro) }) : merged;
+  return merged.length ? await attachPageContent(merged, { query: query, pro: !!(opts && opts.pro), tier: opts && opts.tier }) : merged;
 }
 
 // A pronoun with no antecedent in the message itself.
@@ -16764,7 +17045,8 @@ var PAGE_READ_CHARS = 200000;
 var PAGE_READ_MAX_PARTS = 4000;
 var PAGE_BUDGETS = {
   standard: { pages: 2, perPage: 4000, total: 8000, deadline: 5000 },
-  pro: { pages: 4, perPage: 10000, total: 30000, deadline: 7000 }
+  pro: { pages: 4, perPage: 10000, total: 30000, deadline: 7000 },
+  agent: { pages: 3, perPage: 3500, total: 9000, deadline: 7000 }
 };
 var PAGE_LEAD_CHARS = 700;
 var PAGE_UNIT_CHARS = 600;
@@ -17252,7 +17534,7 @@ function linkedPagesBlock(read) {
 
 // Snippets are only headlines, so read the top pages; a link that won't load is dropped.
 async function attachPageContent(results, opts) {
-  var tier = opts && opts.pro ? PAGE_BUDGETS.pro : PAGE_BUDGETS.standard;
+  var tier = opts && opts.tier === "agent" ? PAGE_BUDGETS.agent : opts && opts.pro ? PAGE_BUDGETS.pro : PAGE_BUDGETS.standard;
   var query = (opts && opts.query) || "";
   var picks = [];
   var urls = [];
@@ -17481,7 +17763,7 @@ async function handleAsk(question, context, conversation, channelMessages, activ
     });
     var reply = result && result.response ? sanitizeBotResponse(result.response) : "";
     if (!reply.trim()) {
-      var fallback = await aiRun(ai, BOT_MODEL_UTILITY, {
+      var fallback = await aiRun(ai, BOT_MODEL_FALLBACK, {
         messages: messages,
         max_tokens: 1024
       });

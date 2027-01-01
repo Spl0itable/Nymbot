@@ -76,6 +76,7 @@ class _SteerDialogState extends State<_SteerDialog> {
             const SizedBox(height: 8),
             TextField(
               key: const ValueKey('steer-text'),
+              textCapitalization: TextCapitalization.sentences,
               controller: _field,
               autofocus: true,
               minLines: 2,
@@ -270,9 +271,9 @@ class RemoteRunControls extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-              run.background
-                  ? t('In the background on Nymbot\'s server')
-                  : t('Running on another device'),
+              app.runsElsewhere(run, conv)
+                  ? t('Running on another device')
+                  : t('In the background on Nymbot\'s server'),
               style: TextStyle(fontSize: NymType.sm, color: theme.hintColor)),
           if (run.branches.isNotEmpty) RunBranches(branches: run.branches),
           if (run.plan.isNotEmpty)
@@ -486,6 +487,7 @@ class _RunningNow extends StatelessWidget {
     final theme = Theme.of(context);
     final local = [...app.turns.values]..sort((a, b) => b.began.compareTo(a.began));
     final remote = app.otherRuns;
+    final cards = app.backgroundCards;
     Widget row({
       required String key,
       required String chat,
@@ -551,7 +553,7 @@ class _RunningNow extends StatelessWidget {
               child: Text(t('Running now'), style: theme.textTheme.titleMedium),
             ),
             const SizedBox(height: 10),
-            if (local.isEmpty && remote.isEmpty)
+            if (local.isEmpty && remote.isEmpty && cards.isEmpty)
               Text(t('Nothing is running right now.'),
                   style: TextStyle(color: theme.hintColor, fontSize: NymType.md)),
             for (final run in local)
@@ -569,6 +571,21 @@ class _RunningNow extends StatelessWidget {
                 onSteer: run.live
                     ? () => unawaited(addInstructions(context, runId: run.runId, conv: run.conv))
                     : null,
+                onStop: () => unawaited(app.stopRun(run)),
+              ),
+            for (final run in cards)
+              row(
+                key: run.runId,
+                chat: title(run.conv),
+                label: run.label,
+                progress: run.status ?? run.progress ?? '',
+                age: '${BackgroundJobs.listMeta()} · ${_age(run.began.millisecondsSinceEpoch)}',
+                branches: run.branches,
+                onOpen: () {
+                  Navigator.of(context).pop();
+                  unawaited(app.open(run.conv));
+                },
+                onSteer: () => unawaited(addInstructions(context, runId: run.runId, conv: run.conv)),
                 onStop: () => unawaited(app.stopRun(run)),
               ),
             for (final run in remote)

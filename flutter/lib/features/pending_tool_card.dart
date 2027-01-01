@@ -281,6 +281,13 @@ class _PendingToolCardState extends State<PendingToolCard> {
         t('Up to {credits} Pro credits', {'credits': ServerRuns.credits(credits)}),
         style: const TextStyle(fontSize: NymType.sm, fontWeight: FontWeight.w600),
       ),
+      if (((pending['keptMinutes'] as num?) ?? 0) > 0)
+        Text(
+          t('Includes keeping the server ready for the next command, for up to {time}, at its base rate',
+              {'time': ServerRuns.minutes((pending['keptMinutes'] as num).toInt() * 60)}),
+          key: const ValueKey('server-run-kept'),
+          style: hint,
+        ),
       ?staged,
       const SizedBox(height: 6),
       _actions(context, state),

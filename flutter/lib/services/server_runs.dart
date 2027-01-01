@@ -394,6 +394,7 @@ class ServerRuns {
         'command': '${p['command'] ?? ''}',
         'timeoutSec': p['timeoutSec'] is num ? (p['timeoutSec'] as num).toInt() : 0,
         'maxCredits': p['maxCredits'] is num ? (p['maxCredits'] as num).toDouble() : 0.0,
+        if (p['keptMinutes'] is num && (p['keptMinutes'] as num) >= 1) 'keptMinutes': (p['keptMinutes'] as num).toInt(),
         if (p['surcharge'] is num && (p['surcharge'] as num) > 1) 'surcharge': (p['surcharge'] as num).toDouble(),
         if (p['surcharge'] is num && (p['surcharge'] as num) > 1 && p['creditsPerMinute'] is num)
           'creditsPerMinute': (p['creditsPerMinute'] as num).toDouble(),

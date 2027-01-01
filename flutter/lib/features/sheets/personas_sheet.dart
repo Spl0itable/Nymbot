@@ -153,6 +153,7 @@ class _PersonasSheetState extends State<_PersonasSheet> {
             const SizedBox(height: 10),
             TextField(
               controller: _name,
+              textCapitalization: TextCapitalization.sentences,
               decoration:
                   InputDecoration(labelText: t('Name'), hintText: 'Staff engineer'),
             ),
@@ -209,6 +210,7 @@ class _PersonasSheetState extends State<_PersonasSheet> {
             const SizedBox(height: 10),
             TextField(
               controller: _body,
+              textCapitalization: TextCapitalization.sentences,
               minLines: 4,
               scrollPadding: textAreaScrollPadding(context, 4),
               maxLines: 8,
@@ -296,6 +298,7 @@ class _SystemSheetState extends State<_SystemSheet> {
             const SizedBox(height: 12),
             TextField(
               controller: _body,
+              textCapitalization: TextCapitalization.sentences,
               minLines: 5,
               scrollPadding: textAreaScrollPadding(context, 5),
               maxLines: 10,

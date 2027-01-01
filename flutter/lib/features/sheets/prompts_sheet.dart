@@ -169,12 +169,14 @@ class _PromptsSheetState extends State<_PromptsSheet> {
             const SizedBox(height: 10),
             TextField(
               controller: _title,
+              textCapitalization: TextCapitalization.sentences,
               decoration:
                   InputDecoration(labelText: t('Title'), hintText: 'Review a diff'),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _body,
+              textCapitalization: TextCapitalization.sentences,
               minLines: 4,
               scrollPadding: textAreaScrollPadding(context, 4),
               maxLines: 8,

@@ -16,6 +16,7 @@ Future<void> toggleResearchChip(BuildContext context, AppController app) async {
   messenger
     ..clearSnackBars()
     ..showSnackBar(SnackBar(
+      persist: false,
       duration: const Duration(seconds: 4),
       content: Text(changed
           ? t('Research is on for your next message. It searches, reads and writes a report with sources.')

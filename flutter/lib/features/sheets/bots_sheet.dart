@@ -269,11 +269,13 @@ class _BotsSheetState extends State<_BotsSheet> {
             const SizedBox(height: 10),
             TextField(
               controller: _name,
+              textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(labelText: t('Name')),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _tagline,
+              textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(labelText: t('One line about it')),
             ),
             const SizedBox(height: 10),
@@ -301,6 +303,7 @@ class _BotsSheetState extends State<_BotsSheet> {
             const SizedBox(height: 12),
             TextField(
               controller: _body,
+              textCapitalization: TextCapitalization.sentences,
               maxLines: 5,
               minLines: 3,
               scrollPadding: textAreaScrollPadding(context, 3),
@@ -322,6 +325,7 @@ class _BotsSheetState extends State<_BotsSheet> {
             const SizedBox(height: 12),
             TextField(
               controller: _starters,
+              textCapitalization: TextCapitalization.sentences,
               maxLines: 4,
               minLines: 2,
               scrollPadding: textAreaScrollPadding(context, 2),

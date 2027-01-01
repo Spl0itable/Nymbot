@@ -122,6 +122,7 @@
 
     const CAP_WAIT_POLL_MS = 15000;
     const STOPPED_BRANCH_WAIT_MS = 120000;
+    const STOPPED_BRANCH_HELD_MS = 600000;
     const STOPPED_KEEP_MS = 2 * 3600 * 1000;
 
     const MODIFIER = /Mac|iPhone|iPad/.test(navigator.platform || '') ? 'Cmd' : 'Ctrl';
@@ -1981,7 +1982,16 @@
             const label = next.modelLabel
                 || (next.pro ? ((conv.proModel || this.settings.proModel || {}).label || null) : null);
             const rid = this.replyIdFor(next);
-            if (this.landedBefore(convId, rid)) return;
+            if (this.landedBefore(convId, rid)) {
+                if (Array.isArray(next.plan)) turn.plan = next.plan;
+                this.takeLanded(turn, convId, rid, next);
+                const spent = Number(next.cost) || 0;
+                if (turn.ownLeg) turn.ownLeg = false;
+                else turn.continued = (turn.continued || 0) + spent;
+                this.creditBalance(next.pro,
+                    next.balanceCredits != null ? next.balanceCredits : next.balance);
+                return;
+            }
             if (turn.lastReplyId) Store.patchMessage(convId, turn.lastReplyId, { resume: undefined });
             const more = {
                 id: rid,
@@ -2000,6 +2010,7 @@
                 serverRunCredits: next.serverRunCredits || 0,
                 actions: next.actions || null,
                 calls: next.modelCalls || 1,
+                ...(next.jobCalls > 0 && (next.pendingTool || next.ask || next.proposal) ? { jobCalls: next.jobCalls } : null),
                 task: next.taskType || null,
                 checkpoint: next.checkpoint || null,
                 staged: next.staged || null,
@@ -2094,6 +2105,7 @@
                         ? t('{tool}: {target}', { tool: this.toolLabel(step.tool), target: step.target })
                         : this.toolLabel(step.tool);
                 case 'thinking':
+                case 'say':
                     return step.text || '';
                 case 'check':
                     return step.tool === 'nudge' && step.text
@@ -2181,6 +2193,10 @@
             const legged = this.legged(turn);
             for (const step of this.trimProgress(turn.steps)) {
                 const at = Number(step && step.at) || 0;
+                if (step && step.kind === 'say') {
+                    if (step.text) turn.said = String(step.text);
+                    continue;
+                }
                 if (step && step.kind === 'end') {
                     if (open && at > 0 && !(open.until > 0)) open.until = at;
                     open = null;
@@ -2194,6 +2210,12 @@
                 rows.push(open);
             }
             const Tasks = window.NymbotTasks;
+            if (turn.said) {
+                const said = el('div', 'progress-say', turn.said);
+                said.dir = 'auto';
+                said.dataset.i18nSkip = '';
+                box.appendChild(said);
+            }
             // Only the last few: this sits under a spinner.
             for (const r of rows.slice(-4)) {
                 const row = el('div', 'progress-step' + (r.thought ? ' is-thought' : ''), r.line);
@@ -2720,6 +2742,11 @@
                 }
             }
 
+            if (!opts.unattended && !await this.repoNotice(runConv, text, { attachments, quote })) {
+                restore();
+                return;
+            }
+
             let maxCost = null;
             if (Caps.any(conv)) {
                 const capConv = runConv;
@@ -2928,6 +2955,7 @@
             turn.sent = true;
             const wire = info && info.msgId;
             if (wire && (!turn.runId || (mine && !turn.resumed))) turn.runId = wire;
+            if (window.NymbotRuns) window.NymbotRuns.startedHere(convId, turn.runId);
             if (info && info.chanRun) turn.chanRun = info.chanRun;
             if (info && info.replay) turn.replay = info.replay;
             if (mine && wire && !turn.resumed) {
@@ -2958,6 +2986,22 @@
             if (Store.messages(convId).some(x => x.id === id)) return true;
             const Sync = window.NymbotSync;
             return !!(Sync && typeof Sync.graves === 'function' && Sync.graves()[id]);
+        },
+
+        takeLanded(turn, convId, id, res) {
+            const there = Store.messages(convId).find(x => x.id === id) || null;
+            if (!there) return null;
+            if (turn.lastReplyId && turn.lastReplyId !== id) Store.patchMessage(convId, turn.lastReplyId, { resume: undefined });
+            turn.lastReplyId = id;
+            turn.outcome = this.outcomeOf(there, res);
+            return there;
+        },
+
+        async carriesHere(turn) {
+            if (!Background || turn.noCarry || !turn.runId) return true;
+            const mine = await Background.own(turn, turn.runId);
+            if (!mine) turn.elsewhere = true;
+            return mine;
         },
 
         resumeFrom(res) {
@@ -3033,7 +3077,15 @@
                 return null;
             }
             const rid = this.replyIdFor(res);
-            if (this.landedBefore(live.id, rid)) return Store.messages(live.id).find(x => x.id === rid) || null;
+            if (this.landedBefore(live.id, rid)) {
+                const there = this.takeLanded(turn, live.id, rid, res);
+                this.creditBalance(res.pro, res.balanceCredits != null ? res.balanceCredits : res.balance);
+                if (!res.failed && (res.truncated || res.background)) {
+                    if (!res.background && !(await this.carriesHere(turn))) return there;
+                    await this.continueRun(turn, res);
+                }
+                return there;
+            }
             const asked = turn.askedModel || null;
             const label = res.modelLabel
                 || (res.pro ? (((turn.pick && turn.pick.pro) || asked || live.proModel || this.settings.proModel || {}).label || null) : null);
@@ -3057,6 +3109,7 @@
                 actions: res.actions || null,
                 repos: (res.repos && res.repos.length > 1) ? res.repos : null,
                 calls: res.modelCalls || 1,
+                ...(res.jobCalls > 0 && (res.pendingTool || res.ask || res.proposal) ? { jobCalls: res.jobCalls } : null),
                 task: res.taskType || null,
                 checkpoint: res.checkpoint || null,
                 pendingTool: window.NymbotConnectors ? window.NymbotConnectors.pendingFrom(res) : null,
@@ -3069,6 +3122,7 @@
             };
             if (reply.checkpoint) Chat.rememberBranches(live, reply.checkpoint);
             const node = this.placeMessage(live.id, reply, turn);
+            if (res.background && !res.failed && Background) Background.remember(turn, res);
             if (reply.checkpoint && PrWatch) PrWatch.auto(this, live, reply).catch(() => { });
             turn.lastReplyId = reply.id;
             turn.outcome = this.outcomeOf(reply, res);
@@ -3095,7 +3149,7 @@
                     null, { offer: [res.pro ? 'add-pro' : 'add-standard'] });
                 }
             }
-            if (!res.failed && (res.truncated || res.background)) await this.continueRun(turn, res);
+            if (!res.failed && (res.background || (res.truncated && await this.carriesHere(turn)))) await this.continueRun(turn, res);
             return reply;
         },
 
@@ -3870,8 +3924,9 @@
             const had = this.turns.get(turn.id) === turn;
             if (had) this.turns.delete(turn.id);
             if (had && turn.context && this.conv && this.conv.id === turn.convId) this.contextChipSoon();
-            if (had && window.NymbotRuns) window.NymbotRuns.settled(turn);
+            if (had && window.NymbotRuns && !turn.elsewhere) window.NymbotRuns.settled(turn);
             if (had && window.NymbotLive) window.NymbotLive.ended(turn);
+            if (Background && turn.release) Background.disown(turn);
             if (window.NymbotTasks) window.NymbotTasks.ended(this, turn);
             if (had && turn.eventId) {
                 Notify.settled(turn.id, {
@@ -3984,7 +4039,11 @@
             list.hidden = !items.length;
             for (const item of items) {
                 const li = el('li', 'plan-item is-' + (item.state || 'planned'));
-                li.appendChild(el('span', 'plan-mark', item.state === 'done' ? '✓' : (item.state === 'doing' ? '▸' : (item.state === 'skipped' ? '–' : '○'))));
+                const mark = el('span', 'plan-mark');
+                mark.appendChild(item.state === 'done' ? Icons.node('check', { size: 12, weight: 2.4 })
+                    : item.state === 'doing' ? Icons.node('dot', { size: 12, filled: true })
+                        : Icons.node(item.state === 'skipped' ? 'close' : 'circle', { size: 12 }));
+                li.appendChild(mark);
                 li.appendChild(el('span', 'plan-text', item.text));
                 list.appendChild(li);
             }
@@ -4071,7 +4130,7 @@
             const label = node.querySelector('.bot-thinking-label');
             if (label) label.textContent = r.progress || r.label || t('Nymbot is working');
             const where = node.querySelector('.run-where');
-            if (where) where.textContent = r.background ? t('In the background on Nymbot\'s server') : t('Running on another device');
+            if (where) where.textContent = window.NymbotRuns.elsewhere(this.conv, r) ? t('Running on another device') : t('In the background on Nymbot\'s server');
             const plan = node.querySelector('.run-plan');
             if (plan) this.fillPlan(plan, r.plan);
             const branches = GitRun.branchSteps(r.branches || []);
@@ -4328,7 +4387,7 @@
                 const conv = Store.conversation(turn.convId);
                 this.stoppedRun(turn.runId, conv);
                 if (window.NymbotRuns) window.NymbotRuns.cancel(this, conv, turn.runId, turn.signer).catch(() => { });
-                if (conv && (turn.eventId || turn.chanRun)) this.keepStoppedBranches(conv, turn.eventId, turn.signer, turn.chanRun).catch(() => { });
+                if (conv) this.keepStoppedBranches(conv, turn.eventId, turn.signer, turn.chanRun || (turn.eventId && !turn.background ? null : turn.runId)).catch(() => { });
             }
             if (!(opts && opts.quiet) && !turn.quiet && turn.asked) this.runNote(turn, t('Stopped.'));
             this.endTurn(turn);
@@ -4363,13 +4422,23 @@
         async keepStoppedBranches(conv, eventId, signer, run) {
             if (!Chat.reposFor(conv).some(r => r.allowWrites && GitRun.jobBranchesOn(r))) return;
             if (run) {
-                const until = Date.now() + STOPPED_BRANCH_WAIT_MS;
+                const Runs = window.NymbotRuns;
+                const G = Runs && Runs.gate;
+                const side = conv.anon ? 'anon' : 'nym';
+                const last = Date.now() + STOPPED_BRANCH_HELD_MS;
+                let until = Date.now() + STOPPED_BRANCH_WAIT_MS;
                 const waits = Array.isArray(Chat.CLAIM_WAITS) && Chat.CLAIM_WAITS.length ? Chat.CLAIM_WAITS : [3000];
-                for (let i = 0; Date.now() < until; i++) {
+                for (let i = 0; Date.now() < Math.min(until, last); i++) {
                     const step = waits[Math.min(i, waits.length - 1)];
+                    const from = Date.now();
                     await new Promise(done => setTimeout(done, step + Api.jitterMs(Math.floor(step / 4))));
-                    if (Date.now() >= until) return;
-                    const got = await Chat.storedData(conv, run).catch(() => null);
+                    if (Date.now() >= Math.min(until, last)) return;
+                    if (G && (!G.shown(side) || !G.ready(side))) {
+                        until += Date.now() - from;
+                        continue;
+                    }
+                    if (G) G.stamp(side);
+                    const got = await Chat.storedData(conv, run).catch(() => null).finally(() => { if (G) G.stamp(side); });
                     if (!got) continue;
                     if (got.checkpoint) Chat.rememberBranches(Store.conversation(conv.id) || conv, got.checkpoint);
                     return;
@@ -6330,10 +6399,6 @@
             rail.scrollLeft = left;
         },
 
-        repoBarCompact() {
-            return !!(window.matchMedia && window.matchMedia('(max-width: 599px)').matches);
-        },
-
         repoName(r) {
             return (r.label || r.repo) + (r.branch ? '@' + r.branch : '');
         },
@@ -6343,7 +6408,7 @@
             if (!pill) return;
             this._pillRepos = repos;
             pill.textContent = '';
-            if (!repos.length || !this.repoBarCompact()) {
+            if (!repos.length) {
                 pill.hidden = true;
                 return;
             }
@@ -6405,34 +6470,6 @@
             bar.innerHTML = '';
             const chips = [];
             this.renderRepoPill(repos);
-            if (this.repoBarCompact()) repos = [];
-            for (const r of repos) {
-                const chip = el('button', 'context-chip is-repo');
-                chip.type = 'button';
-                chip.title = t('Remove from this chat');
-                chip.appendChild(document.createTextNode(
-                    (r.label || r.repo) + (r.branch ? '@' + r.branch : '')));
-                if (r.allowWrites) {
-                    const w = el('span', 'chip-writes');
-                    w.title = t('Writes are on');
-                    w.appendChild(Icons.node('pencil', { size: 10 }));
-                    chip.appendChild(w);
-                }
-                // Workspace repositories go with the workspace, not the chat.
-                const own = (this.conv.repoIds || []).includes(r.id);
-                if (own) {
-                    chip.appendChild(Icons.node('close', { size: 11, cls: 'x' }));
-                    chip.addEventListener('click', () => {
-                        this.conv = this.patchCurrent({
-                            repoIds: (this.conv.repoIds || []).filter(id => id !== r.id)
-                        });
-                        this.refreshToolbar();
-                    });
-                } else {
-                    chip.title = t('From the workspace');
-                }
-                chips.push(chip);
-            }
             if (hasSystem && persona) {
                 const chip = el('button', 'context-chip');
                 chip.type = 'button';
@@ -6530,12 +6567,41 @@
             return Object.assign({}, conv, { proModel: pick.pro || null, mediaModel: pick.media || null, modelPin: true, frozenModel: true });
         },
 
+        async repoNotice(conv, text, opts) {
+            if (window.__nymbotTourSkip || Store.read('repo_notice', false) || !Chat.reposFor(conv).length) return true;
+            let est = null;
+            try { est = Caps.estimate(this, text, conv, opts); } catch (_) { est = null; }
+            if (!est || est.tier !== 'pro' || this.mediaModel(conv)) return true;
+            const pick = conv.proModel || this.settings.proModel;
+            const fmt = (v) => creditAmount(v >= 10 ? Math.ceil(v) : Math.ceil(v * 100) / 100);
+            const low = Number(est.low) || 0;
+            const high = Math.max(low, Number(est.high) || 0);
+            const body = [
+                t('Work on a repository costs more than a chat message. Nymbot searches and reads files, makes changes and checks them, and every step is another call to the model you picked. The cost goes up with the model\'s price, the number of repositories and how large they are.')
+            ];
+            if (!est.unpriced && high > 0) {
+                body.push(t('With {model}, a task here usually costs {low}–{high} Pro credits. A long task can cost more.', {
+                    model: (pick && (pick.label || pick.key)) || t('this model'), low: fmt(low), high: fmt(high)
+                }));
+            }
+            body.push(t('Models make mistakes. The one you picked can misread code, miss something or break what worked, so read the changes before you merge them.'));
+            body.push(t('You can stop a task at any time, and set a spending cap for each chat.'));
+            const go = await this.ask({
+                title: t('Before Nymbot works on your repository'),
+                body: body.join('\n\n'),
+                confirm: t('Start'),
+                cancel: t('Not now')
+            });
+            if (go) Store.write('repo_notice', true);
+            return !!go;
+        },
+
         approvalCost(conv, m, extra) {
             if (!conv) return null;
             let est = null;
             try {
                 const pick = m && m.pick ? m.pick : this.chatModel(conv);
-                est = Chat.estimateCredits(t('Continue.'), this.turnSettings(), this.withPick(conv, pick), {}, this.models);
+                est = Chat.estimateCredits(t('Continue.'), this.turnSettings(), this.withPick(conv, pick), { done: m && m.jobCalls > 0 ? m.jobCalls : 0 }, this.models);
             } catch (_) {
                 est = null;
             }
@@ -6543,7 +6609,7 @@
             const add = Number(extra) > 0 ? Number(extra) : 0;
             const pro = est.tier === 'pro';
             const low = Number(est.low) || 0;
-            const top = Math.max(low, (Number(est.max != null ? est.max : est.high) || 0) + add);
+            const top = Math.max(low, (Number(est.max != null && !est.whole ? est.max : est.high) || 0) + add);
             const fmt = (v) => creditAmount(v >= 1 ? Math.ceil(v * 100) / 100 : v);
             const box = el('div', 'pending-tool-cost');
             const range = fmt(low) === fmt(top)
@@ -8619,8 +8685,7 @@
                 if (window.ResizeObserver) new ResizeObserver(() => this.updateConvFade()).observe(list);
                 window.addEventListener('resize', () => this.updateConvFade());
                 window.addEventListener('resize', () => this.railFadeSoon());
-                const narrow = window.matchMedia ? window.matchMedia('(max-width: 599px)') : null;
-                if (narrow && narrow.addEventListener) narrow.addEventListener('change', () => { if (this.conv) this.refreshToolbar(); });
+                window.addEventListener('resize', () => { const node = $('toast'); if (node && !node.hidden) this.placeToast(node); });
                 const rail = $('toolbarRail');
                 if (rail) rail.addEventListener('scroll', () => this.railFade(), { passive: true });
             }
@@ -12121,10 +12186,14 @@
             if (!conv) return null;
             const change = Object.assign({}, patch);
             const next = Store.updateConversation(conv.id, Object.assign({}, change));
-            if (next) return next;
+            if (next) {
+                this.conv = next;
+                return next;
+            }
             delete change.silent;
             const kept = Object.assign({}, conv, change, { updatedAt: Date.now() });
-            return Store.reviveConversation(kept) || kept;
+            this.conv = Store.reviveConversation(kept) || kept;
+            return this.conv;
         },
 
         async clearChat(target) {
@@ -12919,29 +12988,49 @@
 
         toast(text) {
             this.commitToast();
-            const node = $('toast');
-            node.textContent = text;
-            node.hidden = false;
-            clearTimeout(this._toastTimer);
-            this._toastTimer = setTimeout(() => { node.hidden = true; }, 4000);
+            this.showToast(text, 4000);
         },
 
         toastAction(text, label, run) {
             this.commitToast();
+            this.showToast(text, 8000, label, run);
+        },
+
+        showToast(text, ms, label, run) {
             const node = $('toast');
-            node.innerHTML = '';
-            node.appendChild(el('span', null, text));
-            const button = el('button', 'toast-undo', label);
-            button.type = 'button';
-            button.addEventListener('click', () => {
+            const close = () => {
                 node.hidden = true;
                 clearTimeout(this._toastTimer);
-                try { run(); } catch (_) { }
-            });
-            node.appendChild(button);
+            };
+            node.textContent = '';
+            node.appendChild(el('span', 'toast-text', text));
+            if (label) {
+                const button = el('button', 'toast-undo', label);
+                button.type = 'button';
+                button.addEventListener('click', () => {
+                    close();
+                    this._toastCommit = null;
+                    try { run(); } catch (_) { }
+                });
+                node.appendChild(button);
+            }
+            node.hidden = true;
+            this.placeToast(node);
             node.hidden = false;
             clearTimeout(this._toastTimer);
-            this._toastTimer = setTimeout(() => { node.hidden = true; }, 8000);
+            this._toastTimer = setTimeout(() => {
+                close();
+                this.commitToast();
+            }, ms);
+        },
+
+        placeToast(node) {
+            const composer = document.querySelector('#shell:not([hidden]) .composer');
+            const box = composer && !document.querySelector('.modal:not([hidden])') ? composer.getBoundingClientRect() : null;
+            const high = document.documentElement.clientHeight;
+            const over = box && box.width > 0 && box.top > high / 3 && box.top < high;
+            node.style.setProperty('--toast-lift', over ? Math.round(high - box.top) + 'px' : '');
+            node.style.setProperty('--toast-mid', over ? Math.round(box.left + box.width / 2) + 'px' : '');
         },
 
         noProCredits(model) {
@@ -12960,24 +13049,7 @@
         toastUndo(text, undo, commit) {
             this.commitToast();
             this._toastCommit = commit || null;
-            const node = $('toast');
-            node.innerHTML = '';
-            node.appendChild(el('span', null, text));
-            const button = el('button', 'toast-undo', t('Undo'));
-            button.type = 'button';
-            button.addEventListener('click', () => {
-                node.hidden = true;
-                clearTimeout(this._toastTimer);
-                this._toastCommit = null;
-                try { undo(); } catch (_) { }
-            });
-            node.appendChild(button);
-            node.hidden = false;
-            clearTimeout(this._toastTimer);
-            this._toastTimer = setTimeout(() => {
-                node.hidden = true;
-                this.commitToast();
-            }, 8000);
+            this.showToast(text, 8000, t('Undo'), undo);
         },
 
         /// Toggles marks off a selection that already carries them instead of nesting.
@@ -14487,7 +14559,8 @@
             await Promise.race([
                 Promise.all([
                     window.NymbotDocs ? window.NymbotDocs.wipe().catch(() => { }) : null,
-                    this.clearCaches()
+                    this.clearCaches(),
+                    this.dropDatabases()
                 ]),
                 new Promise((done) => setTimeout(done, 3000))
             ]);

@@ -370,6 +370,108 @@ class _ToolbarLayout extends MultiChildLayoutDelegate {
       active: app.current?.anon ?? false,
       onTap: () => _anonChip(context, app),
     ),
+    _ChipSpec(
+      glyph: 'research',
+      paidOnly: true,
+      label: t('Research'),
+      active: app.researchNext,
+      onTap: () => toggleResearchChip(context, app),
+    ),
+    if (pro && repos.isEmpty)
+      _ChipSpec(
+        glyph: 'effort',
+        paidOnly: true,
+        label: switch (ChatEngine.effortOf(app.current)) {
+          'careful' => t('Careful'),
+          'deep' => t('Deep'),
+          _ => t('Effort'),
+        },
+        active: ChatEngine.effortOf(app.current) != 'normal',
+        onTap: () => _cycleEffort(context, app),
+      ),
+    if (app.teamAvailable)
+      _ChipSpec(
+        glyph: 'team',
+        paidOnly: true,
+        label: app.teamSetting == null
+            ? t('Team')
+            : t('Team of {n}', {'n': app.teamSetting!.workers}),
+        active: app.teamSetting != null,
+        onTap: () => showTeamSheet(context),
+      ),
+    _ChipSpec(
+      glyph: 'connectors',
+      paidOnly: true,
+      label: app.activeConnectors.isEmpty
+          ? t('Connectors')
+          : app.activeConnectors.length == 1
+              ? app.activeConnectors.first.name
+              : t('{n} connectors', {'n': app.activeConnectors.length}),
+      active: app.activeConnectors.isNotEmpty,
+      onTap: () => showConnectorsSheet(context),
+    ),
+    _ChipSpec(
+      glyph: 'skills',
+      label: app.skillOf(app.current) != null ? Skills.label(app.skillOf(app.current)!) : t('Skills'),
+      active: app.skillOf(app.current) != null,
+      onTap: () async {
+        final picked = await showSkillsSheet(context);
+        if (picked != null) app.queueInput(picked);
+      },
+    ),
+    _ChipSpec(
+      glyph: 'persona',
+      label: persona != null
+          ? persona.name
+          : hasSystem
+              ? t('Custom')
+              : t('Persona'),
+      active: persona != null || hasSystem,
+      onTap: () => showPersonasSheet(context),
+    ),
+    _ChipSpec(
+      glyph: 'workspace',
+      label: app.activeWorkspace?.name ?? t('Workspace'),
+      active: app.activeWorkspace != null,
+      onTap: () => showWorkspacesSheet(context),
+    ),
+    _ChipSpec(
+      glyph: 'bot',
+      label: app.activeBot?.name ?? t('Bot'),
+      active: app.activeBot != null,
+      onTap: () => showBotsSheet(context),
+    ),
+    if (app.artifacts.isNotEmpty)
+      _ChipSpec(
+        glyph: 'artifacts',
+        label: app.artifacts.length == 1
+            ? t('1 artifact')
+            : t('{n} artifacts', {'n': app.artifacts.length}),
+        active: true,
+        onTap: () => showArtifactsSheet(context),
+      ),
+    _ChipSpec(
+      glyph: 'scheduled',
+      label: app.schedules.where((s) => s.enabled).isEmpty
+          ? t('Scheduled')
+          : t('{n} scheduled',
+              {'n': app.schedules.where((s) => s.enabled).length}),
+      active: app.schedules.any((s) => s.enabled),
+      onTap: () => showSchedulesSheet(context),
+    ),
+    _ChipSpec(
+      glyph: 'compare',
+      paidOnly: true,
+      label: t('Compare'),
+      active: false,
+      onTap: () => showCompareSheet(context),
+    ),
+    _ChipSpec(
+      glyph: 'ghost',
+      label: t('Ghost'),
+      active: app.current?.ephemeral == true,
+      onTap: () => _confirmGhost(context, app),
+    ),
     if (app.runnerAvailable && repos.isNotEmpty)
       _ChipSpec(
         glyph: 'server-runs',
@@ -385,108 +487,6 @@ class _ToolbarLayout extends MultiChildLayoutDelegate {
         label: t('Site checker'),
         active: false,
         onTap: () => showSiteCheckSheet(context),
-      ),
-    _ChipSpec(
-      glyph: 'connectors',
-      paidOnly: true,
-      label: app.activeConnectors.isEmpty
-          ? t('Connectors')
-          : app.activeConnectors.length == 1
-              ? app.activeConnectors.first.name
-              : t('{n} connectors', {'n': app.activeConnectors.length}),
-      active: app.activeConnectors.isNotEmpty,
-      onTap: () => showConnectorsSheet(context),
-    ),
-    _ChipSpec(
-      glyph: 'persona',
-      label: persona != null
-          ? persona.name
-          : hasSystem
-              ? t('Custom')
-              : t('Persona'),
-      active: persona != null || hasSystem,
-      onTap: () => showPersonasSheet(context),
-    ),
-    _ChipSpec(
-      glyph: 'skills',
-      label: app.skillOf(app.current) != null ? Skills.label(app.skillOf(app.current)!) : t('Skills'),
-      active: app.skillOf(app.current) != null,
-      onTap: () async {
-        final picked = await showSkillsSheet(context);
-        if (picked != null) app.queueInput(picked);
-      },
-    ),
-    _ChipSpec(
-      glyph: 'scheduled',
-      label: app.schedules.where((s) => s.enabled).isEmpty
-          ? t('Scheduled')
-          : t('{n} scheduled',
-              {'n': app.schedules.where((s) => s.enabled).length}),
-      active: app.schedules.any((s) => s.enabled),
-      onTap: () => showSchedulesSheet(context),
-    ),
-    _ChipSpec(
-      glyph: 'ghost',
-      label: t('Ghost'),
-      active: app.current?.ephemeral == true,
-      onTap: () => _confirmGhost(context, app),
-    ),
-    _ChipSpec(
-      glyph: 'bot',
-      label: app.activeBot?.name ?? t('Bot'),
-      active: app.activeBot != null,
-      onTap: () => showBotsSheet(context),
-    ),
-    _ChipSpec(
-      glyph: 'workspace',
-      label: app.activeWorkspace?.name ?? t('Workspace'),
-      active: app.activeWorkspace != null,
-      onTap: () => showWorkspacesSheet(context),
-    ),
-    _ChipSpec(
-      glyph: 'compare',
-      paidOnly: true,
-      label: t('Compare'),
-      active: false,
-      onTap: () => showCompareSheet(context),
-    ),
-    if (app.artifacts.isNotEmpty)
-      _ChipSpec(
-        glyph: 'artifacts',
-        label: app.artifacts.length == 1
-            ? t('1 artifact')
-            : t('{n} artifacts', {'n': app.artifacts.length}),
-        active: true,
-        onTap: () => showArtifactsSheet(context),
-      ),
-    if (pro && repos.isEmpty)
-      _ChipSpec(
-        glyph: 'effort',
-        paidOnly: true,
-        label: switch (ChatEngine.effortOf(app.current)) {
-          'careful' => t('Careful'),
-          'deep' => t('Deep'),
-          _ => t('Effort'),
-        },
-        active: ChatEngine.effortOf(app.current) != 'normal',
-        onTap: () => _cycleEffort(context, app),
-      ),
-    _ChipSpec(
-      glyph: 'research',
-      paidOnly: true,
-      label: t('Research'),
-      active: app.researchNext,
-      onTap: () => toggleResearchChip(context, app),
-    ),
-    if (app.teamAvailable)
-      _ChipSpec(
-        glyph: 'team',
-        paidOnly: true,
-        label: app.teamSetting == null
-            ? t('Team')
-            : t('Team of {n}', {'n': app.teamSetting!.workers}),
-        active: app.teamSetting != null,
-        onTap: () => showTeamSheet(context),
       ),
   ].map((c) => c.paidOnly && locked ? c.locked(context) : c).toList();
 
@@ -812,6 +812,7 @@ Future<void> offerCredits(BuildContext context, {bool anon = false}) async {
   messenger
     ..clearSnackBars()
     ..showSnackBar(SnackBar(
+      persist: false,
       duration: const Duration(seconds: 6),
       content: UiText(t('That needs credits. Free replies run one small model, '
           'without web search, tools or anonymous mode.')),
@@ -926,14 +927,13 @@ Future<void> _confirmGhost(BuildContext context, AppController app) async {
   if (go == true) await app.setEphemeral(true);
 }
 
-bool repoBarCompact(BuildContext context) => MediaQuery.sizeOf(context).width < 600;
-
 Future<void> removeRepoHere(BuildContext context, AppController app, GitRepo repo) async {
   final messenger = ScaffoldMessenger.of(context);
   await app.toggleRepoHere(repo.id);
   messenger
     ..clearSnackBars()
     ..showSnackBar(SnackBar(
+      persist: false,
       duration: const Duration(seconds: 8),
       content: Text(t('{repo} is no longer in scope for this chat.',
           {'repo': repo.repo})),
@@ -1001,77 +1001,22 @@ class ContextBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.watch(context, toolbarPick);
     final theme = Theme.of(context);
-    final repos = repoBarCompact(context) ? const <GitRepo>[] : app.activeRepos;
     final persona = app.activePersona;
     final hasSystem = (app.current?.systemPrompt ?? '').trim().isNotEmpty;
 
-    if (repos.isEmpty && !(hasSystem && persona != null)) {
+    if (!hasSystem || persona == null) {
       return const SizedBox.shrink();
     }
 
-    Widget face(String label, Color colour, {String? badge}) => Container(
+    Widget face(String label, Color colour) => Container(
           padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
           decoration: BoxDecoration(
             border: Border.all(color: colour.withValues(alpha: 0.45)),
             borderRadius: BorderRadius.circular(NymRadius.pill),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(label,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: NymType.xs, color: colour)),
-              ),
-              if (badge != null) ...[
-                const SizedBox(width: 3),
-                NymGlyph(badge, size: 11, color: colour.withValues(alpha: 0.75)),
-              ],
-            ],
-          ),
-        );
-
-    Future<void> remove(GitRepo repo) => removeRepoHere(context, app, repo);
-
-    Future<void> menu(GitRepo repo) => repoMenu(context, app, repo);
-
-    Widget repoChip(GitRepo r) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Semantics(
-                button: true,
-                label: t('Options for {repo}', {'repo': r.repo}),
-                excludeSemantics: true,
-                child: InkWell(
-                  key: ValueKey('repo-chip-${r.id}'),
-                  borderRadius: BorderRadius.circular(NymRadius.pill),
-                  onTap: () => menu(r),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Center(
-                      widthFactor: 1,
-                      child: face(
-                        '${r.display}${r.branch.isEmpty ? '' : '@${r.branch}'}',
-                        Theme.of(context).lightning,
-                        badge: r.allowWrites ? 'pencil' : null,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            IconButton(
-              key: ValueKey('repo-remove-${r.id}'),
-              icon: NymGlyph('close',
-                  size: 14,
-                  color: Theme.of(context).lightning.withValues(alpha: 0.8)),
-              tooltip: t('Remove {repo} from this chat', {'repo': r.repo}),
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-              padding: EdgeInsets.zero,
-              onPressed: () => remove(r),
-            ),
-          ],
+          child: Text(label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: NymType.xs, color: colour)),
         );
 
     return Container(
@@ -1084,9 +1029,7 @@ class ContextBar extends StatelessWidget {
         spacing: 2,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          for (final r in repos) repoChip(r),
-          if (hasSystem && persona != null)
-            Semantics(
+          Semantics(
               button: true,
               child: InkWell(
                 borderRadius: BorderRadius.circular(NymRadius.pill),
@@ -1401,7 +1344,7 @@ class RepoPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.watch(context, toolbarPick);
     final repos = app.activeRepos;
-    if (repos.isEmpty || !repoBarCompact(context)) return const SizedBox.shrink();
+    if (repos.isEmpty) return const SizedBox.shrink();
     final colour = Theme.of(context).lightning;
     final one = repos.length == 1 ? repos.single : null;
     final label = one == null

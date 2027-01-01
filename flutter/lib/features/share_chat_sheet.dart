@@ -148,6 +148,7 @@ class _ShareChatSheetState extends State<_ShareChatSheet> {
               const SizedBox(height: 10),
               TextField(
                 controller: comment,
+                textCapitalization: TextCapitalization.sentences,
                 maxLines: 4,
                 minLines: 2,
                 scrollPadding: textAreaScrollPadding(context, 2),

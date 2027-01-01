@@ -1,6 +1,7 @@
 import { capStoppedReply, capNextUsage } from "./_caps.js";
 import { ASK_TOOL, ASK_TOOL_NAME, askParse, askErrorText, askPauseReply, pendingQuestion, PLAN_TOOL, PLAN_TOOL_NAME, PLAN_GATE_TEXT, PLAN_REJECTED_TEXT,
   PLAN_HELD_TEXT, planParse, planErrorText, planPauseReply, pendingPlan, planGate, planMode } from "./_ask.js";
+import { agentSaid, agentEndCheck, agentPromised, agentFinalText } from "./_agentloop.js";
 
 export function toolCallsUnique(convo, toolCalls, step) {
   var used = Object.create(null);
@@ -679,6 +680,8 @@ export async function runMcpToolLoop(ctx) {
   if (filesOn) tools = tools.concat([ctx.files.tool]);
   var askOn = ctx.ask === true;
   if (askOn) tools = tools.concat([ASK_TOOL]);
+  var web = ctx.web || null;
+  if (web) tools = tools.concat(web.tools);
   var answer = ctx.answer && typeof ctx.answer.id === "string" ? ctx.answer : null;
   var gateIn = ctx.planGate && typeof ctx.planGate === "object" ? ctx.planGate : {};
   var writeTool = function (item) {
@@ -698,7 +701,7 @@ export async function runMcpToolLoop(ctx) {
   var gated = function (item) {
     if (!gateOn || plan.approved) return false;
     if (item.kind === "git" || item.kind === "mcp") return gateMode === "always" ? true : writeTool(item);
-    if (item.kind === "file") return gateMode === "always";
+    if (item.kind === "file" || item.kind === "web") return gateMode === "always";
     return false;
   };
   var stopped = typeof ctx.stopped === "function" ? ctx.stopped : function () { return false; };
@@ -716,6 +719,8 @@ export async function runMcpToolLoop(ctx) {
   var decline = typeof ctx.decline === "string" ? ctx.decline : "";
   var guard = ctx.capGuard || null;
   var sofar = "";
+  var held = "";
+  var endChecks = 0;
 
   var actions = [];
 
@@ -733,6 +738,7 @@ export async function runMcpToolLoop(ctx) {
 
   async function execItem(item) {
     if (item.kind === "plan") return String(ctx.plan(item.args));
+    if (item.kind === "web") return String(await web.exec(item.name, item.args, convo));
     if (item.kind === "file") {
       progress({ kind: "tool", tool: ctx.files.name, target: String((item.args && (item.args.filename || item.args.name)) || "").slice(0, 120) });
       return String(await ctx.files.exec(item.args));
@@ -903,6 +909,7 @@ export async function runMcpToolLoop(ctx) {
       return done({ reply: capStoppedReply(sofar, guard.reason, guard.where), truncated: true, capStopped: true, capReason: guard.reason || undefined, convo: convo });
     }
     if (ctx.monitor && typeof ctx.monitor.tick === "function") convo = await ctx.monitor.tick(convo);
+    if (typeof ctx.notes === "function") await ctx.notes(convo);
     if (git && typeof git.compact === "function") convo = git.compact(convo);
     calls++;
     progress({ kind: "model", call: priorCalls + calls,
@@ -971,14 +978,31 @@ export async function runMcpToolLoop(ctx) {
     }
     var askedCalls = toolCallsUnique(convo, msg && Array.isArray(msg.tool_calls) ? msg.tool_calls.slice(0, TOOL_CALLS_SEEN_MAX) : [], calls);
     var toolCalls = askedCalls.slice(0, perTurn);
+    var said = String(d.proMessageText(msg) || "");
+    var saidLine = agentSaid(said);
     if (!toolCalls.length) {
+      var endUse = guard ? capNextUsage(convo, tools, ctx.outCeiling || ctx.proModel.maxTokens, lastUsage) : null;
+      if (endUse && typeof d.usageTier === "function") endUse = d.usageTier(ctx.proModel, endUse);
+      var more = calls <= budget && !(stepBy && Date.now() >= stepBy) && (!guard || guard.room(usage, 1, endUse))
+        ? agentEndCheck({ text: said, plan: planOn && typeof ctx.plan.items === "function" ? ctx.plan.items() : null, checks: endChecks }) : "";
+      if (more) {
+        endChecks++;
+        sofar = said;
+        held = agentPromised(said) ? "" : d.proMessageWithThinking(msg);
+        if (saidLine) progress({ kind: "say", text: saidLine });
+        convo.push({ role: "assistant", content: said });
+        convo.push({ role: "user", content: more });
+        continue;
+      }
       return done({
-        reply: d.proMessageWithThinking(msg),
+        reply: agentFinalText(held, d.proMessageWithThinking(msg)),
         truncated: false,
         convo: null
       });
     }
-    if (String(d.proMessageText(msg) || "").trim()) sofar = d.proMessageText(msg);
+    if (said.trim()) sofar = said;
+    if (saidLine) progress({ kind: "say", text: saidLine });
+    if (toolCalls.some(function (t) { return !t || !t.function || t.function.name !== "plan_update"; })) held = "";
     var gitNames = Object.create(null);
     if (git) for (var g = 0; g < git.tools.length; g++) gitNames[git.tools[g].function.name] = true;
     var fixed = [];
@@ -990,7 +1014,7 @@ export async function runMcpToolLoop(ctx) {
       try { fnArgs = JSON.parse((tc.function && tc.function.arguments) || "{}"); } catch (e) { }
       if (!fnArgs || typeof fnArgs !== "object" || Array.isArray(fnArgs)) fnArgs = {};
       queue.push({ id: tc.id, name: String(fnName || ""), args: fnArgs,
-        kind: planOn && fnName === "plan_update" ? "plan" : (filesOn && fnName === ctx.files.name ? "file" : (askOn && fnName === ASK_TOOL_NAME ? "ask" : (gateOn && fnName === PLAN_TOOL_NAME ? "proposal" : (gitNames[fnName] ? "git" : "mcp")))) });
+        kind: planOn && fnName === "plan_update" ? "plan" : (filesOn && fnName === ctx.files.name ? "file" : (askOn && fnName === ASK_TOOL_NAME ? "ask" : (gateOn && fnName === PLAN_TOOL_NAME ? "proposal" : (web && web.has(fnName) ? "web" : (gitNames[fnName] ? "git" : "mcp"))))) });
     }
     for (var x = toolCalls.length; x < askedCalls.length; x++) {
       var extra = askedCalls[x];

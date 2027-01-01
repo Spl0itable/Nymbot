@@ -127,6 +127,7 @@ class _PlanCardState extends State<PlanCard> {
                 Expanded(
                   child: TextField(
                     key: ValueKey('plan-edit-$i'),
+                    textCapitalization: TextCapitalization.sentences,
                     controller: _steps[i],
                     autofocus: i == 0,
                     maxLength: PlanLimits.item,
@@ -165,6 +166,7 @@ class _PlanCardState extends State<PlanCard> {
         ),
         TextField(
           key: const ValueKey('plan-note'),
+          textCapitalization: TextCapitalization.sentences,
           controller: _note,
           minLines: 1,
           maxLines: 4,
@@ -208,6 +210,7 @@ class _PlanCardState extends State<PlanCard> {
           padding: const EdgeInsets.only(top: 8),
           child: TextField(
             key: ValueKey(reject ? 'plan-reason' : 'plan-revise-text'),
+            textCapitalization: TextCapitalization.sentences,
             controller: _note,
             autofocus: true,
             minLines: 1,

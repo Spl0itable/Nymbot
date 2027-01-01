@@ -138,6 +138,7 @@ class _ArtifactScreenState extends State<ArtifactScreen> {
         appBar: AppBar(
           title: TextField(
             controller: _title,
+            textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(border: InputBorder.none, isDense: true),
             style: Theme.of(context).textTheme.titleMedium,
             onSubmitted: (v) => app.renameArtifact(artifact.id, v),

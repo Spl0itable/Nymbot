@@ -513,8 +513,8 @@ class LiveSync {
   }
 
   bool _landed(LiveView v) {
-    final conv = _store.conversations().where((c) => c.rootId == v.thread).firstOrNull;
-    return conv != null && _store.messages(conv.id).any((m) => m.role == ChatRole.bot && m.replyTo == v.run);
+    final conv = _store.chatOfRoot(v.thread);
+    return conv != null && _store.messages(conv).any((m) => m.role == ChatRole.bot && m.replyTo == v.run);
   }
 
   List<LiveView> runs() {

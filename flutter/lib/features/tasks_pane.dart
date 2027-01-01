@@ -32,8 +32,76 @@ bool tasksFit(double room) => room - tasksPaneWidth(room) - 1 >= kChatMinWidth;
 bool tasksBeside(BuildContext context, {double? room}) =>
     desktopLayout(context) && tasksFit(room ?? MediaQuery.sizeOf(context).width);
 
-String tasksLabel(bool running, int waiting) {
-  if (running) return t('Tasks: work is running');
+String _remoteMode(String kind) => switch (kind) {
+      'server-run' || 'repo' => 'repo',
+      'connector' => 'tool',
+      'team' || 'research' => kind,
+      _ => 'chat',
+    };
+
+List<TaskGroup> liveTaskGroups(AppController app) {
+  final conv = app.current;
+  if (conv == null) return const [];
+  final out = <TaskGroup>[];
+  final cards = app.backgroundCardsIn(conv);
+  final remotes = app.remoteRunsIn(conv);
+  ChatMessage? askOf(String? id) =>
+      id == null ? null : app.messages.where((m) => m.id == id).firstOrNull;
+  for (final run in app.runsIn(conv).reversed) {
+    final asked = askOf(run.askId);
+    out.add(Tasks.liveGroup(app.liveTasksOf(run),
+        id: run.askId ?? 'live',
+        title: asked == null ? run.label : Tasks.clipTitle(asked.content),
+        catalog: app.mentionCatalog,
+        plan: run.plan,
+        run: run.key,
+        branches: run.branches,
+        startedAt: app.taskStartOf(run)));
+  }
+  for (final card in cards.reversed) {
+    final asked = askOf(card.askId);
+    final listed = remotes.where((r) => r.replyTo == card.runId).firstOrNull;
+    out.add(Tasks.liveGroup(app.liveTasksOf(card),
+        id: card.askId ?? 'live',
+        title: asked == null ? (listed?.label ?? card.label) : Tasks.clipTitle(asked.content),
+        catalog: app.mentionCatalog,
+        plan: card.plan.isNotEmpty ? card.plan : (listed?.plan ?? const []),
+        note: BackgroundJobs.listMeta(),
+        run: card.runId,
+        branches: card.branches.isNotEmpty ? card.branches : (listed?.branches ?? const []),
+        startedAt: app.taskStartOf(card)));
+  }
+  for (final r in remotes) {
+    if (cards.any((c) => c.runId == r.replyTo)) continue;
+    final asked = app.messages
+        .where((m) => m.role == ChatRole.self && m.wire == r.replyTo)
+        .firstOrNull;
+    final view = app.liveView(r.replyTo);
+    out.add(Tasks.liveGroup(
+        (
+          steps: view == null ? const [] : Tasks.compactAll(view.steps),
+          team: view?.workers == null ? null : {'workers': view!.workers},
+          research: view?.research ?? false,
+          label: r.progress.isNotEmpty ? r.progress : r.label
+        ),
+        id: asked?.id ?? 'live',
+        title: r.label,
+        catalog: app.mentionCatalog,
+        plan: r.plan,
+        note: app.runsElsewhere(r) ? t('On another device') : BackgroundJobs.listMeta(),
+        run: r.replyTo,
+        mode: _remoteMode(r.kind),
+        branches: r.branches,
+        startedAt: r.startedAt));
+  }
+  return out;
+}
+
+String tasksLabel(bool running, int waiting, [String count = '']) {
+  if (running) {
+    final text = t('Tasks: work is running');
+    return count.isEmpty ? text : '$text, $count';
+  }
   if (waiting == 1) return t('Tasks: 1 waiting for you');
   if (waiting > 1) return t('Tasks: {n} waiting for you', {'n': waiting});
   return t('Tasks');
@@ -50,25 +118,16 @@ class TasksButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final theme = Theme.of(context);
-    final conv = app.current;
-    final card = app.backgroundCardsIn(conv).firstOrNull;
-    final live = app.liveTasks(conv) ??
-        (card != null ? app.liveTasksOf(card) : null) ??
-        (conv != null && app.remoteRunsIn(conv).isNotEmpty
-            ? (steps: const <Map<String, dynamic>>[], team: null, research: false, label: app.remoteRunsIn(conv).first.label)
-            : null);
-    final waiting = live == null ? Tasks.waiting(app.messages) : 0;
-    var badge = '';
-    if (live != null) {
-      final groups = Tasks.outline(const [], live: live, catalog: app.mentionCatalog);
-      final top = groups.first.items.where((x) => x.depth == 0).toList();
-      final done = top.where((x) => x.state == 'done' || x.state == 'skipped').length;
-      if (top.length > 1) badge = '$done/${top.length}';
-    } else if (waiting > 0) {
-      badge = '$waiting';
-    }
+    final groups = liveTaskGroups(app);
+    final live = groups.isNotEmpty;
+    final waiting = live ? 0 : Tasks.waiting(app.messages);
+    final badge = live
+        ? Tasks.tallyText(groups)
+        : waiting > 0
+            ? '$waiting'
+            : '';
     final still = reducedMotion(context);
-    final tip = tasksLabel(live != null, waiting);
+    final tip = tasksLabel(live, waiting, live ? badge : '');
     final tag = badge.isEmpty
         ? null
         : Container(
@@ -89,7 +148,7 @@ class TasksButton extends StatelessWidget {
       alignment: Alignment.center,
       children: [
         NymGlyph('tasks', size: 20, color: open ? theme.colorScheme.primary : null),
-        if (live != null)
+        if (live)
           SizedBox(
             key: const ValueKey('tasks-running'),
             width: 28,
@@ -219,67 +278,6 @@ class _TasksPaneState extends State<TasksPane> {
     super.dispose();
   }
 
-  static String _remoteMode(String kind) => switch (kind) {
-        'server-run' || 'repo' => 'repo',
-        'connector' => 'tool',
-        'team' || 'research' => kind,
-        _ => 'chat',
-      };
-
-  List<TaskGroup> _groups(AppController app) {
-    final conv = app.current;
-    final out = <TaskGroup>[];
-    if (conv != null) {
-      for (final run in app.runsIn(conv).reversed) {
-        final asked = run.askId == null
-            ? null
-            : app.messages.where((m) => m.id == run.askId).firstOrNull;
-        out.add(Tasks.liveGroup(app.liveTasksOf(run),
-            id: run.askId ?? 'live',
-            title: asked == null ? run.label : Tasks.clipTitle(asked.content),
-            catalog: app.mentionCatalog,
-            plan: run.plan,
-            run: run.key,
-            branches: run.branches,
-            startedAt: app.taskStartOf(run)));
-      }
-      final cards = app.backgroundCardsIn(conv);
-      for (final card in cards.reversed) {
-        final asked = card.askId == null
-            ? null
-            : app.messages.where((m) => m.id == card.askId).firstOrNull;
-        final listed = app.remoteRunsIn(conv).where((r) => r.replyTo == card.runId).firstOrNull;
-        out.add(Tasks.liveGroup(app.liveTasksOf(card),
-            id: card.askId ?? 'live',
-            title: asked == null ? (listed?.label ?? card.label) : Tasks.clipTitle(asked.content),
-            catalog: app.mentionCatalog,
-            plan: card.plan.isNotEmpty ? card.plan : (listed?.plan ?? const []),
-            note: BackgroundJobs.listMeta(),
-            run: card.runId,
-            branches: card.branches.isNotEmpty ? card.branches : (listed?.branches ?? const []),
-            startedAt: app.taskStartOf(card)));
-      }
-      for (final r in app.remoteRunsIn(conv)) {
-        if (cards.any((c) => c.runId == r.replyTo)) continue;
-        final asked = app.messages
-            .where((m) => m.role == ChatRole.self && m.wire == r.replyTo)
-            .firstOrNull;
-        out.add(Tasks.liveGroup(
-            (steps: const [], team: null, research: false,
-                label: r.progress.isNotEmpty ? r.progress : r.label),
-            id: asked?.id ?? 'live',
-            title: r.label,
-            plan: r.plan,
-            note: r.background ? BackgroundJobs.listMeta() : t('On another device'),
-            run: r.replyTo,
-            mode: _remoteMode(r.kind),
-            branches: r.branches,
-            startedAt: r.startedAt));
-      }
-    }
-    return [...out, ...Tasks.outline(app.messages, catalog: app.mentionCatalog)];
-  }
-
   void _announce(String text) {
     if (text.isEmpty || text == _spoken) return;
     _speak?.cancel();
@@ -304,7 +302,10 @@ class _TasksPaneState extends State<TasksPane> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final groups = _groups(app);
+    final groups = [
+      ...liveTaskGroups(app),
+      ...Tasks.outline(app.messages, catalog: app.mentionCatalog),
+    ];
     return ElapsedTicker(
       active: groups.any((g) => g.live && g.startedAt > 0),
       builder: (context, now) {
@@ -374,7 +375,8 @@ class _TasksPaneState extends State<TasksPane> {
 
   String _meta(TaskGroup g) {
     final took = spanLabel(g.startedAt, g.live ? 0 : g.endedAt, g.live ? _now : 0);
-    final tail = took == null ? '' : ' · $took';
+    final count = g.live && Tasks.tally(g).total > 1 ? ' · ${Tasks.tallyText([g])}' : '';
+    final tail = took == null ? count : '$count · $took';
     if (g.note != null) return '${Tasks.modeLabel(g.mode)} · ${g.note}$tail';
     final state = g.live
         ? t('running')
@@ -529,6 +531,8 @@ class _TasksPaneState extends State<TasksPane> {
         return reducedMotion(context)
             ? NymGlyph('dot', size: 12, filled: true, color: theme.colorScheme.primary)
             : const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2));
+      case 'say':
+        return NymGlyph('quote', size: 13, color: theme.hintColor);
       case 'done':
         return NymGlyph('check', size: 13, weight: 2.4, color: theme.colorScheme.primary);
       case 'failed':
@@ -561,7 +565,7 @@ class _TasksPaneState extends State<TasksPane> {
     final faint = TextStyle(fontSize: NymType.xs, color: theme.hintColor);
     final color = it.state == 'failed'
         ? Theme.of(context).danger
-        : (it.state == 'pending' || it.state == 'skipped')
+        : (it.state == 'pending' || it.state == 'skipped' || it.say)
             ? theme.hintColor
             : null;
     ChatMessage? message;
@@ -580,7 +584,7 @@ class _TasksPaneState extends State<TasksPane> {
           Semantics(
             button: true,
             selected: current,
-            label: [it.label, Tasks.statusLabel(it.state), if (it.detail.isNotEmpty) it.detail].join(', '),
+            label: [it.label, if (!it.say) Tasks.statusLabel(it.state), if (it.detail.isNotEmpty) it.detail].join(', '),
             excludeSemantics: true,
             child: InkWell(
               key: ValueKey('tasks-item-${it.state}'),
@@ -597,7 +601,7 @@ class _TasksPaneState extends State<TasksPane> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Padding(padding: const EdgeInsets.only(top: 2), child: _mark(context, it.state)),
+                    Padding(padding: const EdgeInsets.only(top: 2), child: _mark(context, it.say ? 'say' : it.state)),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Column(

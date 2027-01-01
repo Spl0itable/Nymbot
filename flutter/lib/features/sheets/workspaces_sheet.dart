@@ -184,11 +184,13 @@ class _WorkspacesSheetState extends State<_WorkspacesSheet> {
             const SizedBox(height: 10),
             TextField(
               controller: _name,
+              textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(labelText: t('Name')),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _body,
+              textCapitalization: TextCapitalization.sentences,
               maxLines: 4,
               minLines: 2,
               scrollPadding: textAreaScrollPadding(context, 2),

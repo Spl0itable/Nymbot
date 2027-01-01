@@ -544,7 +544,8 @@
             await Promise.race([
                 Promise.all([
                     window.NymbotDocs ? window.NymbotDocs.wipe().catch(() => { }) : null,
-                    ui.clearCaches()
+                    ui.clearCaches(),
+                    ui.dropDatabases()
                 ]),
                 new Promise((done) => setTimeout(done, 3000))
             ]);

@@ -2077,6 +2077,38 @@ export async function gitCiStatus(cfg, call, ref) {
   return "This provider does not report CI status.";
 }
 
+export var GIT_CI_WAIT_MAX_S = 240;
+export var GIT_CI_WAIT_LOOSE_MS = 90000;
+export var GIT_CI_POLL_MS = 15000;
+export var GIT_CI_START_MS = 60000;
+
+export function gitCiOpen(text) {
+  var head = str(text);
+  if (/^No (?:CI checks or statuses|pipelines|CI statuses)\b/.test(head)) return "none";
+  return /^CI for '[^'\n]*': (?:still running|pending)\b/.test(head) ||
+    /^CI for '[^'\n]*':\nPipeline #\d+: (?:created|waiting_for_resource|preparing|pending|running|scheduled)\b/.test(head) ? "running" : "";
+}
+
+export async function gitCiWait(cfg, call, ref, seconds, o) {
+  var opts = o || {};
+  var now = opts.now || Date.now;
+  var sleep = opts.sleep || function (ms) { return new Promise(function (done) { setTimeout(done, ms); }); };
+  var from = now();
+  var want = Math.max(0, Math.min(GIT_CI_WAIT_MAX_S, Math.floor(Number(seconds) || 0))) * 1000;
+  var until = Math.min(from + want, Number(opts.until) > 0 ? Number(opts.until) : from + GIT_CI_WAIT_LOOSE_MS);
+  while (true) {
+    var text = await gitCiStatus(cfg, call, ref);
+    var open = gitCiOpen(text);
+    if (!want || !open) return text;
+    var by = open === "none" ? Math.min(until, from + GIT_CI_START_MS) : until;
+    var left = by - now();
+    if (left <= 0 || (typeof opts.stopped === "function" && opts.stopped())) {
+      return text + "\n(Waited " + Math.round((now() - from) / 1000) + " s." + (open === "running" ? " Checks are still running; call ci_status again to keep waiting." : "") + ")";
+    }
+    await sleep(Math.min(GIT_CI_POLL_MS, Math.max(1000, left)));
+  }
+}
+
 export var GIT_JOB_PREFIX = "nymbot/";
 export var GIT_WHEN_DONE_OPTIONS = ["pr", "merge", "leave"];
 export var GIT_WHEN_DONE_DEFAULT = "pr";

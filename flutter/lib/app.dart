@@ -9,6 +9,7 @@ import 'features/gate_screen.dart';
 import 'features/home_screen.dart';
 import 'features/i18n/i18n.dart';
 import 'features/signer_wait.dart';
+import 'features/toast.dart';
 import 'models/workspace.dart';
 import 'services/nostr/signer_links.dart';
 import 'state/app_controller.dart';
@@ -189,7 +190,7 @@ Widget appFrame(BuildContext context, Widget? child, AppSettings settings) {
     ),
     child: Directionality(
       textDirection: I18n.isRtl ? TextDirection.rtl : TextDirection.ltr,
-      child: DuoSheetRailHost(child: child ?? const SizedBox.shrink()),
+      child: ToastHost(child: DuoSheetRailHost(child: child ?? const SizedBox.shrink())),
     ),
   );
 }

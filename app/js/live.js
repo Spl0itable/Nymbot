@@ -167,6 +167,7 @@
         const id = turn && turn.runId;
         if (!sent.has(id)) return;
         sent.delete(id);
+        if (turn.elsewhere) return;
         setTimeout(() => { flushPut(); send({ k: 'end', run: id }); }, END_MS);
     }
 
