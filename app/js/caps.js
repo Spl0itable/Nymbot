@@ -113,7 +113,7 @@
             const lim = this.limits(conv);
             const spent = this.spent(conv, pricing);
             const pro = !!est && est.tier === 'pro';
-            const high = est ? this.satsFor(est.max != null ? est.max : est.high, pro, pricing) : 0;
+            const high = est ? this.satsFor(est.firm != null ? est.firm : est.max != null ? est.max : est.high, pro, pricing) : 0;
             const out = {
                 limits: lim, spent, high, pro,
                 room: lim.total == null ? null : Math.max(0, lim.total - spent),
@@ -173,7 +173,7 @@
 
         askBody(check, est) {
             const pro = check.pro;
-            const credits = est ? (est.max != null ? est.max : est.high) : 0;
+            const credits = est ? (est.firm != null ? est.firm : est.max != null ? est.max : est.high) : 0;
             const estimate = t('{sats} sats ({n} {tier} credits)', {
                 sats: num(Math.ceil(check.high)),
                 n: window.amount ? window.amount(credits, 2) : String(credits),

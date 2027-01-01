@@ -198,6 +198,89 @@ const dartI18n = await readFile(path.join(root, 'flutter/lib/features/i18n/i18n.
 }
 
 {
+  const store = new Map([['nymbot_lang', 'de'], ['nymbot_i18n-mt-fr', '{}'], ['nymbot_other', '1']]);
+  const shelf = new Proxy({}, {
+    get: (_, k) => ({
+      getItem: (x) => (store.has(x) ? store.get(x) : null),
+      setItem: (x, v) => store.set(x, String(v)),
+      removeItem: (x) => store.delete(x),
+    })[k],
+    ownKeys: () => [...store.keys()],
+    getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
+  });
+  const asked = [];
+  const urls = [];
+  const hooks = {};
+  let down = true;
+  let open = 0;
+  let most = 0;
+  let onSend = null;
+  const sandbox = {
+    navigator: { languages: ['en'] }, localStorage: shelf, location: { reload: () => {} },
+    setTimeout: (fn, ms) => setTimeout(fn, ms >= 1000 ? 5 : Math.min(ms, 5)), clearTimeout,
+    CustomEvent: class { },
+    document: { documentElement: {}, body: null, createTreeWalker: () => ({ nextNode: () => null }) },
+    NodeFilter: { SHOW_TEXT: 4, SHOW_ELEMENT: 1, FILTER_ACCEPT: 1, FILTER_REJECT: 2 },
+    Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
+    fetch: async (url, opts) => {
+      urls.push(String(url));
+      if (/index\.json$/.test(url)) return { ok: true, json: async () => [{ code: 'de', name: 'German' }] };
+      if (/catalog\.json$/.test(url)) return { ok: true, json: async () => ({ hash: 'abcdef01' }) };
+      if (/de\.json$/.test(url)) return { ok: true, json: async () => ({ 'Sign in': 'Anmelden' }) };
+      const { texts, target } = JSON.parse(opts.body);
+      open++;
+      most = Math.max(most, open);
+      await new Promise((r) => setTimeout(r, 2));
+      open--;
+      asked.push(...texts);
+      if (onSend) onSend();
+      if (down) return { ok: false, status: 503 };
+      return { ok: true, json: async () => ({ translations: texts.map((x) => (/never/.test(x) ? null : `[${target}] ${x}`)) }) };
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.addEventListener = (k, fn) => { hooks[k] = fn; };
+  sandbox.dispatchEvent = () => true;
+  sandbox.NymbotConfig = { storagePrefix: 'nymbot_' };
+  vm.createContext(sandbox);
+  vm.runInContext(appJs, sandbox);
+  const I18n = sandbox.NymbotI18n;
+  const until = async (fn) => { for (let i = 0; i < 400 && !fn(); i++) await new Promise((r) => setTimeout(r, 5)); return fn(); };
+  await I18n.ready;
+  I18n.translateDom = () => { };
+  ok(I18n.lang === 'de' && I18n.choice === 'de' && I18n.t('Sign in') === 'Anmelden', 'a chosen language loads its pack');
+  ok(urls.filter((u) => /de\.json$/.test(u)).length === 1 && urls.indexOf('/app/i18n/de.json') < 3, 'and asks for it once, alongside the index', urls);
+  ok(!store.has('nymbot_i18n-mt-fr') && store.has('nymbot_other') && store.has('nymbot_lang'), 'the saved lines of other languages are dropped, and nothing else is');
+
+  I18n.t('A probe that comes back');
+  I18n.t('A probe that is never answered');
+  await until(() => asked.length >= 2);
+  down = false;
+  ok(await until(() => I18n.t('A probe that comes back') === '[de] A probe that comes back'), 'a line that failed while the translator was down is asked for again');
+  await new Promise((r) => setTimeout(r, 150));
+  const tries = asked.filter((x) => /never/.test(x)).length;
+  await new Promise((r) => setTimeout(r, 150));
+  ok(tries >= 2 && tries <= 5 && asked.filter((x) => /never/.test(x)).length === tries, 'and one it never answers is given up on', tries);
+
+  const word = (i) => String.fromCharCode(97 + Math.floor(i / 676) % 26, 97 + Math.floor(i / 26) % 26, 97 + i % 26);
+  for (let i = 0; i < 1300; i++) I18n.t(`Batch probe ${word(i)}`);
+  ok(await until(() => I18n.t(`Batch probe ${word(1299)}`).startsWith('[de]')), 'a large set is worked through');
+  ok(most <= 3, 'a few batches at a time', most);
+  hooks.pagehide();
+  const saved = JSON.parse(store.get('nymbot_i18n-mt-de'));
+  ok(saved.v === 'cabcdef01' && Object.keys(saved.m).length <= 1000 && saved.m[`Batch probe ${word(1299)}`], 'the saved lines are capped and keep the newest', Object.keys(saved.m).length);
+
+  const before = asked.length;
+  down = true;
+  I18n.t('A probe asked for while offline');
+  await until(() => asked.length > before);
+  await new Promise((r) => setTimeout(r, 200));
+  down = false;
+  hooks.online();
+  ok(await until(() => I18n.t('A probe asked for while offline').startsWith('[de]')), 'coming back online asks again');
+}
+
+{
   // The Dart side cannot be executed here, so what is pinned is the agreement
   // the two runtimes have to keep: the same placeholder syntax and the same
   // right-to-left set. A pack is shared between them; a rule that is not would

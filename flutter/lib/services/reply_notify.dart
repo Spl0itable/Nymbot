@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../core/utils/cut_text.dart';
 import '../core/utils/jitter.dart';
 import '../features/i18n/i18n.dart';
 import '../models/workspace.dart';
@@ -219,7 +220,7 @@ class ReplyNotify with WidgetsBindingObserver {
 
   static const textMax = 80;
 
-  static String _cap(String s) => s.length > textMax ? s.substring(0, textMax) : s;
+  static String _cap(String s) => cutText(s, textMax);
 
   static Map<String, String> kindTexts(String kind) {
     final all = <String, Map<String, String>>{

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/utils/cut_text.dart';
 import '../services/free_tier.dart';
 import '../services/media_cache.dart';
 import '../services/skills.dart';
@@ -135,11 +136,6 @@ class Store {
     await _watched(_prefs.setString('appSettings', jsonEncode(next)));
   }
 
-  Future<void> resetSettings() async {
-    await _markSettings(AppSettings().toJson());
-    await _prefs.remove('appSettings');
-  }
-
   static const String settingsDirtyKey = 'sync_settings_dirty';
 
   Map<String, dynamic> modelPick() {
@@ -208,7 +204,7 @@ class Store {
       GitRepo.decodeList(await vault.read('repos'));
 
   Future<void> saveRepos(List<GitRepo> list) => _watched(
-      vault.write('repos', GitRepo.encodeList(list.take(40).toList())));
+      vault.write('repos', GitRepo.encodeList(list.take(500).toList())));
 
   List<Skill> _skills = const [];
 
@@ -243,7 +239,7 @@ class Store {
       _watched(vault.write('nwc', jsonEncode(row)));
 
   Future<void> saveConnectors(List<McpConnector> list) => _watched(vault.write(
-      'connectors', McpConnector.encodeList(list.take(40).toList())));
+      'connectors', McpConnector.encodeList(list.take(200).toList())));
 
   Future<GitRepo?> repo(String id) async {
     for (final r in await repos()) {
@@ -266,7 +262,7 @@ class Store {
   }
 
   Future<void> savePersonas(List<Persona> list) => _watched(
-      _prefs.setString('personas', Persona.encodeList(list.take(60).toList())));
+      _prefs.setString('personas', Persona.encodeList(list.take(500).toList())));
 
   List<Bot> bots() => Bot.decodeList(_prefs.getString('bots'));
 
@@ -279,13 +275,13 @@ class Store {
   }
 
   Future<void> saveBots(List<Bot> list) => _watched(
-      _prefs.setString('bots', Bot.encodeList(list.take(60).toList())));
+      _prefs.setString('bots', Bot.encodeList(list.take(200).toList())));
 
   List<Schedule> schedules() =>
       Schedule.decodeList(_prefs.getString('schedules'));
 
   Future<void> saveSchedules(List<Schedule> list) => _watched(_prefs.setString(
-      'schedules', Schedule.encodeList(list.take(40).toList())));
+      'schedules', Schedule.encodeList(list.take(200).toList())));
 
   List<Workspace> workspaces() =>
       Workspace.decodeList(_prefs.getString('workspaces'));
@@ -299,7 +295,7 @@ class Store {
   }
 
   Future<void> saveWorkspaces(List<Workspace> list) => _watched(_prefs.setString(
-      'workspaces', Workspace.encodeList(list.take(40).toList())));
+      'workspaces', Workspace.encodeList(list.take(200).toList())));
 
   /// Newest first.
   List<Memory> memories() => Memory.decodeList(_prefs.getString('memories'));
@@ -310,9 +306,7 @@ class Store {
   /// Adds or replaces one entry, deduplicating repeated facts.
   Future<Memory?> saveMemory(Memory entry) async {
     entry.text = entry.text.trim();
-    if (entry.text.length > Memory.textCap) {
-      entry.text = entry.text.substring(0, Memory.textCap);
-    }
+    entry.text = cutText(entry.text, Memory.textCap);
     if (entry.text.isEmpty) return null;
     entry.updatedAt = DateTime.now();
     final list = memories();
@@ -344,12 +338,12 @@ class Store {
   }
 
   Future<void> savePrompts(List<SavedPrompt> list) => _watched(
-      _prefs.setString('prompts', SavedPrompt.encodeList(list.take(200).toList())));
+      _prefs.setString('prompts', SavedPrompt.encodeList(list.take(500).toList())));
 
   List<ChatFolder> folders() => ChatFolder.decodeList(_prefs.getString('folders'));
 
   Future<void> saveFolders(List<ChatFolder> list) => _watched(
-      _prefs.setString('folders', ChatFolder.encodeList(list.take(100).toList())));
+      _prefs.setString('folders', ChatFolder.encodeList(list.take(500).toList())));
 
   static const anonChatsKey = 'nymbot_anon_chats';
   Map<String, String> _anonChats = {};
@@ -738,32 +732,39 @@ class Store {
     await _prefs.setInt('usageReplies', u.replies + 1);
   }
 
+  static final _escaped = RegExp(r'["\\\x00-\x1f]');
+
   List<({Conversation conv, ChatMessage? message, String excerpt})> searchAll(
     String term, {
     bool includeArchived = false,
+    int limit = 300,
   }) {
     final needle = term.toLowerCase().trim();
     if (needle.isEmpty) return const [];
+    final asStored = !_escaped.hasMatch(needle);
     final out = <({Conversation conv, ChatMessage? message, String excerpt})>[];
     for (final conv in conversations()) {
       if (!includeArchived && conv.archived) continue;
       if (conv.title.toLowerCase().contains(needle)) {
         out.add((conv: conv, message: null, excerpt: conv.title));
       }
+      if (out.length >= limit) return out;
+      if (asStored && !isGhost(conv.id)) {
+        final raw = _prefs.getString('msgs_${conv.id}');
+        if (raw == null || !raw.toLowerCase().contains(needle)) continue;
+      }
       for (final m in messages(conv.id)) {
         final text = shownContent(m);
         final at = text.toLowerCase().indexOf(needle);
         if (at == -1) continue;
-        final from = at - 40 < 0 ? 0 : at - 40;
-        final to = at + needle.length + 80 > text.length
-            ? text.length
-            : at + needle.length + 80;
+        final from = cutPoint(text, at - 40);
+        final to = cutPoint(text, at + needle.length + 80);
         out.add((
           conv: conv,
           message: m,
           excerpt: '${from > 0 ? '…' : ''}${text.substring(from, to).trim()}',
         ));
-        if (out.length > 300) return out;
+        if (out.length >= limit) return out;
       }
     }
     return out;

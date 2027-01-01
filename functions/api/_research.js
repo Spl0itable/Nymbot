@@ -125,6 +125,7 @@ function stepCost(messages, maxTokens, extraChars) {
 export function researchFloor(model) {
   const L = RESEARCH_LIMITS;
   const state = freshState("x".repeat(L.questionChars), "x".repeat(L.historyChars));
+  state.language = "Chinese (Traditional)";
   const plan = stepCost(planMessages(state), L.planTokens);
   const report = stepCost(reportMessages(state), reportOut(model), SUBS_CHARS);
   return { calls: 2, in: plan.in + report.in, out: plan.out + report.out };
@@ -250,6 +251,10 @@ const NOTE_PROMPT = "You are in the middle of deep web research. Read the new ma
 
 export const RESEARCH_REPORT_PROMPT = "Write the final research report for the user from the notes and numbered sources below. Structure it in Markdown: a title as a level-one heading, a short summary paragraph under a bold 'Summary' label, then sections with level-two headings covering the sub-questions, and finish with a level-two section titled 'Limits of this research' of two to four sentences saying what could not be established, where sources disagreed or were thin, and how recent the material is. Be thorough and specific. Cite claims with the source numbers in square brackets, like [3] or [2][5], using only the numbers listed below, and never invent a source, a URL or a quotation. Do not add a list of sources or references at the end: the app shows them. If no sources were found, say plainly that the web searches turned up nothing usable, answer only as far as general knowledge allows, and cite nothing. Write in the same language as the question." + RESEARCH_UNTRUSTED_NOTE;
 
+export function researchLanguageNote(language) {
+  return language ? " If the question's language is unclear, write in " + language + ", the language the user has set the app to." : "";
+}
+
 function planMessages(state) {
   const ctx = state.history ? "Earlier in this conversation:\n" + state.history + "\n\n" : "";
   return [
@@ -271,7 +276,7 @@ function noteMessages(state, material) {
 
 function reportMessages(state) {
   return [
-    { role: "system", content: RESEARCH_REPORT_PROMPT },
+    { role: "system", content: RESEARCH_REPORT_PROMPT + researchLanguageNote(state.language) },
     { role: "user", content: "Question: " + state.question +
       (state.subs.length ? "\n\nSub-questions:\n" + state.subs.map((s) => "- " + s).join("\n") : "") +
       "\n\nResearch notes:\n" + researchUntrusted("NOTES from web research", notesBlock(state)) +
@@ -302,7 +307,7 @@ export function renumberCitations(text, sources, maxSources) {
 }
 
 export function stripReferenceList(text) {
-  return String(text || "").replace(/\n#{1,3}\s*(?:sources|references|bibliography)\s*\n[\s\S]*$/i, "").trimEnd();
+  return String(text || "").replace(/\n#{1,3}[ \t]*(?:sources|references|bibliography)[ \t]*\n[\s\S]*?(?=\n#{1,3}[ \t]|$)/gi, "").trimEnd();
 }
 
 export function publicSource(s) {
@@ -340,6 +345,7 @@ export async function runResearch(deps, input) {
   const started = now();
   const resumed = !!(input && input.state);
   const state = resumed ? input.state : freshState(input.question, input.history);
+  if (input && input.language) state.language = String(input.language);
   if (!resumed && input && Array.isArray(input.queries)) {
     const seeded = queryList(input.queries, 4);
     if (seeded.length) {

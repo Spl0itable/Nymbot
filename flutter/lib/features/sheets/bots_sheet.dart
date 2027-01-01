@@ -400,6 +400,8 @@ class _ShareBot extends StatefulWidget {
 }
 
 class _ShareBotState extends State<_ShareBot> {
+  static const _qrMax = 2953;
+
   String _status = '';
   bool _busy = false;
 
@@ -458,11 +460,21 @@ class _ShareBotState extends State<_ShareBot> {
               child: Container(
                 padding: const EdgeInsets.all(8),
                 color: Colors.white,
-                child: QrImageView(
-                  data: link,
-                  size: 220,
-                  backgroundColor: Colors.white,
-                ),
+                child: link.length > _qrMax
+                    ? SizedBox(
+                        width: 220,
+                        child: Text(
+                          t('That bot is too big for a QR code — send the link instead.'),
+                          key: const ValueKey('bot-qr-too-big'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: NymType.sm, color: Colors.black87),
+                        ),
+                      )
+                    : QrImageView(
+                        data: link,
+                        size: 220,
+                        backgroundColor: Colors.white,
+                      ),
               ),
             ),
             const SizedBox(height: 10),

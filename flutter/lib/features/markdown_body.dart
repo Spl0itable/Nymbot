@@ -21,6 +21,7 @@ import '../app.dart';
 import '../config.dart';
 import '../core/theme/theme.dart';
 import '../core/utils/safe_url.dart';
+import '../core/utils/tex_text.dart';
 import '../services/bot_files.dart';
 import '../services/media_cache.dart';
 import '../services/sandbox_host.dart';
@@ -62,9 +63,11 @@ class MarkdownBody extends StatefulWidget {
     this.media,
     this.runnable = false,
     this.lineNumbers = false,
+    this.item = false,
   });
 
   final bool lineNumbers;
+  final bool item;
 
   final String source;
   final bool runnable;
@@ -73,7 +76,10 @@ class MarkdownBody extends StatefulWidget {
   final bool monospace;
 
   static final _bullet = RegExp(r'^(\s*)([-*+]|\d+[.)])\s+');
-  static final _fence = RegExp(r'^\s*(```|~~~)(.*)$');
+  static final _fence = RegExp(r'^\s*(`{3,}|~{3,})(.*)$');
+  static final _mathOpen = RegExp(r'^\s*(\$\$|\\\[)\s*(.*)$');
+  static final _listLine = RegExp(r'^(\s*)([-*+]|\d+[.)])\s+(.*)$');
+  static final _lead = RegExp(r'^\s*');
   static final _fenceInfo = RegExp(r'^[\w+#.-]*$');
   static final _fenceLead = RegExp(r'^([A-Za-z][\w+#.-]{0,15})\s+(.+)$');
   static const _fenceLangs = {
@@ -169,7 +175,7 @@ class MarkdownBody extends StatefulWidget {
     var i = 0;
 
     void gap() {
-      if (blocks.isNotEmpty) blocks.add(const SizedBox(height: 10));
+      if (blocks.isNotEmpty) blocks.add(SizedBox(height: item ? 4 : 10));
     }
 
     while (i < lines.length) {
@@ -178,7 +184,7 @@ class MarkdownBody extends StatefulWidget {
       final fence = _fence.firstMatch(line);
       if (fence != null) {
         final mark = fence.group(1)!;
-        final endRe = RegExp('^(.*?)\\s*${RegExp.escape(mark)}\\s*\$');
+        final endRe = RegExp('^(.*?)\\s*${RegExp.escape(mark)}${mark[0]}*\\s*\$');
         var rest = fence.group(2) ?? '';
         var lang = '';
         final body = <String>[];
@@ -232,10 +238,7 @@ class MarkdownBody extends StatefulWidget {
         continue;
       }
 
-      if (line.trimLeft().startsWith('|') &&
-          i + 1 < lines.length &&
-          _divider.hasMatch(lines[i + 1]) &&
-          lines[i + 1].contains('-')) {
+      if (_tableAt(lines, i)) {
         final head = _row(line);
         final align = _row(lines[i + 1]).map(_alignOf).toList();
         final rows = <List<String>>[];
@@ -299,31 +302,11 @@ class MarkdownBody extends StatefulWidget {
       }
 
       if (_bullet.hasMatch(line)) {
-        final start = i;
-        final items = <_ListItem>[];
-        final baseIndent = RegExp(r'^\s*').firstMatch(line)!.group(0)!.length;
-        while (i < lines.length) {
-          final m = _bullet.firstMatch(lines[i]);
-          if (m == null) break;
-          final indent = m.group(1)!.length;
-          if (indent < baseIndent) break;
-          final ordered = RegExp(r'^\d').hasMatch(m.group(2)!);
-          items.add(_ListItem(
-            text: lines[i].substring(m.group(0)!.length),
-            ordered: ordered,
-            depth: ((indent - baseIndent) / 2).floor(),
-          ));
-          i++;
-        }
-        if (i == start) {
-          i++;
-          continue;
-        }
+        final list = _list(lines, i);
+        i = list.next;
         gap();
-        var counter = 0;
-        for (final item in items) {
-          if (item.ordered && item.depth == 0) counter++;
-          blocks.add(_Bullet(item: item, index: counter, parent: this));
+        for (final item in list.items) {
+          blocks.add(_Bullet(item: item, parent: this));
         }
         continue;
       }
@@ -333,21 +316,51 @@ class MarkdownBody extends StatefulWidget {
         continue;
       }
 
+      final opener = _mathOpen.firstMatch(line);
+      if (opener != null) {
+        final closer = opener.group(1) == r'$$' ? r'$$' : r'\]';
+        final body = <String>[];
+        var rest = opener.group(2)!;
+        var j = i;
+        var closed = false;
+        while (true) {
+          final end = rest.indexOf(closer);
+          if (end != -1) {
+            closed = rest.substring(end + closer.length).trim().isEmpty;
+            body.add(rest.substring(0, end));
+            break;
+          }
+          body.add(rest);
+          j++;
+          if (j >= lines.length || j - i > 60) break;
+          rest = lines[j];
+        }
+        final tex = body.join('\n').trim();
+        if (closed && tex.isNotEmpty) {
+          gap();
+          blocks.add(_Formula(texToText(tex)));
+          i = j + 1;
+          continue;
+        }
+      }
+
       final para = <String>[];
       while (i < lines.length &&
           lines[i].trim().isNotEmpty &&
           !_fence.hasMatch(lines[i]) &&
           !_heading.hasMatch(lines[i]) &&
           !_quote.hasMatch(lines[i]) &&
-          !_bullet.hasMatch(lines[i])) {
+          !_bullet.hasMatch(lines[i]) &&
+          !_tableAt(lines, i)) {
         para.add(lines[i++]);
       }
+      if (para.isEmpty) para.add(lines[i++]);
       final text = para.join('\n');
       gap();
       final bare = text.trim();
-      final linked = _bareUrl.hasMatch(bare);
+      final linked = !item && _bareUrl.hasMatch(bare);
       final unlabelled = linked && !_anyExt.hasMatch(bare);
-      final files = BotFile.paragraph(bare);
+      final files = item ? null : BotFile.paragraph(bare);
       if (files != null) {
         blocks.add(FileCards(files: files));
       } else if (linked &&
@@ -369,10 +382,85 @@ class MarkdownBody extends StatefulWidget {
 
   static List<String> _row(String line) => line
       .replaceFirst(RegExp(r'^\s*\|'), '')
-      .replaceFirst(RegExp(r'\|\s*$'), '')
-      .split('|')
-      .map((c) => c.trim())
+      .replaceFirst(RegExp(r'(?<!\\)\|\s*$'), '')
+      .split(RegExp(r'(?<!\\)\|'))
+      .map((c) => c.trim().replaceAll(r'\|', '|'))
       .toList();
+
+  static bool _standsAlone(String text) =>
+      _fence.hasMatch(text) ||
+      _heading.hasMatch(text) ||
+      _quote.hasMatch(text) ||
+      _bullet.hasMatch(text) ||
+      _mathOpen.hasMatch(text);
+
+  static int _indent(String line) => _lead.firstMatch(line)!.end;
+
+  static bool _shutsFence(String line, String mark) {
+    final text = line.trim();
+    return text.startsWith(mark) && text.replaceAll(mark[0], '').isEmpty;
+  }
+
+  static bool _tableAt(List<String> lines, int i) {
+    final line = lines[i];
+    if (!line.contains('|') || i + 1 >= lines.length) return false;
+    final next = lines[i + 1];
+    if (!next.contains('-') || !_divider.hasMatch(next)) return false;
+    if (line.trimLeft().startsWith('|')) return true;
+    return next.contains('|') && !_bullet.hasMatch(line) && _row(line).length == _row(next).length;
+  }
+
+  static ({List<_ListItem> items, int next}) _list(List<String> lines, int start) {
+    final items = <_ListItem>[];
+    final base = _indent(lines[start]);
+    final ordered = _startsWithDigit(lines[start].trimLeft());
+    var i = start;
+    var number = 1;
+    while (i < lines.length) {
+      final m = _listLine.firstMatch(lines[i]);
+      if (m == null || m.group(1)!.length != base || _startsWithDigit(m.group(2)!) != ordered) break;
+      final mark = m.group(2)!;
+      if (items.isEmpty && ordered) number = int.tryParse(mark.substring(0, mark.length - 1)) ?? 1;
+      final inset = base + mark.length + 1;
+      final body = <String>[m.group(3)!];
+      var fence = _fence.firstMatch(body.first)?.group(1);
+      i++;
+      while (i < lines.length) {
+        final cur = lines[i];
+        final depth = _indent(cur);
+        if (fence != null) {
+          body.add(cur.substring(depth < inset ? depth : inset));
+          i++;
+          if (_shutsFence(cur, fence)) fence = null;
+          continue;
+        }
+        if (cur.trim().isEmpty) {
+          var j = i;
+          while (j < lines.length && lines[j].trim().isEmpty) {
+            j++;
+          }
+          if (j >= lines.length || _indent(lines[j]) <= base) break;
+          body.add('');
+          i = j;
+          continue;
+        }
+        if (depth <= base) break;
+        fence = _fence.firstMatch(cur)?.group(1);
+        body.add(cur.substring(depth < inset ? depth : inset));
+        i++;
+      }
+      items.add(_ListItem(text: body.join('\n'), number: ordered ? number++ : null));
+      var j = i;
+      while (j < lines.length && lines[j].trim().isEmpty) {
+        j++;
+      }
+      if (j > i && j < lines.length && _bullet.hasMatch(lines[j])) i = j;
+    }
+    return (items: items, next: i);
+  }
+
+  static bool _startsWithDigit(String s) =>
+      s.isNotEmpty && s.codeUnitAt(0) >= 48 && s.codeUnitAt(0) <= 57;
 
   static TextAlign _alignOf(String cell) {
     if (cell.startsWith(':') && cell.endsWith(':')) return TextAlign.center;
@@ -397,12 +485,23 @@ class MarkdownBody extends StatefulWidget {
     r'|\[(https?://[^\s\[\]]+)\](?!\()'
     r'|<(https?://[^\s<>]+)>'
     r'|(\*\*\*)([^*\n]+)\*\*\*'
-    r'|(\*\*)([^*\n]+)\*\*'
-    r'|(?<!\*)\*([^*\n]+)\*(?!\*)'
-    r'|~~([^~\n]+)~~'
-    r'|==([^=\n]+)=='
-    '|(https?://[^\\s<>"、。〈-】！（），．：；？‘’“”«»…]+)',
+    r'|(\*\*)(?![\s*])((?:[^*\n]|\*(?![\s*])[^*\n]*[^*\s]\*|\*(?=\s))+)(?<!\s)\*\*'
+    r'|(?<![*\w])\*(?![\s*])([^*\n]+)(?<!\s)\*(?![*\w])'
+    r'|~~(?!\s)([^~\n]+)(?<!\s)~~'
+    r'|(?<![=!<>])==(?![\s=])([^=\n]+)(?<!\s)==(?!=)'
+    '|(https?://[^\\s<>"、。〈-】！（），．：；？‘’“”«»…]+)'
+    r'|(?<![_\p{L}\p{N}])__([^_\n]+)__(?![_\p{L}\p{N}])'
+    r'|(?<![_\p{L}\p{N}])_([^_\n]+)_(?![_\p{L}\p{N}])'
+    r'|\$\$([^$\n]{1,2000})\$\$'
+    r'|\\\[([^\n]{1,2000}?)\\\]'
+    r'|\\\(([^\n]{1,1000}?)\\\)'
+    r'|(?<![\\$\w])\$(?!\s)([^$\n]{1,200})(?<!\s)\$(?![\w$])'
+    r'|\^\(([^)\n]+)\)'
+    r'|\[\^(\d+)\]',
+    unicode: true,
   );
+
+  static final _priceRange = RegExp(r'^[\d.,]+\s*(?:and|or|to|vs\.?|[-–/,+])\s*$', caseSensitive: false);
 
   static final _httpLink = RegExp(r'^https?://.', caseSensitive: false);
 
@@ -471,6 +570,16 @@ class MarkdownBody extends StatefulWidget {
             add(link, st);
           }
           add(url.substring(link.length), st);
+        } else if (m.group(17) != null) {
+          walk(m.group(17)!, st.styled(bold: true), label);
+        } else if (m.group(18) != null) {
+          walk(m.group(18)!, st.styled(italic: true), label);
+        } else if (m.group(22) case final body? when _priceRange.hasMatch(body)) {
+          add(m.group(0)!, st);
+        } else if ((m.group(19) ?? m.group(20) ?? m.group(21) ?? m.group(22)) case final body?) {
+          add(texToText(body), st);
+        } else if ((m.group(23) ?? m.group(24)) case final body?) {
+          add(body, st.styled(raised: true));
         }
       }
       if (at < s.length) add(s.substring(at), st);
@@ -524,6 +633,12 @@ class MarkdownBody extends StatefulWidget {
           backgroundColor: theme.dividerColor,
         );
       }
+      if (s.raised) {
+        style = style.copyWith(
+          fontSize: (style.fontSize ?? 14) * 0.72,
+          fontFeatures: const [FontFeature.superscripts()],
+        );
+      }
       if (s.bold) style = style.copyWith(fontWeight: FontWeight.bold);
       if (s.italic) style = style.copyWith(fontStyle: FontStyle.italic);
       if (s.mark) style = style.copyWith(backgroundColor: Theme.of(context).nym.markBg);
@@ -575,6 +690,7 @@ class _MarkdownBodyState extends State<MarkdownBody> {
       w.media,
       w.runnable,
       w.lineNumbers,
+      w.item,
       Theme.of(context),
       text.style,
       text.textAlign,
@@ -591,28 +707,40 @@ class _MarkdownBodyState extends State<MarkdownBody> {
   }
 }
 
-class _ListItem {
-  const _ListItem({required this.text, required this.ordered, required this.depth});
+class _Formula extends StatelessWidget {
+  const _Formula(this.text);
 
   final String text;
-  final bool ordered;
-  final int depth;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 12),
+        child: ScrollIfWide(child: Text(text, softWrap: false)),
+      );
+}
+
+class _ListItem {
+  const _ListItem({required this.text, this.number});
+
+  final String text;
+  final int? number;
 }
 
 class _Bullet extends StatelessWidget {
-  const _Bullet({required this.item, required this.index, required this.parent});
+  const _Bullet({required this.item, required this.parent});
 
   final _ListItem item;
-  final int index;
   final MarkdownBody parent;
 
-  static final _task = RegExp(r'^\[([ xX])\]\s+(.*)$');
+  static final _task = RegExp(r'^\[([ xX])\]\s+');
 
   @override
   Widget build(BuildContext context) {
     final task = _task.firstMatch(item.text);
+    final text = task == null ? item.text : item.text.substring(task.end);
+    final number = item.number;
     return Padding(
-      padding: EdgeInsets.only(left: 4 + item.depth * 16.0, bottom: 2),
+      padding: const EdgeInsets.only(left: 4, bottom: 2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -628,9 +756,22 @@ class _Bullet extends StatelessWidget {
               ),
             )
           else
-            SizedBox(width: 22, child: Text(item.ordered ? '$index.' : '•')),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 22),
+              child: Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Text(number == null ? '•' : '$number.'),
+              ),
+            ),
           Expanded(
-            child: parent._inline(context, task != null ? task.group(2)! : item.text),
+            child: text.contains('\n') || MarkdownBody._standsAlone(text)
+                ? MarkdownBody(text,
+                    wrapCode: parent.wrapCode,
+                    monospace: parent.monospace,
+                    runnable: parent.runnable,
+                    lineNumbers: parent.lineNumbers,
+                    item: true)
+                : parent._inline(context, text),
           ),
         ],
       ),
@@ -737,7 +878,11 @@ class _Callout extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          MarkdownBody(body, wrapCode: parent.wrapCode, monospace: parent.monospace, runnable: parent.runnable),
+          MarkdownBody(body,
+              wrapCode: parent.wrapCode,
+              monospace: parent.monospace,
+              runnable: parent.runnable,
+              lineNumbers: parent.lineNumbers),
         ],
       ),
     );
@@ -759,7 +904,11 @@ class _Quote extends StatelessWidget {
           left: BorderSide(color: Theme.of(context).colorScheme.primary, width: 2),
         ),
       ),
-      child: MarkdownBody(text, wrapCode: parent.wrapCode, monospace: parent.monospace, runnable: parent.runnable),
+      child: MarkdownBody(text,
+          wrapCode: parent.wrapCode,
+          monospace: parent.monospace,
+          runnable: parent.runnable,
+          lineNumbers: parent.lineNumbers),
     );
   }
 }
@@ -1154,6 +1303,7 @@ class MdSegment {
     this.italic = false,
     this.strike = false,
     this.mark = false,
+    this.raised = false,
   });
 
   final String text;
@@ -1165,21 +1315,23 @@ class MdSegment {
   final bool italic;
   final bool strike;
   final bool mark;
+  final bool raised;
 
   MdSegment withText(String value) => MdSegment(value,
       href: href, link: link, image: image, code: code, bold: bold,
-      italic: italic, strike: strike, mark: mark);
+      italic: italic, strike: strike, mark: mark, raised: raised);
 
   MdSegment styled({bool code = false, bool bold = false, bool italic = false,
-          bool strike = false, bool mark = false}) =>
+          bool strike = false, bool mark = false, bool raised = false}) =>
       MdSegment(text,
           href: href, link: link, image: image, code: this.code || code,
           bold: this.bold || bold, italic: this.italic || italic,
-          strike: this.strike || strike, mark: this.mark || mark);
+          strike: this.strike || strike, mark: this.mark || mark,
+          raised: this.raised || raised);
 
   MdSegment linked(String target, int id) => MdSegment(text,
       href: target, link: id, code: code, bold: bold, italic: italic,
-      strike: strike, mark: mark);
+      strike: strike, mark: mark, raised: raised);
 }
 
 final RegExp _rxLinkHost = RegExp(

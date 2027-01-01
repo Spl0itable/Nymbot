@@ -830,7 +830,8 @@
                 model: model && model.key ? String(model.key) : '',
                 tier: model && model.key ? 'pro' : 'standard',
                 ask: !!(model && model.key),
-                runChanges: entry.runChanges === true
+                runChanges: entry.runChanges === true,
+                lang: window.NymbotI18n.choice
             });
         },
 
@@ -1015,7 +1016,7 @@
             if (!conv && entry && entry.convId) conv = S.conversation(entry.convId);
             if (conv && conv.anon) conv = null;
             if (!conv) {
-                const patch = { title: (entry && entry.title) || t('Scheduled prompt'), anon: false };
+                const patch = { title: (entry && entry.title) || t('Scheduled prompt'), anon: false, workspaceId: null };
                 if (thread && !S.conversations().some(c => c.rootId === thread)) patch.rootId = thread;
                 conv = ui.newConversation(patch);
             }

@@ -375,7 +375,7 @@ function chanLegHooks(env, botSk, u, run, pq, ctl) {
 
 function snapshotTo(ledger, ref) {
   if (!ref.c || !ledger) return;
-  var body = JSON.stringify({ draft: ref.draft, seq: ref.seq, plan: ref.plan, steps: ref.steps.slice(-CHAN_STEPS_MAX) });
+  var body = JSON.stringify({ draft: ref.draft, seq: ref.seq, plan: ref.plan, steps: ref.steps.slice(-CHAN_STEPS_MAX), n: ref.stepN || ref.steps.length });
   var blob = chanCipher(ref.c, ref.run, ref.u, "s2c").seal(body);
   if (!blob) return;
   try {
@@ -505,6 +505,7 @@ function legHooksOf(x) {
         fanout(ref, TYPES.PLAN, { run: ref.run, plan: step.items });
       } else {
         ref.steps.push(step);
+        ref.stepN = (ref.stepN || 0) + 1;
         if (ref.steps.length > CHAN_STEPS_MAX) ref.steps.shift();
         fanout(ref, TYPES.STEP, { run: ref.run, step: step });
       }
@@ -1175,9 +1176,11 @@ function chanSocket(o) {
         var planText = JSON.stringify(snap.plan || null);
         if (snap.plan && planText !== seenPlan) { seenPlan = planText; out(ch, TYPES.PLAN, { run: run, plan: snap.plan }); }
         var steps = Array.isArray(snap.steps) ? snap.steps : [];
-        if (seenSteps < 0) seenSteps = Math.max(0, steps.length - 1);
-        for (var i = Math.min(seenSteps, steps.length); i < steps.length; i++) out(ch, TYPES.STEP, { run: run, step: steps[i] });
-        seenSteps = steps.length;
+        var total = Math.max(steps.length, Math.floor(Number(snap.n)) || 0);
+        if (seenSteps < 0) seenSteps = Math.max(0, total - 1);
+        if (total < seenSteps) seenSteps = 0;
+        for (var i = Math.max(0, steps.length - (total - seenSteps)); i < steps.length; i++) out(ch, TYPES.STEP, { run: run, step: steps[i] });
+        seenSteps = total;
         if (Number(snap.seq) > seenSeq) { seenSeq = Number(snap.seq); out(ch, TYPES.DRAFT, { run: run, seq: snap.seq, text: snap.draft }); }
       }
       var row = await chanRunGet(env, ch.u, run);

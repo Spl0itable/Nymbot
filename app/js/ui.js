@@ -247,7 +247,7 @@
             if (!Identity.restore()) {
                 $('gate').hidden = false;
                 this.showDeletedNotice();
-                if (window.nostr) $('gateExtension').hidden = false;
+                this.watchExtension();
                 $('gateGoogleRow').hidden = !KB.enabled;
                 $('gateAppleRow').hidden = !KB.apple.enabled;
                 $('gatePasskeyRow').hidden = !KB.passkey.available();
@@ -603,7 +603,11 @@
                     if (this.conv && !set.has('chat-' + this.conv.id)) this.renderMessages();
                 }
             }
-            if (set.has('chats')) this.renderList();
+            if (set.has('favouriteModels')) this.favourites = Store.read('favouriteModels', []) || [];
+            if (set.has('chats')) {
+                this.takeStored();
+                this.renderList();
+            }
             if (set.has('jobs') && Background) Background.pickUp(this);
             if (this.conv && set.has('chat-' + this.conv.id)) {
                 this.renderMessages({ keep: true });
@@ -782,12 +786,16 @@
                 const folder = (Store.folders().find(f => f.id === conv.folderId) || {}).name;
                 return folder || t('No folder');
             }
-            const day = 24 * 3600 * 1000;
-            const age = Date.now() - (conv.updatedAt || 0);
-            if (age < day) return t('Today');
-            if (age < 2 * day) return t('Yesterday');
-            if (age < 7 * day) return t('This week');
-            if (age < 30 * day) return t('This month');
+            const since = (days) => {
+                const d = new Date();
+                d.setHours(0, 0, 0, 0);
+                d.setDate(d.getDate() - days);
+                return (conv.updatedAt || 0) >= d.getTime();
+            };
+            if (since(0)) return t('Today');
+            if (since(1)) return t('Yesterday');
+            if (since(6)) return t('This week');
+            if (since(29)) return t('This month');
             return t('Older');
         },
 
@@ -1007,12 +1015,21 @@
                     this.open(Store.conversations().filter(c => !c.archived)[0] || this.newConversation());
                     return;
                 }
+                this.takeStored();
                 this.renderList();
             }
             if (seen.has('chat') && !this.turnsIn(this.conv.id).length && !this.dialogOpen()) {
                 this.renderMessages({ keep: true });
             }
             if (seen.has('settings') || seen.has('chats')) this.refreshToolbar();
+        },
+
+        takeStored() {
+            const now = this.conv && !Store.isGhost(this.conv.id) ? Store.conversation(this.conv.id) : null;
+            if (!now) return;
+            const was = this.conv;
+            this.conv = now;
+            if (!now.support && now.title !== was.title) titled(now.title, t('New chat'));
         },
 
         firstShown(msgs) {
@@ -1070,15 +1087,15 @@
         dayLabel(ts) {
             const d = new Date(ts || Date.now());
             const today = new Date();
-            const yesterday = new Date(today.getTime() - 86400000);
+            const yesterday = new Date();
+            yesterday.setDate(today.getDate() - 1);
             if (d.toDateString() === today.toDateString()) return t('Today');
             if (d.toDateString() === yesterday.toDateString()) return t('Yesterday');
-            return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+            return window.NymbotI18n.when(d, { year: 'numeric', month: 'short', day: 'numeric' });
         },
 
         timeLabel(ts) {
-            return new Date(ts || Date.now())
-                .toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+            return window.NymbotI18n.when(ts || Date.now(), { hour: '2-digit', minute: '2-digit' });
         },
 
         emptyState() {
@@ -1363,7 +1380,7 @@
             }
             if (!text.parentNode) body.appendChild(text);
             if (m.role === 'self' && Number(m.cut) > 0) {
-                body.appendChild(el('div', 'msg-cut', t('Shortened on this device. The full {kb} KB message is on the device that sent it, and Nymbot received all of it.', { kb: Math.max(1, Math.round(Number(m.cut) / 1024)).toLocaleString() })));
+                body.appendChild(el('div', 'msg-cut', t('Shortened on this device. The full {kb} KB message is on the device that sent it, and Nymbot received all of it.', { kb: window.NymbotI18n.count(Math.max(1, Math.round(Number(m.cut) / 1024))) })));
             }
             if (m.role === 'bot' && !m.support && window.NymbotRunner) window.NymbotRunner.decorate(text);
             if (m.docs && window.NymbotDocs) {
@@ -1989,7 +2006,7 @@
                 if (turn.ownLeg) turn.ownLeg = false;
                 else turn.continued = (turn.continued || 0) + spent;
                 this.creditBalance(next.pro,
-                    next.balanceCredits != null ? next.balanceCredits : next.balance);
+                    next.balanceCredits != null ? next.balanceCredits : next.balance, conv);
                 return;
             }
             if (turn.lastReplyId) Store.patchMessage(convId, turn.lastReplyId, { resume: undefined });
@@ -2035,7 +2052,7 @@
             if (turn.ownLeg) turn.ownLeg = false;
             else turn.continued = (turn.continued || 0) + (legSpent || 0);
             this.creditBalance(next.pro,
-                next.balanceCredits != null ? next.balanceCredits : next.balance);
+                next.balanceCredits != null ? next.balanceCredits : next.balance, conv);
             return more;
         },
 
@@ -2578,7 +2595,7 @@
                 .sort((a, b) => Number(a.context) - Number(b.context))[0] || null;
             const chunks = LT.chunksFor(wireText, got.limit);
             const kb = Math.max(1, Math.round(cost / 1024));
-            const body = t('This message is about {kb} KB (about {tokens} tokens), and {model} reads at most about {limit} tokens at once. Nothing has been sent or charged yet.', { kb: kb.toLocaleString(), tokens: got.tokens.toLocaleString(), model: model.label, limit: got.limit.toLocaleString() });
+            const body = t('This message is about {kb} KB (about {tokens} tokens), and {model} reads at most about {limit} tokens at once. Nothing has been sent or charged yet.', { kb: window.NymbotI18n.count(kb), tokens: window.NymbotI18n.count(got.tokens), model: model.label, limit: window.NymbotI18n.count(got.limit) });
             const choice = await this.ask({
                 title: t('Too long for this model'),
                 body: longer
@@ -2663,7 +2680,7 @@
             const runConv = this.withPick(conv, pick);
             let text = asked ? mention.text : (bare ? typed : this.withMediaModel(typed, runConv));
 
-            const research = bare ? null : Research.claim(this, runConv, asked ? text : typed);
+            const research = bare ? null : Research.claim(this, runConv, asked ? text : typed, !opts.unattended);
             if (research && research.blocked) {
                 this.note(research.blocked, conv.id, research.pickPro ? { offer: ['pick-pro'] } : null);
                 restore();
@@ -2771,6 +2788,7 @@
 
             let mine;
             if (opts.reuse && Store.messages(conv.id).some(m => m.id === opts.reuse.id)) {
+                if (opts.replaces) Store.deleteMessage(conv.id, opts.replaces);
                 mine = Store.patchMessage(conv.id, opts.reuse.id, Object.assign({ pending: undefined, ts: Date.now() }, conv.seed ? { seed: conv.seed } : {}));
                 if (here()) this.renderMessages({ keep: true });
             } else {
@@ -2891,17 +2909,13 @@
                 } else if (e && e.team && !e.noCredits) {
                     this.teamRefused(live, e, { typed, mine, attachments, quote, override: ctx.override });
                 } else if (e && e.noCredits && e.team) {
-                    this.creditBalance(true, e.balanceCredits != null ? e.balanceCredits : e.balance);
+                    this.creditBalance(true, e.balanceCredits != null ? e.balanceCredits : e.balance, live);
                     this.renderBalance();
                     this.runNote(turn, Team.refusal(e), null, { offer: ['add-pro'] });
                     if (here() && !live.anon) this.openCredits({ tier: 'pro' });
                 } else if (e && e.noCredits) {
                     this.creditBalance(e.pro,
-                        e.balanceCredits != null ? e.balanceCredits : e.balance);
-                    if (live.anon) {
-                        const payer = Anon.forConv(live);
-                        if (payer) Anon.remember(payer.pk, e.pro ? 'pro' : 'standard', e.balanceCredits != null ? e.balanceCredits : e.balance);
-                    }
+                        e.balanceCredits != null ? e.balanceCredits : e.balance, live);
                     if (e.free) {
                         this.free = e.free;
                         Free.observe(e.free.used);
@@ -3079,7 +3093,7 @@
             const rid = this.replyIdFor(res);
             if (this.landedBefore(live.id, rid)) {
                 const there = this.takeLanded(turn, live.id, rid, res);
-                this.creditBalance(res.pro, res.balanceCredits != null ? res.balanceCredits : res.balance);
+                this.creditBalance(res.pro, res.balanceCredits != null ? res.balanceCredits : res.balance, live);
                 if (!res.failed && (res.truncated || res.background)) {
                     if (!res.background && !(await this.carriesHere(turn))) return there;
                     await this.continueRun(turn, res);
@@ -3227,15 +3241,9 @@
                 Free.observe(res.free.used);
             }
             if (res.balance != null || res.balanceCredits != null) {
-                this.creditBalance(res.pro, res.balanceCredits != null ? res.balanceCredits : res.balance);
+                this.creditBalance(res.pro, res.balanceCredits != null ? res.balanceCredits : res.balance, live);
             }
-            if (live.anon) {
-                const payer = Anon.forConv(live);
-                if (payer && (res.balance != null || res.balanceCredits != null)) {
-                    Anon.remember(payer.pk, res.pro ? 'pro' : 'standard', res.balanceCredits != null ? res.balanceCredits : res.balance);
-                }
-                if (this.anonBalance.standard == null && this.conv && this.conv.id === live.id) this.refreshAnonBalance().catch(() => { });
-            }
+            if (live.anon && this.anonBalance.standard == null && this.conv && this.conv.id === live.id) this.refreshAnonBalance().catch(() => { });
             return spent;
         },
 
@@ -3759,7 +3767,7 @@
                 this.finishDictation();
             };
             try {
-                await Dictate.start();
+                if (!await Dictate.start()) return;
             } catch (e) {
                 this.dictation = null;
                 this.renderDictation();
@@ -3841,7 +3849,7 @@
                 settle(t('You are offline, so it could not be transcribed.'));
                 return;
             }
-            const opts = this.spendingAnon() ? { signer: Anon.signer(Anon.forConv(this.conv)) } : {};
+            const opts = from && from.anon ? { signer: Anon.signer(Anon.forConv(from)) } : {};
             let data = null;
             try { ({ data } = await Api.transcribe(audio, opts)); } catch (e) { data = { error: e && e.message }; }
             if (this._dictateRun !== run) return;
@@ -4387,7 +4395,7 @@
                 const conv = Store.conversation(turn.convId);
                 this.stoppedRun(turn.runId, conv);
                 if (window.NymbotRuns) window.NymbotRuns.cancel(this, conv, turn.runId, turn.signer).catch(() => { });
-                if (conv) this.keepStoppedBranches(conv, turn.eventId, turn.signer, turn.chanRun || (turn.eventId && !turn.background ? null : turn.runId)).catch(() => { });
+                if (conv && !(opts && opts.gone)) this.keepStoppedBranches(conv, turn.eventId, turn.signer, turn.chanRun || (turn.eventId && !turn.background ? null : turn.runId)).catch(() => { });
             }
             if (!(opts && opts.quiet) && !turn.quiet && turn.asked) this.runNote(turn, t('Stopped.'));
             this.endTurn(turn);
@@ -4646,8 +4654,9 @@
         },
 
         bumpStats(conv, cost, pro) {
-            const stats = Object.assign({ messages: 0, credits: 0 }, conv.stats || {});
-            stats[Caps.SPENT] = Caps.nextSpent(conv, cost, pro, this.models);
+            const now = Store.conversation(conv.id) || conv;
+            const stats = Object.assign({ messages: 0, credits: 0 }, now.stats || {});
+            stats[Caps.SPENT] = Caps.nextSpent(now, cost, pro, this.models);
             stats.messages += 1;
             stats.credits += cost || 0;
             const next = this.patchChat(conv, { stats });
@@ -4792,7 +4801,6 @@
                         const again = this.carriedFrom(m.retryAttachments, m.retryQuote);
                         if (asked && asked.content === m.retry && this.lastExchange(before, spot)) again.reuse = asked;
                         Store.deleteMessage(this.conv.id, m.id);
-                        Store.bury(m.id);
                         this.renderMessages();
                         this.send(m.retry, null, again);
                     }
@@ -4803,11 +4811,13 @@
                 case 'msg-delete': {
                     const conv = this.conv;
                     const snap = this.chatSnapshot(conv);
-                    Store.deleteMessage(conv.id, m.id);
+                    Store.deleteMessage(conv.id, m.id, true);
                     if (m.role === 'self' || m.role === 'bot') this.reseed(conv);
                     this.renderMessages();
                     this.toastUndo(t('Message deleted.'), () => this.restoreSnapshot(snap), () => {
-                        if (!Store.messages(conv.id).some(x => x && x.id === m.id)) Store.bury(m.id);
+                        const held = Store.messages(conv.id).some(x => x && x.id === m.id);
+                        Store.deleteMessage(conv.id, m.id);
+                        if (held && this.conv && this.conv.id === conv.id) this.renderMessages({ keep: true });
                     });
                     return;
                 }
@@ -4822,9 +4832,7 @@
             const again = this.carriedFrom(question.attachments, question.quote);
             if (this.lastExchange(msgs, at)) {
                 again.reuse = question;
-                Store.deleteMessage(this.conv.id, botMessage.id);
-                Store.bury(botMessage.id);
-                this.renderMessages();
+                again.replaces = botMessage.id;
             }
             await this.send(question.content, null, again);
         },
@@ -4897,26 +4905,13 @@
         /// Carries the full standing setup so the branch answers like its source; the original is untouched.
         branchFrom(kept) {
             const seed = this.seedFrom(kept);
-            const copy = Store.createConversation({
+            const copy = Store.createConversation(Object.assign(Store.setupOf(this.conv), {
                 title: (this.conv.title || t('New chat')) + ' ' + t('(branch)'),
                 rootId: window.NymbotHex.hex(crypto.getRandomValues(new Uint8Array(32))),
-                anon: this.conv.anon,
-                anonPk: this.conv.anonPk,
-                ephemeral: this.conv.ephemeral,
-                folderId: this.conv.folderId,
-                tags: (this.conv.tags || []).slice(),
-                repoIds: (this.conv.repoIds || []).slice(),
-                personaId: this.conv.personaId,
-                workspaceId: this.conv.workspaceId,
-                botId: this.conv.botId,
-                systemPrompt: this.conv.systemPrompt,
-                proModel: this.conv.proModel,
-                mediaModel: this.conv.mediaModel || null,
-                modelPin: !!this.conv.modelPin,
-                effort: this.conv.effort,
                 seed
-            });
+            }));
             Store.saveMessages(copy.id, kept);
+            if (window.NymbotDocs) window.NymbotDocs.copy(this.conv.id, copy.id);
             // Artifacts travel with the branch.
             const ids = new Set(kept.map(x => x.id));
             const carried = Artifacts.all(this.conv.id).filter(a => ids.has(a.messageId));
@@ -5262,7 +5257,7 @@
                     const msgs = Store.messages(this.conv.id);
                     for (let i = msgs.length - 1; i >= 0; i--) {
                         if (msgs[i].role === 'self') {
-                            await this.send(msgs[i].content);
+                            await this.send(msgs[i].content, null, this.carriedFrom(msgs[i].attachments, msgs[i].quote));
                             return true;
                         }
                     }
@@ -5744,13 +5739,16 @@
         },
 
         async fundAnon(conv, text, opts) {
-            if (!conv || !conv.anon) return null;
-            const payer = Anon.forConv(conv);
-            if (!payer) return null;
+            if (!conv || !conv.anon || !Anon.forConv(conv)) return null;
             const est = Chat.estimateCredits(text, this.turnSettings(), conv, opts || {}, this.models);
-            const pro = est.tier === 'pro';
-            const known = this.anonBalancePk === payer.pk ? this.anonBalance[pro ? 'pro' : 'standard'] : null;
-            const moved = await Anon.fund(payer, est.tier, est.high, known).catch(() => null);
+            return this.fundAnonTier(conv, est.tier, est.high);
+        },
+
+        async fundAnonTier(conv, tier, need) {
+            const payer = conv && conv.anon ? Anon.forConv(conv) : null;
+            if (!payer) return null;
+            const known = this.anonBalancePk === payer.pk ? this.anonBalance[tier === 'pro' ? 'pro' : 'standard'] : null;
+            const moved = await Anon.fund(payer, tier, need, known).catch(() => null);
             if (!moved) return null;
             const parts = [];
             if (moved.standard) parts.push(t('{n} Standard', { n: moved.standard }));
@@ -5765,11 +5763,20 @@
             return !!pick.pro || this.mediaNeedsPro(pick.media);
         },
 
-        creditBalance(pro, value) {
+        creditBalance(pro, value, conv) {
             if (value == null) return;
-            const wallet = (this.conv && this.conv.anon)
-                ? this.anonBalance : this.balance;
-            wallet[pro ? 'pro' : 'standard'] = value;
+            const tier = pro ? 'pro' : 'standard';
+            const of = conv || this.conv;
+            if (!(of && of.anon)) {
+                this.balance[tier] = value;
+                this.renderBalance();
+                return;
+            }
+            const payer = Anon.forConv(of);
+            const shown = this.conv && this.conv.anon ? Anon.forConv(this.conv) : null;
+            if (payer) Anon.remember(payer.pk, tier, value);
+            if (!shown || (payer && payer.pk !== shown.pk)) return;
+            this.anonBalance[tier] = value;
             this.renderBalance();
         },
 
@@ -5822,7 +5829,7 @@
 
         offerUpgrade() {
             const when = this.free && this.free.resetsAt
-                ? new Date(this.free.resetsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+                ? window.NymbotI18n.when(this.free.resetsAt, { hour: 'numeric', minute: '2-digit' })
                 : null;
             // Whose allowance ran out matters.
             const offer = { offer: ['get-credits'] };
@@ -7123,9 +7130,11 @@
                     star.title = t('Star this model');
                     star.addEventListener('click', (e) => {
                         e.stopPropagation();
-                        this.favourites = this.favourites.includes(m.key)
-                            ? this.favourites.filter(k => k !== m.key)
-                            : this.favourites.concat(m.key);
+                        const star = !this.favourites.includes(m.key);
+                        this.favourites = star
+                            ? this.favourites.concat(m.key)
+                            : this.favourites.filter(k => k !== m.key);
+                        if (window.NymbotSync) window.NymbotSync.favourite(m.key, star);
                         Store.write('favouriteModels', this.favourites);
                         this.renderModels();
                     });
@@ -7403,7 +7412,9 @@
             const list = $('repoBrowseList');
             list.innerHTML = '';
             const needle = $('repoBrowseFilter').value.trim().toLowerCase();
-            const known = new Set(Store.repos().map(r => (r.repo || '').toLowerCase()));
+            const where = this.gitWhere($('gitProvider').value, $('gitHost').value);
+            const known = new Set(Store.repos().filter(r => this.gitWhere(r.provider, r.host) === where)
+                .map(r => (r.repo || '').toLowerCase()));
             const rows = (this.browsed || []).filter(r =>
                 !needle || r.repo.toLowerCase().includes(needle)
                 || (r.description || '').toLowerCase().includes(needle));
@@ -7805,7 +7816,7 @@
 
         async insertPrompt(prompt) {
             let body = prompt.body;
-            const blanks = Array.from(new Set((body.match(/\{\{(\w+)\}\}/g) || [])
+            const blanks = Array.from(new Set((body.match(/\{\{([\p{L}\p{M}\p{N}_]+)\}\}/gu) || [])
                 .map(x => x.replace(/[{}]/g, ''))));
             this.closeModals();
             for (const blank of blanks) {
@@ -7820,7 +7831,8 @@
                 body = body.split('{{' + blank + '}}').join(value);
             }
             const input = $('input');
-            input.value = body;
+            const draft = input.value.trim();
+            input.value = draft ? draft + '\n\n' + body : body;
             this.autoGrow();
             this.updateHints();
             input.focus();
@@ -8154,8 +8166,9 @@
             const name = $('newFolder').value.trim();
             if (!name) return;
             const folder = Store.saveFolder({ name });
-            $('newFolder').value = '';
+            const typed = $('tagInput').value;
             this.openTags();
+            $('tagInput').value = typed;
             $('folderSelect').value = folder.id;
             this.modalStatus('tagStatus', t('Folder created.'), 'ok');
         },
@@ -8394,12 +8407,15 @@
         openArtifact(id) {
             const entry = Artifacts.get(this.conv.id, id);
             if (!entry) return;
+            this.keepArtifactEdits();
+            const shown = Artifacts.get(this.conv.id, id) || entry;
             this.artifactFrom = null;
             this.artifactReadOnly(false);
-            this.artifact = entry;
-            $('artifactTitle').value = entry.title;
-            $('artifactLang').textContent = entry.lang || 'text';
-            $('artifactBody').value = entry.body;
+            this.artifact = shown;
+            this.artifactConv = this.conv.id;
+            $('artifactTitle').value = shown.title;
+            $('artifactLang').textContent = shown.lang || 'text';
+            $('artifactBody').value = shown.body;
             $('artifactSave').hidden = true;
             this.modalStatus('artifactStatus', '');
             $('artifactPanel').hidden = false;
@@ -8408,8 +8424,18 @@
             this.renderArtifactStrip();
         },
 
+        keepArtifactEdits() {
+            const entry = this.artifact;
+            const body = $('artifactBody').value;
+            if (!entry || entry.attachment || !this.artifactConv || $('artifactSave').hidden || body === entry.body) return;
+            $('artifactSave').hidden = true;
+            const saved = Artifacts.update(this.artifactConv, entry.id, body);
+            if (saved) this.toast(t('Saved as version {n}.', { n: (saved.versions || []).length }));
+        },
+
         openAttachment(a) {
             if (!a || a.kind !== 'text' || typeof a.text !== 'string') return;
+            this.keepArtifactEdits();
             const active = document.activeElement;
             const name = String(a.name || t('Pasted text'));
             this.clearPreview('artifactFrame');
@@ -8438,6 +8464,7 @@
         },
 
         closeArtifact() {
+            this.keepArtifactEdits();
             const from = this.artifactFrom;
             this.artifactFrom = null;
             this.artifact = null;
@@ -8824,9 +8851,7 @@
             };
             button(t('Copy'), 'copy', () => this.writeClipboard(a.body || ''));
             button(t('Download'), 'download', () => {
-                const name = String(a.title || 'artifact').replace(/[^\w.-]+/g, '-').toLowerCase()
-                    + '.' + Artifacts.extensionFor(a.lang);
-                Exporter.download(name, 'text/plain', a.body || '');
+                Exporter.download(Artifacts.fileName(a), 'text/plain', a.body || '');
             });
             button(t('Go to chat'), 'chat', () => this.goToArtifactChat(conv.id, a.messageId));
             row.appendChild(actions);
@@ -9147,31 +9172,31 @@
             if (discard) discard.disabled = true;
             apply.textContent = t('Applying…');
             const marks = [];
+            let done = 0;
             try {
                 for (const one of GitRun.all(staged)) {
                     const res = await Chat.applyStaged(Store.conversation(convId) || conv, one);
                     if (res.checkpoint) marks.push(res.checkpoint);
+                    done++;
                 }
             } catch (e) {
                 apply.disabled = false;
                 if (discard) discard.disabled = false;
                 apply.textContent = t('Apply');
-                if (marks.length) this.keepStagedMarks(convId, m, marks, false);
+                if (done) this.keepStagedMarks(convId, m, marks, GitRun.restOf(staged, done));
                 this.note((e && e.message) || t('Could not apply those changes.'), convId);
                 return;
             }
-            this.keepStagedMarks(convId, m, marks, true);
+            this.keepStagedMarks(convId, m, marks, GitRun.settled(staged, 'applied'));
             this.note(t('Applied: {n} file(s) committed as one commit.', {
                 n: marks.reduce((n, k) => n + (k.paths || []).length, 0)
             }), convId);
         },
 
-        keepStagedMarks(convId, m, marks, done) {
-            const patch = {};
-            if (done) patch.staged = GitRun.settled(m.staged, 'applied');
-            if (marks.length) {
-                patch.checkpoint = Object.assign({}, marks[0], marks.length > 1 ? { also: marks.slice(1) } : {});
-            }
+        keepStagedMarks(convId, m, marks, staged) {
+            const patch = { staged };
+            const fresh = Store.messages(convId).find(x => x.id === m.id) || m;
+            if (marks.length) patch.checkpoint = GitRun.joined(fresh.checkpoint, marks);
             Store.patchMessage(convId, m.id, patch);
             this.replaceMessage(Store.messages(convId).find(x => x.id === m.id) || m);
         },
@@ -9315,8 +9340,9 @@
         /// What the worker charged and said it did, not a re-estimate.
         costRows(m) {
             const pro = this.replyIsPro(m);
-            const sats = m.cost * C.satsPerCredit[pro ? 'pro' : 'standard'];
-            const charged = window.amount((m.costCredits != null ? m.costCredits : m.cost) + (Number(m.serverRunCredits) || 0), 3);
+            const credits = (m.costCredits != null ? m.costCredits : m.cost) + (Number(m.serverRunCredits) || 0);
+            const sats = credits * C.satsPerCredit[pro ? 'pro' : 'standard'];
+            const charged = window.amount(credits, 3);
             const rows = [
                 [t('Charged'), pro ? t('{n} Pro credits', { n: charged }) : t('{n} Standard credits', { n: charged })],
                 [t('Tier'), pro ? t('Pro') : t('Standard')],
@@ -9795,7 +9821,7 @@
         },
 
         scheduleAnon() {
-            return !!($('scheduleHere').checked && this.conv && this.conv.anon);
+            return !!(this.scheduleChat() || {}).anon;
         },
 
         renderScheduleServer(mode, cap) {
@@ -9861,6 +9887,12 @@
             this.renderScheduleServer('', 5);
             $('scheduleFormTitle').textContent = t('New scheduled prompt');
             this.modalStatus('scheduleStatus', '');
+        },
+
+        scheduleChat() {
+            if (!$('scheduleHere').checked) return null;
+            const entry = this.scheduleEditing ? Store.schedule(this.scheduleEditing) : null;
+            return (entry && entry.convId && Store.conversation(entry.convId)) || this.conv || null;
         },
 
         editSchedule(id) {
@@ -10007,7 +10039,7 @@
                 prompt,
                 repeat: $('scheduleRepeat').value,
                 nextAt: when,
-                convId: $('scheduleHere').checked && this.conv ? this.conv.id : null,
+                convId: (this.scheduleChat() || { id: null }).id,
                 runChanges: $('scheduleRunChanges').checked,
                 enabled: true
             }));
@@ -10041,24 +10073,50 @@
             const step = { hourly: 3600000, daily: 86400000, weekly: 604800000 }[entry.repeat];
             if (!step) return Object.assign({}, entry, { enabled: false, runs: (entry.runs || 0) + 1 });
             // Skip to the next future slot so missed runs do not pile up.
-            let next = entry.nextAt + step;
-            while (next <= Date.now()) next += step;
+            const now = Date.now();
+            const days = entry.server ? 0 : { daily: 1, weekly: 7 }[entry.repeat] || 0;
+            const from = entry.nextAt || now;
+            const slot = (n) => {
+                if (!days) return from + n * step;
+                const d = new Date(from);
+                d.setDate(d.getDate() + n * days);
+                return d.getTime();
+            };
+            let n = Math.max(0, Math.floor((now - from) / step));
+            while (slot(n) <= now) n++;
+            const next = slot(n);
             return Object.assign({}, entry, {
                 nextAt: next, runs: (entry.runs || 0) + 1, lastRunAt: Date.now()
             });
         },
 
-        async runSchedule(id) {
+        busyHere() {
+            return !!this.conv && (Store.messages(this.conv.id).length > 0 || !!$('input').value.trim() || this.attachments.length > 0
+                || !!document.querySelector('.modal:not([hidden])'));
+        },
+
+        async runSchedule(id, beside) {
             const entry = Store.schedule(id);
             if (!entry) return;
             const target = entry.convId ? Store.conversation(entry.convId) : null;
-            const conv = target || this.newConversation({ title: entry.title });
-            if (!this.conv || this.conv.id !== conv.id) this.open(conv);
-            this.closeModals();
+            const conv = target || this.newConversation({ title: entry.title, workspaceId: null });
+            const stay = !!beside && this.busyHere();
+            if (!stay) {
+                if (!this.conv || this.conv.id !== conv.id) this.open(conv);
+                this.closeModals();
+            }
             Store.saveSchedule(Object.assign(this.advance(entry), { lastConvId: conv.id, lastRunAt: Date.now() }));
             this.renderSchedules();
             this.refreshToolbar();
-            this.note(t('Running “{name}”.', { name: entry.title || t('Untitled') }));
+            const running = t('Running “{name}”.', { name: entry.title || t('Untitled') });
+            this.note(running, conv.id);
+            if (stay && this.conv.id !== conv.id) {
+                this.renderList();
+                this.toastAction(running, t('Go to chat'), () => {
+                    const there = Store.conversation(conv.id);
+                    if (there) { this.closeModals({ keepFocus: true }); this.open(there); }
+                });
+            }
             await this.send(entry.prompt, Store.conversation(conv.id) || conv, { unattended: true });
         },
 
@@ -10082,7 +10140,7 @@
             if (PrWatch) PrWatch.tick(this).catch(() => { });
             const due = this.dueSchedules();
             if (!due.length) return;
-            await this.runSchedule(due[0].id);
+            await this.runSchedule(due[0].id, true);
         },
 
         startScheduler() {
@@ -10967,10 +11025,20 @@
 
             // Both answers come from frontier models, so both are charged to the Pro balance.
             const price = (a.credits || 1) + (b.credits || 1);
-            if (this.balance.pro != null && this.balance.pro < price) {
+            const estimates = [a, b].map(m => Chat.estimateCredits(text, this.settings, Object.assign({}, conv, { proModel: m, mediaModel: null }), {}, this.models));
+            if (conv.anon) {
+                this._compareBusy = true;
+                this.renderCompareSlots();
+                await this.fundAnonTier(conv, 'pro', Math.max(price, estimates.reduce((n, e) => n + (Number(e.high) || 0), 0)));
+                this._compareBusy = false;
+                this.renderCompareSlots();
+                if (this.conv !== conv && (!this.conv || this.conv.id !== conv.id)) return;
+            }
+            const have = (conv.anon ? this.anonBalance : this.balance).pro;
+            if (have != null && have < price) {
                 this.modalStatus('compareStatus',
                     t('Comparing spends Pro credits: {n} for these two, and you have {have}.',
-                        { n: num(price), have: creditAmount(this.balance.pro) }), 'warn');
+                        { n: num(price), have: creditAmount(have) }), 'warn');
                 const add = el('button', 'btn btn-small btn-ghost status-act', t('Add Pro credits'));
                 add.type = 'button';
                 add.addEventListener('click', () => this.openCredits({ tier: 'pro' }));
@@ -10979,8 +11047,7 @@
             }
             let maxCost = null;
             if (Caps.any(conv)) {
-                const estA = Chat.estimateCredits(text, this.settings, Object.assign({}, conv, { proModel: a, mediaModel: null }), {}, this.models);
-                const estB = Chat.estimateCredits(text, this.settings, Object.assign({}, conv, { proModel: b, mediaModel: null }), {}, this.models);
+                const [estA, estB] = estimates;
                 const low = Math.max(price, (Number(estA.low) || 0) + (Number(estB.low) || 0));
                 const high = Math.max(price, (Number(estA.max) || Number(estA.high) || 0) + (Number(estB.max) || Number(estB.high) || 0));
                 const gate = await Caps.gate(this, conv, { tier: 'pro', low, high });
@@ -11027,7 +11094,7 @@
             const balance = out.map(r => r.result).filter(r => r && r.balance != null).pop();
             if (balance) {
                 this.creditBalance(balance.pro,
-                    balance.balanceCredits != null ? balance.balanceCredits : balance.balance);
+                    balance.balanceCredits != null ? balance.balanceCredits : balance.balance, live);
             }
             this.modalStatus('compareStatus', out.every(r => r.ok)
                 ? t('Both answered. Keep the one you want to carry on from.')
@@ -11289,7 +11356,7 @@
             if (moved.pro) parts.push(t('{n} Pro', { n: moved.pro }));
             const text = t('Moved {what} onto the throwaway key.', { what: parts.join(', ') });
             if (opts.announce) this.toast(text);
-            else if (this.conv) this.note(text);
+            else if (conv || this.conv) this.note(text, (conv || this.conv).id);
             if (!conv) this.refreshBalance();
             else if (this.conv && this.conv.id === conv.id) this.refreshAnonBalance().catch(() => { });
             if (!$('modalAnon').hidden) this.openAnon();
@@ -12258,6 +12325,9 @@
             });
             if (!ok) return;
             const wasOpen = !!this.conv && conv.id === this.conv.id;
+            const Runs = window.NymbotRuns;
+            for (const turn of this.turnsIn(conv.id)) this.stopRun(turn, { quiet: true, gone: true });
+            if (Runs) for (const r of Runs.forConv(this, conv)) Runs.stopRemote(this, r.replyTo, true).catch(() => { });
             Store.deleteConversation(conv.id);
             if (!wasOpen) { this.renderList(); return; }
             const list = Store.conversations().filter(c => !c.archived);
@@ -12319,10 +12389,11 @@
                     hint: entry.hint(),
                     run: () => {
                         const input = $('input');
-                        input.value = '?' + entry.name + (entry.args ? ' ' : '');
                         input.focus();
+                        if (!entry.args) { this.handleCommand('?' + entry.name).then((done) => done ? null : this.send('?' + entry.name)); return; }
+                        input.value = '?' + entry.name + ' ' + input.value.trim();
                         this.autoGrow();
-                        if (!entry.args) this.send();
+                        this.updateHints();
                     }
                 });
             }
@@ -13124,18 +13195,21 @@
             else if (high < 0) input.scrollTop += Math.floor(high);
         },
 
-        writeClipboard(text) {
+        async writeClipboard(text) {
+            let done = false;
             try {
-                navigator.clipboard.writeText(text);
-                this.toast(t('Copied.'));
+                await navigator.clipboard.writeText(text);
+                done = true;
             } catch (_) {
                 const field = document.createElement('textarea');
                 field.value = text;
-                document.body.appendChild(field);
+                (document.querySelector('.modal:not([hidden])') || document.body).appendChild(field);
                 field.select();
-                try { document.execCommand('copy'); this.toast(t('Copied.')); } catch (__) { }
+                try { done = document.execCommand('copy'); } catch (__) { }
                 field.remove();
             }
+            this.toast(done ? t('Copied.') : t('Could not copy. Select the text and copy it yourself.'));
+            return done;
         },
 
         // Wiring
@@ -13282,9 +13356,7 @@
                 'artifact-download': () => {
                     const a = this.artifact;
                     if (!a) return;
-                    const name = a.title.replace(/[^\w.-]+/g, '-').toLowerCase()
-                        + '.' + Artifacts.extensionFor(a.lang);
-                    Exporter.download(name, 'text/plain', $('artifactBody').value);
+                    Exporter.download(Artifacts.fileName(a), 'text/plain', $('artifactBody').value);
                 },
                 'open-chip-menu': () => this.openChipMenu(),
                 'toggle-library': () => this.toggleLibrary(),
@@ -13389,10 +13461,11 @@
                 'export-all': () => Exporter.everything(),
                 'import-open': () => $('importPicker').click(),
                 'reset-appearance': () => {
-                    this.settings = Store.resetSettings();
+                    this.settings = Store.resetAppearance();
                     this.applyAppearance();
                     this.openAppearance();
                     this.renderMessages();
+                    this.renderList();
                     this.refreshToolbar();
                 },
                 'anon-move': () => this.moveCredits(),
@@ -13512,7 +13585,9 @@
                 }, 50);
             });
 
+            const composing = (e) => e.isComposing || e.keyCode === 229;
             document.addEventListener('keydown', (e) => {
+                if (composing(e)) return;
                 const mod = e.metaKey || e.ctrlKey;
                 const inField = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || ''))
                     || !!(e.target.closest && e.target.closest('[contenteditable="true"]'));
@@ -13566,13 +13641,14 @@
 
             $('paletteInput').addEventListener('input', () => this.renderPalette());
             $('paletteInput').addEventListener('keydown', (e) => {
+                if (composing(e)) return;
                 if (e.key === 'ArrowDown') { e.preventDefault(); this.movePalette(1); }
                 else if (e.key === 'ArrowUp') { e.preventDefault(); this.movePalette(-1); }
                 else if (e.key === 'Enter') { e.preventDefault(); this.runPalette(); }
             });
 
             $('dialogInput').addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') { e.preventDefault(); this.settleDialog(true); }
+                if (e.key === 'Enter' && !composing(e)) { e.preventDefault(); this.settleDialog(true); }
             });
             $('dialogTextarea').addEventListener('keydown', (e) => {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); this.settleDialog(true); }
@@ -13588,6 +13664,7 @@
                 if (this.conv && input.value.trim() && Chat.warm) Chat.warm(this.conv);
             });
             input.addEventListener('keydown', (e) => {
+                if (composing(e)) return;
                 // Inside the composer Cmd/Ctrl+B means bold, not the sidebar toggle.
                 const mod = e.metaKey || e.ctrlKey;
                 if (mod && !e.altKey) {
@@ -13621,7 +13698,7 @@
                     this.send();
                     return;
                 }
-                if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && this.enterSends()) {
+                if (e.key === 'Enter' && !e.shiftKey && this.enterSends()) {
                     e.preventDefault();
                     this.send();
                     return;
@@ -13774,7 +13851,7 @@
                 this.renderModels();
             });
             $('modelSearch').addEventListener('keydown', (e) => {
-                if (e.key === 'Enter' && !e.isComposing && this.pickFirstModel()) e.preventDefault();
+                if (e.key === 'Enter' && !composing(e) && this.pickFirstModel()) e.preventDefault();
             });
             $('msgMenu').addEventListener('keydown', (e) => this.messageMenuKey(e));
             $('messages').addEventListener('scroll', () => {
@@ -13802,7 +13879,7 @@
             $('searchArchived').addEventListener('change', () => this.renderSearch());
             $('findInput').addEventListener('input', () => this.runFind());
             $('findInput').addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') { e.preventDefault(); this.stepFind(e.shiftKey ? -1 : 1); }
+                if (e.key === 'Enter' && !composing(e)) { e.preventDefault(); this.stepFind(e.shiftKey ? -1 : 1); }
             });
             $('creditAmount').addEventListener('input', () => this.creditSats());
             $('anonToggle').addEventListener('change', (e) => this.setAnon(e.target.checked));
@@ -13833,7 +13910,7 @@
                 });
             }
             $('setNickname').addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') this.saveNicknameField();
+                if (e.key === 'Enter' && !composing(e)) this.saveNicknameField();
             });
             $('firstLangSearch').addEventListener('input', (e) => {
                 this.renderFirstLanguages(e.target.value);
@@ -14415,7 +14492,19 @@
             }
         },
 
+        watchExtension() {
+            let left = 60;
+            const look = () => {
+                $('gateExtension').hidden = !window.nostr;
+                if (!window.nostr && !$('gate').hidden && left-- > 0) setTimeout(look, 300);
+            };
+            look();
+        },
+
         async gateExtension() {
+            if (this._extensionBusy) return;
+            this._extensionBusy = true;
+            this.gateError('');
             try {
                 const pubkey = await Identity.extensionPubkey();
                 const verdict = await this.rootForSignIn(this.signInAs(pubkey, null));
@@ -14424,7 +14513,9 @@
                 this.takeGateNickname();
                 this.afterSignIn(verdict);
             } catch (e) {
-                this.gateError(e.message || t('The extension refused.'));
+                this.gateError((e && e.message) || t('The extension refused.'));
+            } finally {
+                this._extensionBusy = false;
             }
         },
 
@@ -14756,16 +14847,7 @@
         copy(id) {
             const field = $(id);
             if (!field) return;
-            const wasHidden = field.type === 'password';
-            if (wasHidden) field.type = 'text';
-            field.select();
-            try {
-                navigator.clipboard.writeText(field.value);
-                this.toast(t('Copied.'));
-            } catch (_) {
-                document.execCommand('copy');
-            }
-            if (wasHidden) field.type = 'password';
+            this.writeClipboard(field.value).catch(() => { });
         }
     };
 

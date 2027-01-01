@@ -477,7 +477,7 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
                 ),
                 OutlinedButton(
                   onPressed: () async {
-                    await app.resetSettings();
+                    await app.resetAppearance();
                     if (context.mounted) setState(() {});
                   },
                   child: Text(t('Reset appearance')),

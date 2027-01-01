@@ -205,9 +205,26 @@
     let aside = 0;
     const CHAT_KEY = /^(?:msgs|tx|artifacts)_(.+)$/;
 
+    let flags = null;
+    function flagged() {
+        const V = window.NymbotVault;
+        const text = V && V.covers('conversations') ? V.text('conversations') : getRaw(P + 'conversations');
+        if (flags && flags.text === text) return flags;
+        const anon = new Set();
+        const ghost = new Set();
+        let list = null;
+        try { list = text ? JSON.parse(text) : []; } catch (_) { list = []; }
+        for (const c of Array.isArray(list) ? list : []) {
+            if (!c || !c.id) continue;
+            if (c.anon) anon.add(c.id);
+            if (c.ephemeral) ghost.add(c.id);
+        }
+        flags = { text, anon, ghost };
+        return flags;
+    }
+
     function anonChat(id) {
-        const list = load('conversations', []);
-        return Array.isArray(list) && list.some(c => c && c.id === id && c.anon);
+        return flagged().anon.has(id);
     }
 
     function keptAside(key) {
@@ -319,6 +336,22 @@
         return Array.from(b).map(x => x.toString(16).padStart(2, '0')).join('');
     }
 
+    function nextId(id, taken) {
+        const half = (text, seed) => {
+            let h = seed;
+            for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+            return h.toString(16).padStart(8, '0');
+        };
+        for (let n = 1; ; n++) {
+            const made = half(`${id}~${n}`, 0x811c9dc5) + half(`${n}~${id}`, 0x811c9dc5);
+            if (!taken[made]) return made;
+        }
+    }
+
+    const SETUP = ['anon', 'anonPk', 'ephemeral', 'folderId', 'tags', 'repoIds', 'connectorIds', 'personaId', 'workspaceId', 'botId',
+        'systemPrompt', 'proModel', 'mediaModel', 'modelPin', 'effort', 'contextSize', 'capSats', 'askAboveSats', 'serverRuns',
+        'archive', 'team', 'policy', 'skillId'];
+
     const CHAT_MAX = 500;
 
     const DEFAULT_SETTINGS = {
@@ -373,6 +406,9 @@
         defaultPersona: null,
         defaultRepos: []
     };
+
+    const APPEARANCE = ['theme', 'density', 'fontScale', 'sidebarGrouping', 'bubbles', 'avatars', 'timestamps', 'typewriter',
+        'typewriterSpeed', 'showReasoningByDefault', 'monospaceReplies', 'lineNumbers', 'codeWrap', 'reduceMotion'];
 
     const DEFAULT_PERSONAS = [
         {
@@ -456,6 +492,7 @@
         ready() { return spillLoad(); },
 
         putRaw(full, text) { return putRaw(full, text, false); },
+        rev(key) { return epoch + ':' + (revs.get(P + key) || 0); },
 
         spilledKeys() { return Array.from(spilled.keys()); },
 
@@ -499,11 +536,8 @@
             write('settings', next);
             return next;
         },
-        resetSettings() {
-            migrateGit();
-            markSettings(Object.keys(read('settings', {}) || {}));
-            drop('settings');
-            return this.settings();
+        resetAppearance() {
+            return this.setSettings(Object.fromEntries(APPEARANCE.map(k => [k, DEFAULT_SETTINGS[k]])));
         },
 
         repos() {
@@ -513,7 +547,7 @@
         },
 
         saveRepos(list) {
-            write('repos', list.slice(0, 40));
+            write('repos', list.slice(0, 500));
             return list;
         },
 
@@ -575,7 +609,7 @@
             entry.updatedAt = Date.now();
             const i = list.findIndex(p => p.id === entry.id);
             if (i === -1) list.push(entry); else list[i] = entry;
-            write('personas', list.slice(0, 60));
+            write('personas', list.slice(0, 500));
             return entry;
         },
 
@@ -599,7 +633,7 @@
             const entry = Object.assign({ id: prompt.id || uid() }, prompt, { updatedAt: Date.now() });
             const i = list.findIndex(p => p.id === entry.id);
             if (i === -1) list.unshift(entry); else list[i] = entry;
-            write('prompts', list.slice(0, 200));
+            write('prompts', list.slice(0, 500));
             return entry;
         },
 
@@ -618,7 +652,7 @@
             const entry = Object.assign({ id: folder.id || uid() }, folder, { updatedAt: Date.now() });
             const i = list.findIndex(f => f.id === entry.id);
             if (i === -1) list.push(entry); else list[i] = entry;
-            write('folders', list.slice(0, 100));
+            write('folders', list.slice(0, 500));
             return entry;
         },
 
@@ -648,7 +682,7 @@
             next.updatedAt = Date.now();
             const i = list.findIndex(s => s.id === next.id);
             if (i === -1) list.push(next); else list[i] = next;
-            write('schedules', list.slice(0, 40));
+            write('schedules', list.slice(0, 200));
             return next;
         },
 
@@ -719,7 +753,7 @@
             entry.repoIds = (entry.repoIds || []).slice(0, 40);
             const i = list.findIndex(w => w.id === entry.id);
             if (i === -1) list.push(entry); else list[i] = entry;
-            write('workspaces', list.slice(0, 40));
+            write('workspaces', list.slice(0, 200));
             return entry;
         },
 
@@ -806,6 +840,12 @@
             return conv;
         },
 
+        setupOf(conv) {
+            const out = {};
+            for (const key of SETUP) if (conv && conv[key] != null) out[key] = JSON.parse(JSON.stringify(conv[key]));
+            return out;
+        },
+
         updateConversation(id, patch) {
             const list = this.conversations();
             const i = list.findIndex(c => c.id === id);
@@ -852,23 +892,11 @@
         duplicateConversation(id, title) {
             const source = this.conversation(id);
             if (!source) return null;
-            const copy = this.createConversation({
+            const copy = this.createConversation(Object.assign(this.setupOf(source), {
                 title: title || source.title,
-                anon: source.anon,
-                anonPk: source.anonPk,
-                ephemeral: source.ephemeral,
-                folderId: source.folderId,
-                tags: (source.tags || []).slice(),
-                repoIds: (source.repoIds || []).slice(),
-                personaId: source.personaId,
-                workspaceId: source.workspaceId || null,
-                botId: source.botId || null,
-                systemPrompt: source.systemPrompt,
-                proModel: source.proModel,
-                mediaModel: source.mediaModel || null,
-                modelPin: !!source.modelPin,
                 rootId: window.NymbotHex.hex(crypto.getRandomValues(new Uint8Array(32)))
-            });
+            }));
+            if (window.NymbotDocs) window.NymbotDocs.copy(id, copy.id);
             this.saveMessages(copy.id, this.messages(id));
             return copy;
         },
@@ -915,8 +943,7 @@
         /// Either signal is enough.
         isGhost(convId) {
             if (this._ghosts.has(convId)) return true;
-            const conv = this.conversations().find(c => c.id === convId);
-            return !!(conv && conv.ephemeral);
+            return flagged().ghost.has(convId);
         },
 
         messages(convId) {
@@ -996,12 +1023,13 @@
             const list = this.messages(convId);
             const i = list.findIndex(m => m.id === msgId);
             if (i === -1) return null;
-            list[i] = Object.assign(list[i], patch);
+            list[i] = Object.assign(list[i], { updatedAt: Date.now() }, patch);
             this.saveMessages(convId, list);
             return list[i];
         },
 
-        deleteMessage(convId, msgId) {
+        deleteMessage(convId, msgId, undoable) {
+            if (!undoable && !this.isGhost(convId)) this.bury(msgId);
             this.saveMessages(convId, this.messages(convId).filter(m => m.id !== msgId));
         },
 
@@ -1010,6 +1038,7 @@
             const i = list.findIndex(m => m.id === msgId);
             if (i === -1) return list;
             const kept = list.slice(0, inclusive ? i : i + 1);
+            if (inclusive && !this.isGhost(convId)) for (const m of list.slice(i)) this.bury(m.id);
             this.saveMessages(convId, kept);
             return kept;
         },
@@ -1017,6 +1046,10 @@
         pinnedMessages() {
             const out = [];
             for (const conv of this.conversations()) {
+                if (!this.isGhost(conv.id)) {
+                    const raw = getRaw(P + 'msgs_' + conv.id);
+                    if (!raw || raw.indexOf('"pinned":true') === -1) continue;
+                }
                 for (const m of this.messages(conv.id)) {
                     if (m.pinned) out.push({ conv, message: m });
                 }
@@ -1034,6 +1067,7 @@
                 if ((conv.title || '').toLowerCase().includes(needle)) {
                     out.push({ conv, message: null, excerpt: conv.title });
                 }
+                if (!this.searchText(conv.id).includes(needle)) continue;
                 for (const m of this.messages(conv.id)) {
                     const body = (m.content || '').toLowerCase();
                     const at = body.indexOf(needle);
@@ -1105,27 +1139,51 @@
 
         importAll(payload, mode) {
             if (!payload || !Array.isArray(payload.conversations)) throw new Error('unreadable');
+            const names = ['folders', 'personas', 'prompts', 'skills', 'workspaces', 'memories', 'schedules', 'bots']
+                .filter(name => Array.isArray(payload[name]));
+            const Sync = window.NymbotSync;
+            const graves = Sync && typeof Sync.graves === 'function' ? Sync.graves() : {};
+            const ids = new Map();
+            for (const name of names) {
+                for (const item of payload[name]) if (item && item.id && graves[item.id]) ids.set(item.id, nextId(item.id, graves));
+            }
             if (mode === 'replace') {
                 for (const c of this.conversations()) if (!c.support) this.deleteConversation(c.id);
-            }
-            for (const name of ['folders', 'personas', 'prompts', 'skills', 'workspaces', 'memories', 'schedules', 'bots']) {
-                if (!Array.isArray(payload[name])) continue;
-                write(name, mode === 'replace' ? payload[name] : mergeById(read(name, []), payload[name]));
+                for (const name of names) {
+                    const kept = new Set(payload[name].map(item => item && item.id));
+                    const held = read(name, []);
+                    for (const item of Array.isArray(held) ? held : []) if (item && item.id && !kept.has(item.id)) this.bury(item.id);
+                }
             }
             let count = 0;
             const list = this.conversations();
-            const have = new Set();
+            const have = new Map();
             for (const c of list) {
-                have.add(c.id);
-                if (c.importedFrom) have.add(c.importedFrom);
+                have.set(c.id, c.id);
+                if (c.importedFrom) have.set(c.importedFrom, c.id);
+            }
+            for (const entry of payload.conversations) {
+                const source = entry && entry.conversation ? entry.conversation : {};
+                const original = source.importedFrom || source.id || null;
+                if (source.id && source.support !== true) ids.set(source.id, have.get(original) || uid());
+            }
+            const moved = (v) => {
+                if (typeof v === 'string') return ids.get(v) || v;
+                if (Array.isArray(v)) return v.map(moved);
+                if (!v || typeof v !== 'object') return v;
+                return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, moved(x)]));
+            };
+            for (const name of names) {
+                const incoming = payload[name].map(moved);
+                write(name, mode === 'replace' ? incoming : mergeById(read(name, []), incoming));
             }
             for (const entry of payload.conversations) {
                 const source = entry && entry.conversation ? entry.conversation : {};
                 if (source.support === true) continue;
                 const original = source.importedFrom || source.id || null;
                 if (original && have.has(original)) continue;
-                if (original) have.add(original);
-                const conv = Object.assign({}, source, { id: uid(), importedFrom: original });
+                const conv = Object.assign(moved(source), { id: ids.get(source.id) || uid(), importedFrom: original });
+                if (original) have.set(original, conv.id);
                 list.unshift(conv);
                 this.saveMessages(conv.id, Array.isArray(entry.messages) ? entry.messages : []);
                 const T = window.NymbotTranscripts;

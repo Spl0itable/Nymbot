@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../core/crypto/bech32_codec.dart';
+import '../core/utils/cut_text.dart';
 
 /// A shareable persona that carries no repositories, tokens, knowledge files or transcript.
 class Bot {
@@ -48,8 +49,15 @@ class Bot {
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
         .replaceAll(RegExp(r'^-|-$'), '');
-    if (cleaned.isEmpty) return 'bot';
-    return cleaned.length > 40 ? cleaned.substring(0, 40) : cleaned;
+    if (cleaned.isEmpty) {
+      if (name.trim().isEmpty) return 'bot';
+      var h = 0x811c9dc5;
+      for (final b in utf8.encode(name.trim())) {
+        h = ((h ^ b) * 0x01000193) & 0xffffffff;
+      }
+      return 'bot-${h.toRadixString(16).padLeft(8, '0')}';
+    }
+    return cutText(cleaned, 40);
   }
 
   String get dTag => '$dPrefix$slug';
@@ -110,7 +118,7 @@ class Bot {
   }
 
   static String _cut(String value, int max) =>
-      value.length > max ? value.substring(0, max) : value;
+      cutText(value, max);
 
   /// Only the four defining fields travel when a bot is shared.
   Map<String, dynamic> get shareable => {

@@ -105,6 +105,9 @@
         return Object.prototype.hasOwnProperty.call(PROVIDERS, provider || 'github');
     }
 
+    const PAGES_MAX = 10;
+    const PAGE_FULL = 50;
+
     async function listRepos(cfg) {
         const provider = PROVIDERS[cfg.provider || 'github'];
         if (!provider) throw new Error('unsupported');
@@ -112,18 +115,26 @@
         if (needsHost(cfg.provider) && !cfg.host) throw new Error('host');
         const base = provider.base(cfg.host);
         if (!base) throw new Error('host');
-        const url = base + provider.path;
-        let res;
-        try {
-            res = await fetch(url, { headers: provider.headers(cfg.token), redirect: 'error' });
-        } catch (e) {
-            // A network error and a CORS refusal are indistinguishable here.
-            throw new Error('unreachable');
+        const found = new Map();
+        for (let page = 1; page <= PAGES_MAX; page++) {
+            const url = base + provider.path + (page > 1 ? '&page=' + page : '');
+            let res;
+            try {
+                res = await fetch(url, { headers: provider.headers(cfg.token), redirect: 'error' });
+            } catch (e) {
+                // A network error and a CORS refusal are indistinguishable here.
+                if (page > 1) break;
+                throw new Error('unreachable');
+            }
+            if (page > 1 && !res.ok) break;
+            if (res.status === 401 || res.status === 403) throw new Error('denied');
+            if (!res.ok) throw new Error('failed:' + res.status);
+            const body = await res.json();
+            const before = found.size;
+            for (const row of provider.read(body)) if (row.repo) found.set(row.repo, row);
+            if (!Array.isArray(body) || body.length < PAGE_FULL || found.size === before) break;
         }
-        if (res.status === 401 || res.status === 403) throw new Error('denied');
-        if (!res.ok) throw new Error('failed:' + res.status);
-        const body = await res.json();
-        const rows = provider.read(body).filter((r) => r.repo);
+        const rows = [...found.values()];
         rows.sort((a, b) => a.repo.localeCompare(b.repo));
         return rows;
     }

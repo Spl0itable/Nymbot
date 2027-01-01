@@ -268,7 +268,7 @@
             const out = document.getElementById('skillCount');
             if (!body || !out) return;
             const n = body.value.length;
-            out.textContent = n ? t('{n} of {max} characters', { n: n.toLocaleString(), max: BODY_MAX.toLocaleString() }) : '';
+            out.textContent = n ? t('{n} of {max} characters', { n: window.NymbotI18n.count(n), max: window.NymbotI18n.count(BODY_MAX) }) : '';
         },
 
         button(label, role, run, opts) {

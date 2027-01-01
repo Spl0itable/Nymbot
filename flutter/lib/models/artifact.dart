@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../core/utils/cut_text.dart';
+
 class ArtifactVersion {
   const ArtifactVersion({required this.at, required this.body, this.note = ''});
 
@@ -128,7 +130,7 @@ class ArtifactHarvest {
     final heading = RegExp(r'^#{1,3}\s+(.+)$', multiLine: true).firstMatch(body);
     if (heading != null) {
       final h = heading.group(1)!;
-      return h.length > 48 ? h.substring(0, 48) : h;
+      return cutText(h, 48);
     }
     // The word boundary keeps `<!doctype html>` from reading as `type html`.
     final named = RegExp(
@@ -141,7 +143,36 @@ class ArtifactHarvest {
         orElse: () => 'Snippet');
     final cleaned = first.replaceFirst(RegExp(r'^[^\w<]+'), '');
     if (cleaned.isEmpty) return 'Snippet';
-    return cleaned.length > 40 ? cleaned.substring(0, 40) : cleaned;
+    return cutText(cleaned, 40);
+  }
+
+  static const _likeMin = 0.3;
+
+  static bool _generic(String title, String lang) =>
+      title == _titles[lang] || title == 'Snippet';
+
+  static double _likeness(String a, String b) {
+    Set<String> lines(String text) =>
+        text.split('\n').map((l) => l.trim()).where((l) => l.length > 3).toSet();
+    final x = lines(a);
+    final y = lines(b);
+    final least = x.length < y.length ? x.length : y.length;
+    return least == 0 ? 0 : x.intersection(y).length / least;
+  }
+
+  static int priorOf(List<Artifact> list, String title, String lang, String body, Set<String> taken) {
+    var best = -1;
+    var score = -1.0;
+    for (var i = 0; i < list.length; i++) {
+      final a = list[i];
+      if (a.title != title || a.lang != lang || taken.contains(a.id)) continue;
+      final like = a.body == body ? 2.0 : _likeness(a.body, body);
+      if (like > score) {
+        best = i;
+        score = like;
+      }
+    }
+    return score >= _likeMin || !_generic(title, lang) ? best : -1;
   }
 
   static List<({String lang, String body})> fences(String markdown) {
@@ -149,15 +180,17 @@ class ArtifactHarvest {
     final lines = markdown.replaceAll('\r\n', '\n').split('\n');
     var i = 0;
     while (i < lines.length) {
-      final open = RegExp(r'^\s*(?:```|~~~)([\w+#.-]*)\s*$').firstMatch(lines[i]);
+      final open = RegExp(r'^\s*(`{3,}|~{3,})\s*([\w+#.-]*)[^`]*$').firstMatch(lines[i]);
       if (open == null) {
         i++;
         continue;
       }
-      final lang = (open.group(1) ?? '').toLowerCase();
+      final mark = open.group(1)!;
+      final lang = (open.group(2) ?? '').toLowerCase();
+      final shut = RegExp('^\\s*${mark[0]}{${mark.length},}\\s*\$');
       final body = <String>[];
       i++;
-      while (i < lines.length && !RegExp(r'^\s*(?:```|~~~)\s*$').hasMatch(lines[i])) {
+      while (i < lines.length && !shut.hasMatch(lines[i])) {
         body.add(lines[i++]);
       }
       i++;

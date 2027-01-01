@@ -14,8 +14,11 @@
 
     const TEXTUAL = /\.(txt|md|markdown|json|jsonl|ya?ml|toml|ini|cfg|conf|env|csv|tsv|log|sql|sh|bash|zsh|fish|ps1|bat|js|mjs|cjs|jsx|ts|tsx|dart|py|rb|go|rs|java|kt|kts|swift|c|h|cc|cpp|hpp|cs|php|lua|r|scala|clj|ex|exs|erl|hs|ml|vue|svelte|html|htm|xml|svg|css|scss|less|gradle|properties|lock|diff|patch|gitignore|dockerfile|makefile)$/i;
 
+    const BARE_TEXT = /^(dockerfile|containerfile|makefile|gemfile|rakefile|procfile|jenkinsfile|vagrantfile|brewfile|justfile|license|readme|changelog|authors|codeowners)$/i;
+
     function looksTextual(file) {
         if (!file) return false;
+        if (BARE_TEXT.test(file.name || '')) return true;
         if (/^text\//i.test(file.type)) return true;
         if (/^application\/(json|xml|x-yaml|yaml|javascript|x-sh|sql)/i.test(file.type)) return true;
         if (!file.type && TEXTUAL.test(file.name || '')) return true;
@@ -75,15 +78,24 @@
             const img = new Image();
             img.onload = () => {
                 const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(img.width, img.height));
-                if (scale >= 1) { resolve(dataUrl); return; }
+                if (scale >= 1 && dataUrlBytes(dataUrl) <= MAX_IMAGE_BYTES) { resolve(dataUrl); return; }
                 const canvas = document.createElement('canvas');
                 canvas.width = Math.round(img.width * scale);
                 canvas.height = Math.round(img.height * scale);
                 const ctx = canvas.getContext('2d');
                 if (!ctx) { resolve(dataUrl); return; }
-                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                const as = (mime) => {
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    if (mime === 'image/jpeg') {
+                        ctx.fillStyle = '#fff';
+                        ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    }
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    return canvas.toDataURL(mime, 0.85);
+                };
                 try {
-                    resolve(canvas.toDataURL(type === 'image/png' ? 'image/png' : 'image/jpeg', 0.85));
+                    const clear = type === 'image/png' ? as('image/png') : '';
+                    resolve(clear && dataUrlBytes(clear) <= MAX_IMAGE_BYTES ? clear : as('image/jpeg'));
                 } catch (_) { resolve(dataUrl); }
             };
             img.onerror = () => resolve(dataUrl);
@@ -195,10 +207,11 @@
 
     async function fromClipboard(items, onError) {
         const out = [];
-        for (const item of items || []) {
-            if (item.kind !== 'file') continue;
-            const file = item.getAsFile();
-            if (!file) continue;
+        const files = Array.from(items || [])
+            .filter(item => item.kind === 'file')
+            .map(item => item.getAsFile())
+            .filter(Boolean);
+        for (const file of files) {
             try {
                 const built = await fromFile(file);
                 if (built) out.push(built);
@@ -209,11 +222,17 @@
         return out;
     }
 
+    function fenceFor(text) {
+        const longest = Math.max(0, ...(String(text || '').match(/^\s*`{3,}/gm) || []).map(m => m.trim().length));
+        return '`'.repeat(longest ? longest + 1 : 3);
+    }
+
     function wireBlock(attachment) {
         if (!attachment) return '';
         if (attachment.kind === 'doc' || attachment.kind === 'archive') return '';
         if (attachment.kind === 'text') {
-            return `\n\n--- attached file: ${attachment.name} ---\n\`\`\`${attachment.lang || ''}\n${attachment.text}\n\`\`\``;
+            const fence = fenceFor(attachment.text);
+            return `\n\n--- attached file: ${attachment.name} ---\n${fence}${attachment.lang || ''}\n${attachment.text}\n${fence}`;
         }
         if (attachment.kind === 'video') {
             if (attachment.url) return `\n\n--- attached video: ${attachment.name} ---\n${attachment.url}`;

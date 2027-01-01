@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../config.dart';
 import '../core/crypto/keys.dart' as keys;
+import '../core/utils/cut_text.dart';
 import '../models/conversation.dart';
 import '../models/nostr_event.dart';
 import '../models/workspace.dart';
@@ -173,7 +174,7 @@ class ChatShare {
       }
       final rawTitle = s['title'] ?? s['name'] ?? '';
       final title = rawTitle is String
-          ? (rawTitle.length > 300 ? rawTitle.substring(0, 300) : rawTitle)
+          ? cutText(rawTitle, 300)
           : '';
       out.add(title.isEmpty ? {'url': url} : {'url': url, 'title': title});
       if (out.length == 20) break;

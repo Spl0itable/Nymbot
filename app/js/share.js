@@ -251,7 +251,7 @@
     function stamp(ms) {
         if (!ms) return '';
         try {
-            return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+            return window.NymbotI18n.when(ms, { dateStyle: 'medium', timeStyle: 'short' });
         } catch (_) { return new Date(ms).toISOString(); }
     }
 

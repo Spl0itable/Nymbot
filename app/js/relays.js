@@ -170,7 +170,7 @@
         publish(event, timeoutMs) {
             const open = [...this.sockets.entries()].filter(([, ws]) => ws.readyState === 1);
             if (open.length === 0) return this._hold(event, timeoutMs);
-            const need = this.pooled ? 1 : 2;
+            const need = this.pooled ? 1 : Math.min(2, open.length);
             return new Promise((resolve) => {
                 let accepted = 0;
                 let settled = false;
@@ -330,9 +330,24 @@
             return [...seen.values()];
         },
 
+        _opened(ms) {
+            return new Promise((resolve) => {
+                const until = Date.now() + ms;
+                const look = () => {
+                    if ([...this.sockets.values()].some((ws) => ws.readyState === 1)) return resolve(true);
+                    if (Date.now() >= until) return resolve(false);
+                    setTimeout(look, 100);
+                };
+                look();
+            });
+        },
+
         fetch(filter, timeoutMs) {
             const open = [...this.sockets.entries()].filter(([, ws]) => ws.readyState === 1);
-            if (open.length === 0) return Promise.resolve([]);
+            if (open.length === 0) {
+                if (![...this.sockets.values()].some((ws) => ws.readyState === 0)) return Promise.resolve([]);
+                return this._opened(Math.min(timeoutMs || 4000, 4000)).then((up) => (up ? this.fetch(filter, timeoutMs) : []));
+            }
             return new Promise((resolve) => {
                 const id = subId();
                 const found = new Map();

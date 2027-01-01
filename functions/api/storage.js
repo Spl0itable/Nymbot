@@ -873,7 +873,7 @@ async function handleAccountAction(context, body) {
     removed.apiVideoJobs = await purgeRows(env.DB_BOT, "api_video_jobs");
     removed.usage = await purgeRows(env.DB_BOT, "bot_usage");
     removed.bot = 0;
-    var botTables = ["botpm_thread", "botpm_wraps", "botpm_turns", "botpm_runs", "botpm_results", "botpm_steer", "botpm_locks", "botpm_summary"];
+    var botTables = ["botpm_thread", "botpm_wraps", "botpm_turns", "botpm_runs", "botpm_results", "botpm_steer", "botpm_locks", "botpm_summary", "chan_runs", "chan_wraps", "staged_stash"];
     for (var bi = 0; bi < botTables.length; bi++) removed.bot += await purgeRows(env.DB_BOT, botTables[bi]);
     removed.shares = 0;
     if (hasD1(env.DB_PM)) {

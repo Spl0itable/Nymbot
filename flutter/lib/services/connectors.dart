@@ -1,3 +1,4 @@
+import '../core/utils/cut_text.dart';
 import '../features/i18n/i18n.dart';
 import '../models/connector.dart';
 import 'account_sync.dart';
@@ -168,7 +169,7 @@ class Connectors {
     if (p['kind'] == 'plan') return null;
     if (p['kind'] == 'server-run') return ServerRuns.pendingFrom(p, token);
     final raw = '${p['args'] ?? '{}'}';
-    final args = raw.length > argsKept ? raw.substring(0, argsKept) : raw;
+    final args = cutText(raw, argsKept);
     final length = p['argsLength'];
     return {
       'kind': 'mcp',

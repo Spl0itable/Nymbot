@@ -24,13 +24,27 @@
         + 'same very s t d ll m re ve please tell show give find does doesn document file pdf page pages').split(' '));
 
     function fold(text) {
-        return String(text || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
+        return String(text || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC');
+    }
+
+    const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー]+/gu;
+
+    function pairs(run, out) {
+        const chars = Array.from(run);
+        if (chars.length === 1) out.push(run);
+        for (let i = 1; i < chars.length; i++) out.push(chars[i - 1] + chars[i]);
     }
 
     function tokens(text) {
         const out = [];
-        for (const w of fold(text).split(/[^\p{L}\p{N}]+/u)) {
+        for (const w of fold(text).split(/[^\p{L}\p{N}\p{M}]+/u)) {
             if (!w) continue;
+            const runs = w.match(UNSPACED);
+            if (runs) {
+                for (const run of runs) pairs(run, out);
+                for (const rest of w.split(UNSPACED)) if (rest && !STOP.has(rest)) out.push(rest);
+                continue;
+            }
             if (w.length < 2 && !/\d/.test(w)) continue;
             if (STOP.has(w)) continue;
             out.push(w.length > 4 ? stem(w) : w);
@@ -553,6 +567,17 @@
         });
     }
 
+    function copy(from, to) {
+        const made = load(from).then(async (rows) => {
+            const own = rows.map((e) => Object.assign({}, e, { key: to + ':' + e.id, convId: to }));
+            cache.set(to, own);
+            if (own.length && !ghost(to)) await tx('readwrite', (s) => { for (const e of own) s.put(e); });
+            return own;
+        }).catch(() => cache.get(to) || []).finally(() => { loading.delete(to); });
+        loading.set(to, made);
+        return made;
+    }
+
     async function remove(convId, id) {
         await load(convId);
         cache.set(convId, list(convId).filter(e => e.id !== id));
@@ -718,7 +743,7 @@
         INLINE_MAX, CHUNK_TARGET, TURN_BUDGET,
         handles, fromFile, fromText, fromPages,
         tokens, rank, select, chunkText, chunkPages, chunkTable, stripHtml, docxText, unzipEntry,
-        load, loaded, list, keep, remove, forget, files, wipe,
+        load, loaded, list, keep, copy, remove, forget, files, wipe,
         wireFor, usage, usedNode, renderTray
     };
 })();

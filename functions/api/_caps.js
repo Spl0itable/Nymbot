@@ -143,6 +143,16 @@ export function capGuard(limitMilli, priceOf, firstCallMilli, reason, where) {
       why = "balance";
       return false;
     },
+    ready: async function (usage, calls, next) {
+      const n = Math.max(1, Math.floor(Number(calls) || 1));
+      const need = function () { return Math.ceil(seen(usage) + extra + n * nextOf(next) - limit); };
+      if (need() <= 0) return true;
+      if (why === "cap" || !grower) return false;
+      let got = 0;
+      try { got = Number(await grower(need())) || 0; } catch (e) { got = 0; }
+      if (got > 0) limit += got;
+      return need() <= 0;
+    },
     spend: function (milli) {
       const v = Number(milli);
       if (!held && Number.isFinite(v) && v > 0) extra += v;
@@ -187,6 +197,11 @@ export function capBudget(guard, budgetMilli, priceOf) {
       if (hit || !base || typeof base.more !== "function") return false;
       if (spentOf(usage) + Math.max(0, Number(plusMilli) || 0) >= budgetMilli) return false;
       return base.more(usage, next, plusMilli);
+    },
+    ready: async function (usage, calls, next) {
+      if (spentOf(usage) >= budgetMilli) return false;
+      if (!base) return true;
+      return typeof base.ready === "function" ? await base.ready(usage, calls, next) : base.room(usage, calls, next);
     },
     room: function (usage, calls, next) {
       hit = spentOf(usage) >= budgetMilli;

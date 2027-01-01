@@ -159,6 +159,13 @@ class DocLibrary extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> copy(String from, String to) async {
+    final docs = list(from);
+    if (docs.isEmpty) return;
+    _cache[to] = [...docs];
+    await _save(to);
+  }
+
   Future<void> remove(String convId, String id) async {
     _cache[convId] = list(convId).where((d) => d.id != id).toList();
     await _save(convId);

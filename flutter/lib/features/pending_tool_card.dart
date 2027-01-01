@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../core/theme/theme.dart';
+import '../core/utils/cut_text.dart';
 import '../services/chat_engine.dart' show ApprovalCost;
 import '../services/server_runs.dart';
 import 'credit_notes.dart';
@@ -302,7 +303,7 @@ class _PendingToolCardState extends State<PendingToolCard> {
     final pending = widget.pending;
     final args = '${pending['args'] ?? '{}'}';
     final long = args.length > PendingToolCard.previewChars;
-    final shown = long && !_all ? args.substring(0, PendingToolCard.previewChars) : args;
+    final shown = long && !_all ? cutText(args, PendingToolCard.previewChars) : args;
     final given = pending['argsLength'];
     final total = given is num && given > args.length ? given.toInt() : args.length;
     final hidden = total - shown.length;

@@ -11,6 +11,12 @@
     const CATALOG_URL = '/app/i18n/catalog.json';
     const NO_CATALOG = '00000000';
     const MT_BATCH = 25;
+    const MT_PARALLEL = 3;
+    const MT_ROUNDS = 4;
+    const MT_TRIES = 5;
+    const MT_RETRY_MS = 5000;
+    const MT_KEEP = 1000;
+    const MT_SAVE_MS = 800;
     const MT_CHARS = 18000;
     const MT_MAX = 5000;
     const MT_CONTEXT = 'Nymbot app interface';
@@ -110,6 +116,7 @@
 
     const I18n = {
         lang: 'en',
+        choice: 'en',
         pack: null,
         ready: null,
         settled: false,
@@ -117,15 +124,23 @@
         mtTried: new Set(),
         mtQueue: [],
         mtTimer: null,
+        mtActive: 0,
+        mtFailed: new Map(),
+        mtRounds: 0,
+        mtRetry: null,
+        mtHold: 0,
+        mtSaveTimer: null,
         sources: new Set(),
         statics: staticSources(),
         rendered: new Map(),
         catalog: NO_CATALOG,
 
+        stored() {
+            try { return localStorage.getItem(C.storagePrefix + 'lang'); } catch (_) { return null; }
+        },
+
         pick(published) {
-            const stored = (() => {
-                try { return localStorage.getItem(C.storagePrefix + 'lang'); } catch (_) { return null; }
-            })();
+            const stored = this.stored();
             if (stored && (stored === 'en' || published.includes(stored))) return stored;
             for (const tag of navigator.languages || [navigator.language || 'en']) {
                 const code = String(tag);
@@ -167,20 +182,28 @@
             return this.catalog == null ? null : 'c' + this.catalog;
         },
 
+        fetchPack(code) {
+            return fetch(`/app/i18n/${code}.json`, { cache: 'no-cache' })
+                .then((resp) => (resp.ok ? resp.json() : null))
+                .catch(() => null);
+        },
+
         async init() {
-            [this.available, this.catalog] = await Promise.all([this.published(), this.catalogHash()]);
+            const index = Promise.all([this.published(), this.catalogHash()]);
+            const stored = this.stored();
+            const early = stored && stored !== 'en' && /^[A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?$/.test(stored) ? this.fetchPack(stored) : null;
+            [this.available, this.catalog] = await index;
             this.lang = this.pick(this.available.map((l) => l.code));
+            this.choice = this.lang;
             if (this.lang === 'en') return this.settle();
-            try {
-                const resp = await fetch(`/app/i18n/${this.lang}.json`, { cache: 'no-cache' });
-                if (resp.ok) this.pack = await resp.json();
-            } catch (_) { this.pack = null; }
+            this.pack = await (early && stored === this.lang ? early : this.fetchPack(this.lang));
             if (!this.pack || typeof this.pack !== 'object') { this.pack = null; this.lang = 'en'; return this.settle(); }
             document.documentElement.lang = this.lang;
             if (RTL.has(this.lang)) document.documentElement.dir = 'rtl';
             this.mt = this.loadMt(this.lang);
+            this.pruneMt(this.lang);
             this.settle();
-            for (const source of [...this.statics, ...this.sources]) {
+            for (const source of [...this.sources, ...this.statics]) {
                 if (this.lookup(source) == null) this.want(source);
             }
             this.translateDom(document.body);
@@ -204,8 +227,25 @@
             return {};
         },
 
+        pruneMt(keep) {
+            const base = this.mtKey('');
+            try {
+                for (const key of Object.keys(localStorage)) {
+                    if (key.startsWith(base) && key !== this.mtKey(keep)) localStorage.removeItem(key);
+                }
+            } catch (_) { }
+        },
+
         saveMt() {
+            if (!this.mtSaveTimer) this.mtSaveTimer = setTimeout(() => this.writeMt(), MT_SAVE_MS);
+        },
+
+        writeMt() {
+            clearTimeout(this.mtSaveTimer);
+            this.mtSaveTimer = null;
             if (this.catalog == null) return;
+            const keys = Object.keys(this.mt);
+            for (let i = 0; i < keys.length - MT_KEEP; i++) delete this.mt[keys[i]];
             try { localStorage.setItem(this.mtKey(this.lang), JSON.stringify({ v: this.cacheKey(), m: this.mt })); } catch (_) { }
         },
 
@@ -221,13 +261,15 @@
             if (!this.settled || this.lang === 'en' || !this.pack) return;
             if (this.mtTried.has(source) || !wordy(source)) return;
             this.mtTried.add(source);
+            this.queueMt(source);
+        },
+
+        queueMt(source) {
             this.mtQueue.push(source);
             if (!this.mtTimer) this.mtTimer = setTimeout(() => this.flushMt(), 30);
         },
 
-        async flushMt() {
-            this.mtTimer = null;
-            const lang = this.lang;
+        takeMt() {
             const batch = [];
             let chars = 0;
             while (this.mtQueue.length && batch.length < MT_BATCH) {
@@ -236,10 +278,25 @@
                 batch.push(this.mtQueue.shift());
                 chars += next.length;
             }
-            if (this.mtQueue.length) this.mtTimer = setTimeout(() => this.flushMt(), 0);
-            if (!batch.length) return;
+            return batch;
+        },
+
+        flushMt() {
+            this.mtTimer = null;
+            while (this.mtQueue.length && this.mtActive < MT_PARALLEL) {
+                this.mtActive++;
+                this.sendMt(this.takeMt(), this.lang).then(() => {
+                    this.mtActive--;
+                    if (this.mtQueue.length) this.flushMt();
+                    else this.retryMt();
+                });
+            }
+        },
+
+        async sendMt(batch, lang) {
             const shielded = batch.map(shield);
             let out = null;
+            let wait = 0;
             try {
                 const resp = await fetch(MT_URL, {
                     method: 'POST',
@@ -254,18 +311,41 @@
                 if (resp.ok) {
                     const data = await resp.json();
                     if (data && Array.isArray(data.translations)) out = data.translations;
+                } else if (resp.status === 429) {
+                    wait = Math.min(600, Number(resp.headers && resp.headers.get('Retry-After')) || 60) * 1000;
                 }
             } catch (_) { out = null; }
-            if (!out || lang !== this.lang) return;
+            if (lang !== this.lang) return;
+            if (wait) this.mtHold = Date.now() + wait;
             let got = 0;
             batch.forEach((source, i) => {
-                const back = unshield(out[i], shielded[i].tokens);
-                if (back) { this.mt[source] = back; got++; }
+                const back = out ? unshield(out[i], shielded[i].tokens) : null;
+                if (back) {
+                    this.mt[source] = back;
+                    this.mtFailed.delete(source);
+                    got++;
+                } else {
+                    this.mtFailed.set(source, (this.mtFailed.get(source) || 0) + (out ? 2 : 1));
+                }
             });
             if (!got) return;
+            this.mtRounds = 0;
             this.saveMt();
             this.translateDom(document.body);
             try { window.dispatchEvent(new CustomEvent('nymbot:i18n', { detail: { lang } })); } catch (_) { }
+        },
+
+        retryMt() {
+            if (this.mtRetry || this.mtActive || this.mtQueue.length || this.mtRounds >= MT_ROUNDS) return;
+            if (![...this.mtFailed.values()].some((tries) => tries < MT_TRIES)) return;
+            this.mtRounds++;
+            const wait = Math.max(MT_RETRY_MS * this.mtRounds, this.mtHold - Date.now());
+            this.mtRetry = setTimeout(() => {
+                this.mtRetry = null;
+                for (const [source, tries] of this.mtFailed) {
+                    if (tries < MT_TRIES && this.lookup(source) == null) this.queueMt(source);
+                }
+            }, wait);
         },
 
         remember(output, source, vars) {
@@ -290,6 +370,15 @@
             if (!known) return null;
             const hit = this.lookup(v);
             return hit == null || hit === v ? null : value.replace(v, hit);
+        },
+
+        when(ms, options) {
+            const d = new Date(ms);
+            const device = (typeof navigator !== 'undefined' && navigator.language) || '';
+            const same = device.toLowerCase().split('-')[0] === String(this.lang).toLowerCase().split('-')[0];
+            try {
+                return d.toLocaleString(same ? undefined : this.lang, options);
+            } catch (_) { return d.toISOString().slice(0, 16).replace('T', ' '); }
         },
 
         /// Never abbreviated, and grouped by hand rather than toLocaleString so it is locale-independent.
@@ -335,6 +424,15 @@
     };
 
     const RTL = new Set(['ar', 'he', 'fa', 'ur', 'ps', 'sd', 'ckb', 'yi', 'dv']);
+
+    if (typeof window.addEventListener === 'function') {
+        window.addEventListener('pagehide', () => { if (I18n.mtSaveTimer) I18n.writeMt(); });
+        window.addEventListener('online', () => {
+            I18n.mtRounds = 0;
+            for (const source of I18n.mtFailed.keys()) I18n.mtFailed.set(source, 0);
+            I18n.retryMt();
+        });
+    }
 
     I18n.ready = I18n.init();
     window.NymbotI18n = I18n;

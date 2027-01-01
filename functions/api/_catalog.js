@@ -12,6 +12,7 @@ async function resolveCatalogDb(env) {
   if (catalogBindingChecked) {
     return catalogBindingName && hasD1(env[catalogBindingName]) ? env[catalogBindingName] : null;
   }
+  var sure = true;
   for (var i = 0; i < CATALOG_BINDINGS.length; i++) {
     var name = CATALOG_BINDINGS[i];
     var db = env && env[name];
@@ -21,9 +22,11 @@ async function resolveCatalogDb(env) {
       catalogBindingName = name;
       catalogBindingChecked = true;
       return db;
-    } catch (e) { /* table not in this database — try the next binding */ }
+    } catch (e) {
+      if (!/no such table/i.test(String((e && e.message) || e))) sure = false;
+    }
   }
-  catalogBindingChecked = true;
+  catalogBindingChecked = sure;
   catalogBindingName = null;
   return null;
 }
@@ -156,7 +159,7 @@ export async function catalogProModels(env, opts) {
       "ORDER BY (hosting = 'third-party') DESC, author_slug, slug"
     ).all();
     rows = rs.results || [];
-  } catch (e) { return null; }
+  } catch (e) { return cache.data || null; }
   if (!rows.length) return null;
 
   try {
@@ -327,7 +330,7 @@ export async function catalogMediaParams(env, opts) {
       "AND task_slug IN (" + MEDIA_TASKS.map(function () { return "?"; }).join(", ") + ")"
     ).bind(...MEDIA_TASKS).all();
     rows = rs.results || [];
-  } catch (e) { return null; }
+  } catch (e) { return mediaCache.data || null; }
   if (!rows.length) return null;
 
   var byModelId = {};
@@ -402,7 +405,7 @@ export async function catalogGenerators(env, opts) {
       tasks.map(function () { return "?"; }).join(", ") + ") ORDER BY author_slug, slug"
     ).bind(...tasks).all();
     rows = rs.results || [];
-  } catch (e) { return null; }
+  } catch (e) { return generatorCache.data || null; }
   if (!rows.length) return null;
   try {
     var os = await replica(db).prepare("SELECT id, patch FROM ai_model_overrides").all();
@@ -507,7 +510,7 @@ export async function catalogEmbeddingModels(env, opts) {
       EMBEDDING_TASKS.map(function () { return "?"; }).join(", ") + ")"
     ).bind(...EMBEDDING_TASKS).all();
     rows = rs.results || [];
-  } catch (e) { return null; }
+  } catch (e) { return embeddingCache.data || null; }
   try {
     var os = await replica(db).prepare("SELECT id, patch FROM ai_model_overrides").all();
     (os.results || []).forEach(function (r) {

@@ -19,6 +19,8 @@
 
     const EPOCH_SCAN = 12;
     const PREVIOUS_EPOCHS = 3;
+    const EXTENSION_TRIES = 15;
+    const EXTENSION_WAIT_MS = 200;
 
     const Identity = {
         pubkey: null,
@@ -81,13 +83,22 @@
             this.rootLocked = !next;
         },
 
-        async extensionPubkey() {
-            if (!window.nostr || typeof window.nostr.getPublicKey !== 'function') {
-                throw new Error(t('No Nostr extension found in this browser.'));
+        async extension(again) {
+            const found = () => (window.nostr && typeof window.nostr.getPublicKey === 'function' ? window.nostr : null);
+            if (again) this._extensionMissing = false;
+            for (let left = this._extensionMissing ? 0 : EXTENSION_TRIES; left > 0 && !found(); left--) {
+                await new Promise((done) => setTimeout(done, EXTENSION_WAIT_MS));
             }
-            const pk = await window.nostr.getPublicKey();
+            this._extensionMissing = !found();
+            if (this._extensionMissing) throw new Error(t('No Nostr extension found in this browser. Install Alby, nos2x or another NIP-07 signer, then reload this page.'));
+            return found();
+        },
+
+        async extensionPubkey() {
+            const ext = await this.extension(true);
+            const pk = await ext.getPublicKey();
             if (!/^[0-9a-f]{64}$/i.test(pk || '')) throw new Error(t('The extension returned no key.'));
-            if (!window.nostr.nip44 || typeof window.nostr.nip44.encrypt !== 'function') {
+            if (!ext.nip44 || typeof ext.nip44.encrypt !== 'function') {
                 throw new Error(t('This extension cannot do NIP-44 encryption, which private messages need.'));
             }
             return pk.toLowerCase();
@@ -238,7 +249,7 @@
         },
 
         canSign() {
-            return !!(this._sk || this.remote || (this.pubkey && window.nostr && typeof window.nostr.signEvent === 'function'));
+            return !!(this._sk || this.remote || (this.pubkey && (window.nostr || (this.method === 'nip07' && !this._extensionMissing))));
         },
 
         async signEvent(event) {
@@ -246,8 +257,9 @@
             if (this._sk) return NT().finalizeEvent(evt, this._sk);
             if (this.remote) return this.remote.sign(evt);
             if (!this.canSign()) throw new Error(t('No signer is connected.'));
-            const signed = await window.nostr.signEvent(evt);
+            const signed = await (await this.extension()).signEvent(evt);
             if (!signed || !signed.sig) throw new Error(t('The extension refused to sign.'));
+            if (signed.pubkey && signed.pubkey !== this.pubkey) throw new Error(t('Your browser extension is using a different key. Switch it back to this account.'));
             return signed;
         },
 
@@ -257,7 +269,7 @@
                 return T.nip44.encrypt(plaintext, T.nip44.getConversationKey(this._sk, peerPubkey));
             }
             if (this.remote) return this.remote.nip44Encrypt(peerPubkey, plaintext);
-            return window.nostr.nip44.encrypt(peerPubkey, plaintext);
+            return (await this.extension()).nip44.encrypt(peerPubkey, plaintext);
         },
 
         async decryptFrom(peerPubkey, payload) {
@@ -266,7 +278,7 @@
                 return T.nip44.decrypt(payload, T.nip44.getConversationKey(this._sk, peerPubkey));
             }
             if (this.remote) return this.remote.nip44Decrypt(peerPubkey, payload);
-            return window.nostr.nip44.decrypt(peerPubkey, payload);
+            return (await this.extension()).nip44.decrypt(peerPubkey, payload);
         },
 
         forget() {

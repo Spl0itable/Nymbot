@@ -34,6 +34,8 @@ class _SearchSheetState extends State<_SearchSheet> {
       TextEditingController(text: widget.term);
   late String _term = widget.term;
   bool _archived = false;
+  ({String term, bool archived})? _asked;
+  List<({Conversation conv, ChatMessage? message, String excerpt})> _hits = const [];
 
   @override
   void dispose() {
@@ -43,8 +45,12 @@ class _SearchSheetState extends State<_SearchSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
-    final hits = app.store.searchAll(_term, includeArchived: _archived);
+    final asked = (term: _term, archived: _archived);
+    if (_asked != asked) {
+      _asked = asked;
+      _hits = AppScope.read(context).store.searchAll(_term, includeArchived: _archived, limit: 120);
+    }
+    final hits = _hits;
     final media = MediaQuery.of(context);
     final tight = media.size.height - media.viewInsets.bottom < 520 ||
         media.textScaler.scale(1) > 1.3;
@@ -109,7 +115,7 @@ class _SearchSheetState extends State<_SearchSheet> {
                     : ListView.builder(
                         key: const ValueKey('search-results'),
                         shrinkWrap: true,
-                        itemCount: hits.length > 120 ? 120 : hits.length,
+                        itemCount: hits.length,
                         itemBuilder: (context, i) {
                           final hit = hits[i];
                           return ListTile(
@@ -298,6 +304,7 @@ class _TagsSheetState extends State<_TagsSheet> {
                   onPressed: () async {
                     if (_folder.text.trim().isEmpty) return;
                     final created = await app.createFolder(_folder.text.trim());
+                    if (!mounted) return;
                     _folder.clear();
                     setState(() => _folderId = created.id);
                   },

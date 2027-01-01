@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:share_plus/share_plus.dart';
 
+import '../core/utils/cut_text.dart';
 import '../core/utils/safe_url.dart';
 import '../features/i18n/i18n.dart';
 
@@ -73,7 +74,7 @@ class BotFile {
         .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
         .trim();
     if (s.isEmpty) return 'file';
-    return s.length > 120 ? s.substring(0, 120) : s;
+    return cutText(s, 120);
   }
 
   static BotFile? parse(String line) {

@@ -47,7 +47,7 @@ class MemoryKeeper {
     if (body.isEmpty || body.length > 2000) return const [];
     if (conv != null && (conv.ephemeral || conv.anon)) return const [];
     final out = <MemoryProposal>[];
-    for (final line in body.split(RegExp(r'[\n.!?]+'))) {
+    for (final line in body.split(RegExp(r'\n+|[.!?]+(?=\s|$)'))) {
       final sentence = line.trim();
       if (sentence.isEmpty || _asking.hasMatch(sentence)) continue;
       for (final rule in _rules) {

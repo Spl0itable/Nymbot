@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/theme/theme.dart';
+import '../core/utils/cut_text.dart';
 import '../models/artifact.dart';
 import '../models/conversation.dart';
 import '../models/model_maker.dart';
@@ -480,7 +481,7 @@ class _MessageBubbleState extends State<MessageBubble> {
 
   static String _short(String command) {
     final one = command.replaceAll(RegExp(r'\s+'), ' ').trim();
-    return one.length > 80 ? '${one.substring(0, 80)}…' : one;
+    return one.length > 80 ? '${cutText(one, 80)}…' : one;
   }
 
   Widget _content(BuildContext context, ChatMessage m, bool self, ThemeData theme) {
@@ -1305,12 +1306,7 @@ class DayMark extends StatelessWidget {
 
 String revealed(String text, int? upTo) {
   if (upTo == null || upTo >= text.length) return text;
-  var cut = upTo < 0 ? 0 : upTo;
-  if (cut > 0) {
-    final unit = text.codeUnitAt(cut - 1);
-    if (unit >= 0xD800 && unit <= 0xDBFF) cut--;
-  }
-  return text.substring(0, cut);
+  return cutText(text, upTo < 0 ? 0 : upTo);
 }
 
 class TypingIndicator extends StatelessWidget {

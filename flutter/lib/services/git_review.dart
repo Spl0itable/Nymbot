@@ -82,6 +82,16 @@ Map<String, dynamic>? checkpointOfApplied(List<Map<String, dynamic>> marks) {
   };
 }
 
+Map<String, dynamic>? _joinMarks(Iterable<Map<String, dynamic>> list) => checkpointOfApplied([
+      for (final one in list) {...one}..remove('also'),
+    ]);
+
+Map<String, dynamic>? restOfStaged(Map<String, dynamic> staged, int done) =>
+    _joinMarks(allStaged(staged).skip(done));
+
+Map<String, dynamic>? joinedMarks(Map<String, dynamic>? mark, List<Map<String, dynamic>> more) =>
+    _joinMarks([...allStaged(mark), ...more]);
+
 const String whenDoneDefault = 'pr';
 const List<String> whenDoneOptions = ['pr', 'merge', 'leave'];
 const int branchRecordsMax = 50;

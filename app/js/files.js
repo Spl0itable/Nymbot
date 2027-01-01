@@ -191,8 +191,12 @@
             }
             setTimeout(() => URL.revokeObjectURL(url), 60000);
         } catch (_) {
-            if (tab) tab.close();
-            window.open(info.url, '_blank', 'noopener,noreferrer');
+            if (tab) {
+                try { tab.opener = null; } catch (_) { }
+                tab.location.href = info.url;
+            } else {
+                window.open(info.url, '_blank', 'noopener,noreferrer');
+            }
         }
     }
 

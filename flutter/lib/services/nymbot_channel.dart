@@ -531,31 +531,37 @@ class ChanHistory {
     return '\n\n${Attachment.textBlock(_name(a), '${a['lang'] ?? ''}', text)}';
   }
 
-  static final Map<String, int> _costs = {};
+  static final Map<String, ({int cost, String fence})> _costs = {};
 
   static ({int cost, int chars})? _measure(Map<String, dynamic> a) {
     final text = a['text'];
     if (a['kind'] != 'text' || text is! String) return null;
-    final frame = '\n\n${Attachment.textBlock(_name(a), '${a['lang'] ?? ''}', '')}';
     final id = a['id'];
     final key = id is String && id.isNotEmpty ? '$id\n${text.length}' : null;
-    var cost = key == null ? null : _costs[key];
-    if (cost == null) {
-      cost = WireLimits.bodyCost(text);
+    var held = key == null ? null : _costs[key];
+    if (held == null) {
+      held = (cost: WireLimits.bodyCost(text), fence: Attachment.fenceFor(text));
       if (key != null) {
         if (_costs.length >= 512) _costs.clear();
-        _costs[key] = cost;
+        _costs[key] = held;
       }
     }
-    return (cost: WireLimits.bodyCost(frame) + cost, chars: frame.length + text.length);
+    final frame = '\n\n${Attachment.textBlock(_name(a), '${a['lang'] ?? ''}', '', fence: held.fence)}';
+    return (cost: WireLimits.bodyCost(frame) + held.cost, chars: frame.length + text.length);
   }
 
   static List<Map<String, dynamic>> normalize(List<ChatMessage> msgs, {String? exclude}) {
     final out = <Map<String, dynamic>>[];
+    final now = DateTime.now();
+    DateTime? sentAt;
     for (final m in msgs) {
       if (m.role != ChatRole.self && m.role != ChatRole.bot) continue;
       if (m.pending != null) continue;
-      if (exclude != null && m.wire == exclude) continue;
+      if (exclude != null && m.wire == exclude) {
+        sentAt = m.at;
+        continue;
+      }
+      if (sentAt != null && m.at.isAfter(sentAt) && !m.at.isAfter(now)) continue;
       final s = m.chanSummary;
       final q = m.quote;
       final seed = m.seed;

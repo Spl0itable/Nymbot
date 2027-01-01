@@ -1,3 +1,4 @@
+import '../core/utils/cut_text.dart';
 import '../features/i18n/i18n.dart';
 import '../features/progress_lines.dart';
 import '../models/conversation.dart';
@@ -93,7 +94,7 @@ class Tasks {
 
   static String _clip(Object? v, int max) {
     final s = '${v ?? ''}'.replaceAll(RegExp(r'\s+'), ' ').trim();
-    return s.length > max ? s.substring(0, max) : s;
+    return cutText(s, max);
   }
 
   static Map<String, dynamic>? compact(Object? step) {
@@ -231,7 +232,7 @@ class Tasks {
 
   static String _stage(Object? raw) {
     final s = '${raw ?? ''}'.toLowerCase().replaceAll(RegExp(r'[^a-z-]'), '');
-    return s.length > 30 ? s.substring(0, 30) : s;
+    return cutText(s, 30);
   }
 
   static String _teamLine(Map<String, dynamic> s) {

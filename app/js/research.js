@@ -90,11 +90,12 @@
         return true;
     }
 
-    function claim(ui, conv, typed) {
+    function claim(ui, conv, typed, own) {
         const asked = command(typed);
-        if (asked == null && !armed) return null;
+        const on = armed && own !== false;
+        if (asked == null && !on) return null;
         const question = asked != null ? asked : typed;
-        if (armed) {
+        if (on) {
             armed = false;
             ui.refreshToolbar();
         }

@@ -324,7 +324,10 @@ class RelayPool {
   }
 
   /// Tracked so [close] can cancel reconnects scheduled before shutdown.
-  void _track(Timer timer) => _timers.add(timer);
+  void _track(Timer timer) {
+    _timers.removeWhere((t) => !t.isActive);
+    _timers.add(timer);
+  }
 
   void _send(_Relay relay, List<dynamic> frame) {
     try {
@@ -341,9 +344,10 @@ class RelayPool {
           : _hold(event, timeout);
     }
     // The proxy sends one OK per event regardless of relay count.
-    final need = pooled ? 1 : 2;
+    final need = pooled ? 1 : min(2, open.length);
     final done = Completer<int>();
     final taps = <StreamSubscription>[];
+    final answered = <_Relay>{};
     var accepted = 0;
 
     void finish() {
@@ -354,16 +358,21 @@ class RelayPool {
       done.complete(accepted);
     }
 
+    void answer(_Relay relay, bool ok) {
+      if (!answered.add(relay)) return;
+      if (ok) accepted++;
+      if (accepted >= need || answered.length >= open.length) finish();
+    }
+
     for (final relay in open) {
       taps.add(relay.frames.stream.listen((frame) {
-        if (frame.length >= 3 &&
-            frame[0] == 'OK' &&
-            frame[1] == event.id &&
-            frame[2] != false) {
-          accepted++;
-          if (accepted >= need) finish();
+        if (frame.length < 3 || frame[0] != 'OK' || frame[1] != event.id) return;
+        if (frame[2] != false) {
+          answer(relay, true);
+        } else if (relay != _pool) {
+          answer(relay, false);
         }
-      }));
+      }, onDone: () => answer(relay, false)));
       _send(relay, ['EVENT', event.toJson()]);
     }
     _track(Timer(timeout ?? const Duration(seconds: 4), finish));
@@ -393,7 +402,7 @@ class RelayPool {
     final found = <String, NostrEvent>{};
     final done = Completer<List<NostrEvent>>();
     final taps = <StreamSubscription>[];
-    var eose = 0;
+    final ended = <_Relay>{};
 
     void finish() {
       if (done.isCompleted) return;
@@ -406,6 +415,10 @@ class RelayPool {
       done.complete(found.values.toList());
     }
 
+    void end(_Relay relay) {
+      if (ended.add(relay) && ended.length >= open.length) finish();
+    }
+
     for (final relay in open) {
       taps.add(relay.frames.stream.listen((frame) {
         if (frame.length < 2 || frame[1] != id) return;
@@ -414,10 +427,10 @@ class RelayPool {
             final evt = NostrEvent.fromJson(frame[2] as Map<String, dynamic>);
             found[evt.id] = evt;
           } catch (_) {}
-        } else if (frame[0] == 'EOSE') {
-          if (++eose >= open.length) finish();
+        } else if (frame[0] == 'EOSE' || frame[0] == 'CLOSED') {
+          end(relay);
         }
-      }));
+      }, onDone: () => end(relay)));
       _send(relay, ['REQ', id, filter]);
     }
     _track(Timer(timeout ?? const Duration(seconds: 4), finish));

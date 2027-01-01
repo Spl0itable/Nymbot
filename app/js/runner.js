@@ -275,13 +275,15 @@
         const input = document.getElementById('input');
         if (!input) return;
         const body = outputText(result);
-        const text = t('Here is the output of that code, run on my device:') + '\n```text\n' + body + '\n```';
+        const fence = '`'.repeat((body.match(/`{3,}/g) || []).reduce((n, x) => Math.max(n, x.length + 1), 3));
+        const text = t('Here is the output of that code, run on my device:') + '\n' + fence + 'text\n' + body + '\n' + fence;
         const prev = String(input.value || '').trim();
         input.value = prev ? prev + '\n\n' + text : text;
         const U = window.NymbotUI;
         if (U) {
             if (typeof U.autoGrow === 'function') U.autoGrow();
             if (typeof U.updateHints === 'function') U.updateHints();
+            if (U.conv) window.NymbotStore.setDraft(U.conv.id, input.value);
         }
         if (typeof input.focus === 'function') input.focus();
     }

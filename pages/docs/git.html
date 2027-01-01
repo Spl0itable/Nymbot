@@ -100,7 +100,12 @@
                 can list directories, read files and search the tree, then answer using what it actually
                 found &mdash; so "why does the retry loop give up early" is answered from your code, not
                 from a guess about code that looks like yours.</p>
-            <p>It sees the branch you connected, at its current head.</p>
+            <p>It sees the branch you connected, at its current head. Files of any size can be searched and
+                read; a long one is read a part at a time. Large data files, such as JSON catalogues and
+                lockfiles, may be left out of a general search, and the model is told which ones so it can
+                search them by name. Large files can be changed like any other: the model sends only the lines it
+                changes, up to 2 MB of new text at a time, in files of up to 100 MB. Your git host may set a
+                lower limit for one file.</p>
             <p>With <a href="/docs/server-runs/#in-a-repository">server runs</a> turned on for the chat, it
                 can also ask to run a command against your code, such as the tests, on a Nymbot server. Every
                 run waits for you to allow it.</p>
@@ -205,8 +210,8 @@
             </div>
 
             <h2 id="cost">What a repo task costs</h2>
-            <p>A repo task uses up to six model calls per message &mdash; look, read, search, answer &mdash;
-                each billed at the pinned model's <a href="/docs/credits/#what-a-reply-costs">Pro price</a>.
+            <p>A repo task usually takes between 6 and 24 model calls per message &mdash; look, read, search,
+                change, check, answer &mdash; and more for a long job or several repositories. Each is billed at the pinned model's <a href="/docs/credits/#what-a-reply-costs">Pro price</a>.
                 Only the calls actually used are charged, so a question answered from one file costs about
                 what an ordinary reply costs.</p>
             <p>The app reports the total and the number of calls after each repo task.</p>

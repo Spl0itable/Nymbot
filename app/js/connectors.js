@@ -4,7 +4,7 @@
     const Store = window.NymbotStore;
     const Api = window.NymbotApi;
 
-    const MAX_CONNECTORS = 40;
+    const MAX_CONNECTORS = 200;
     const MAX_PER_CHAT = 3;
     const SECRET_FIELDS = ['token', 'headerValue'];
     const SECRET_BUNDLE = ['url', 'token', 'headerValue'];
@@ -309,6 +309,7 @@
         resetForm() {
             this.editing = null;
             this.tested = null;
+            this.testedUrl = '';
             this.autoAll = false;
             this.autoTools = new Set();
             if (!$('connectorForm')) return;
@@ -330,6 +331,7 @@
         edit(ui, c) {
             this.editing = c.id;
             this.tested = Array.isArray(c.tools) ? c.tools.map(tool => Object.assign({}, tool)) : null;
+            this.testedUrl = c.url || '';
             this.autoAll = c.autoAllow === true;
             this.autoTools = new Set(Array.isArray(c.autoAllow) ? c.autoAllow : []);
             $('connectorName').value = c.name || '';
@@ -443,6 +445,7 @@
                     destructive: !!tool.destructive,
                     enabled: before.has(tool.name) ? before.get(tool.name) !== false : true
                 }));
+                this.testedUrl = cfg.url;
                 this.renderTools(this.tested);
                 const who = res.server && res.server.name ? res.server.name : cfg.name;
                 ui.modalStatus('connectorStatus', t('Connected to {name}: {n} tools.', { name: who, n: this.tested.length }), 'ok');
@@ -457,8 +460,9 @@
             const cfg = this.readForm();
             const problem = this.formProblem(cfg);
             if (problem) { ui.modalStatus('connectorStatus', problem, 'warn'); return; }
-            cfg.tools = this.tested ? this.tested.map(tool => Object.assign({}, tool)) : null;
-            cfg.autoAllow = this.autoAll ? true : Array.from(this.autoTools || []);
+            const moved = !!this.testedUrl && this.testedUrl !== cfg.url;
+            cfg.tools = this.tested && !moved ? this.tested.map(tool => Object.assign({}, tool)) : null;
+            cfg.autoAllow = moved ? [] : this.autoAll ? true : Array.from(this.autoTools || []);
             cfg.secretElsewhere = false;
             cfg.tokenElsewhere = false;
             if (this.editing) {
@@ -661,8 +665,8 @@
                 if (window.NymbotArtifacts) window.NymbotArtifacts.harvest(conv.id, reply);
                 const spent = window.NymbotServerRun ? window.NymbotServerRun.totalCost(reply) : reply.cost;
                 Store.recordUsage(spent, !!res.pro);
-                ui.bumpStats(conv, spent);
-                ui.creditBalance(res.pro, res.balanceCredits != null ? res.balanceCredits : res.balance);
+                ui.bumpStats(conv, spent, !!res.pro);
+                ui.creditBalance(res.pro, res.balanceCredits != null ? res.balanceCredits : res.balance, conv);
                 if (res.truncated) await ui.continueRun(turn, res);
             } catch (e) {
                 ui.stopWatchingTurn(turn);

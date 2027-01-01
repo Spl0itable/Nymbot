@@ -105,6 +105,8 @@ const LLM_LANG_NAMES = new Map(Object.entries({
 // Falls back to the code itself, which the tests treat as a defect.
 export const langName = (code) => LLM_LANG_NAMES.get(code) || code;
 
+export const appLanguage = (code) => code === 'en' ? 'English' : (typeof code === 'string' && LLM_LANG_NAMES.get(code)) || '';
+
 // The Indic model is en->indic only.
 export function indicSupports(source, target) {
   return source === 'en' && INDIC_LANGS.has(target);
@@ -244,7 +246,7 @@ export function takeSourceTag(raw) {
 // Strips only the preamble shapes instruct models actually emit.
 export function cleanLlmOutput(raw, source) {
   let out = String(raw == null ? '' : raw).trim();
-  out = out.replace(/^[^\n:]{0,40}:[ \t]*\n+/, '');
+  if (!/^[^\n]*[:：][ \t]*\n/.test(source.trim())) out = out.replace(/^[^\n:]{0,40}:[ \t]*\n+/, '');
   out = out.replace(/^(sure|certainly|of course|here(?:'s| is)[^\n]{0,40})[.:!]?[ \t]*\n\n+/i, '');
   const wrapped = /^(["'“‘])([\s\S]*)(["'”’])$/.exec(out);
   if (wrapped && !/^["'“‘]/.test(source.trim())) out = wrapped[2];

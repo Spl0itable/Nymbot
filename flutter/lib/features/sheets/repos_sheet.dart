@@ -269,7 +269,11 @@ class _ReposSheetState extends State<_ReposSheet> {
   Widget _browseList(AppController app, ThemeData theme) {
     final found = _found;
     if (found == null) return const SizedBox.shrink();
-    final known = app.repos.map((r) => r.repo.toLowerCase()).toSet();
+    final where = _where(_provider, _host.text);
+    final known = {
+      for (final r in app.repos)
+        if (_where(r.provider, r.host) == where) r.repo.toLowerCase(),
+    };
     final needle = _filter.text.trim().toLowerCase();
     final rows = found
         .where((r) =>

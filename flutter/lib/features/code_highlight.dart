@@ -122,6 +122,7 @@ class HighlightedCode extends StatelessWidget {
     if (lang.isEmpty || lang == 'text' || lang == 'plain' || lang == 'txt') {
       return [TextSpan(text: code)];
     }
+    if (lang == 'markup') return _markup(code, base, palette);
     return _generic(code, lang, base, palette);
   }
 
@@ -146,13 +147,54 @@ class HighlightedCode extends StatelessWidget {
 
   static final _pattern = RegExp(
     r'(/\*[\s\S]*?\*/)'
-    r'|(//[^\n]*)'
+    r'|((?<!:)//[^\n]*)'
     r'|(#[^\n]*)'
     r'|(--[^\n]*)'
-    r'''|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)'''
+    r'''|("""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`)'''
     r'|(\b0[xX][0-9a-fA-F]+\b|\b\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?\b)'
     r'|([A-Za-z_$][\w$]*)',
   );
+
+  static final _markupPattern = RegExp(
+    r'(<!--[\s\S]*?(?:-->|$))'
+    r'''|(<[/!?]?)([A-Za-z][\w:.-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>''',
+  );
+  static final _markupAttr =
+      RegExp(r'''([^\s=/"'<>]+)(?=\s*=)|("[^"]*"|'[^']*')''');
+
+  static List<InlineSpan> _markup(String code, TextStyle base, _CodePalette p) {
+    final out = <InlineSpan>[];
+    void plain(String text) {
+      if (text.isNotEmpty) out.add(TextSpan(text: text));
+    }
+
+    var at = 0;
+    for (final m in _markupPattern.allMatches(code)) {
+      plain(code.substring(at, m.start));
+      at = m.end;
+      if (m.group(1) != null) {
+        out.add(TextSpan(text: m.group(1), style: base.copyWith(color: p.comment)));
+        continue;
+      }
+      plain(m.group(2)!);
+      out.add(TextSpan(
+        text: m.group(3),
+        style: base.copyWith(color: p.keyword, fontWeight: FontWeight.w600),
+      ));
+      final rest = m.group(4)!;
+      var from = 0;
+      for (final a in _markupAttr.allMatches(rest)) {
+        plain(rest.substring(from, a.start));
+        from = a.end;
+        out.add(a.group(1) != null
+            ? TextSpan(text: a.group(1), style: base.copyWith(color: p.type))
+            : TextSpan(text: a.group(2), style: base.copyWith(color: p.string)));
+      }
+      plain('${rest.substring(from)}>');
+    }
+    plain(code.substring(at));
+    return out;
+  }
 
   static List<InlineSpan> _generic(
     String code,

@@ -39,7 +39,11 @@ class RunOutputs {
     final lead = server
         ? t('Here is the output of that code, run on a Nymbot server:')
         : t('Here is the output of that code, run on my device:');
-    return '$lead\n```text\n$body\n```';
+    final ticks = RegExp('`{3,}')
+        .allMatches(body)
+        .fold<int>(3, (n, m) => m.end - m.start >= n ? m.end - m.start + 1 : n);
+    final fence = '`' * ticks;
+    return '$lead\n${fence}text\n$body\n$fence';
   }
 }
 

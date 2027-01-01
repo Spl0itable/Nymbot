@@ -444,7 +444,7 @@
             return g;
         };
         const when = (ms) => {
-            try { return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); } catch (_) { return new Date(ms).toISOString().slice(0, 16); }
+            return window.NymbotI18n.when(ms, { dateStyle: 'medium', timeStyle: 'short' });
         };
         const big = (value, sub) => {
             const b = make('div', 'wallet-balance');

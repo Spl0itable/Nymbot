@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../core/crypto/gift_wrap.dart' as giftwrap;
 import '../core/crypto/keys.dart';
+import '../core/utils/cut_text.dart';
 import '../models/nostr_event.dart';
 import 'canary.dart';
 import 'nostr/event_signer.dart';
@@ -24,7 +25,7 @@ const int kReportQuoteMax = 1500;
 String reportDraft(String plain, {String? model, DateTime? at}) {
   final words = plain.trim();
   final cut = words.length > kReportQuoteMax
-      ? '${words.substring(0, kReportQuoteMax).trimRight()}…'
+      ? '${cutText(words, kReportQuoteMax).trimRight()}…'
       : words;
   final quoted = cut.split('\n').map((l) => l.isEmpty ? '>' : '> $l').join('\n');
   final who = [

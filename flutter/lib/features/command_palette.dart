@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../core/theme/theme.dart';
+import '../core/utils/cut_text.dart';
 import 'command_sheet.dart';
 import 'i18n/i18n.dart';
 import 'purchase_policy.dart';
@@ -78,12 +79,12 @@ List<PaletteRow> paletteRows(BuildContext context, String term) {
           (kind: 'chat', value: conv.id)));
       if (rows.length > 40) break;
     }
-    for (final hit in app.store.searchAll(needle).take(8)) {
-      final message = hit.message;
-      if (message == null) continue;
+    final said = app.store.searchAll(needle, limit: 60).where((h) => h.message != null);
+    for (final hit in said.take(8)) {
+      final message = hit.message!;
       rows.add(PaletteRow(
           t('Messages'),
-          hit.excerpt.length > 70 ? hit.excerpt.substring(0, 70) : hit.excerpt,
+          cutText(hit.excerpt, 70),
           hit.conv.title.isEmpty ? t('New chat') : hit.conv.title,
           (kind: 'message', value: '${hit.conv.id} ${message.id}')));
     }

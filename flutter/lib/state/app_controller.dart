@@ -11,6 +11,7 @@ import '../config.dart';
 import '../core/crypto/bech32_codec.dart';
 import '../core/crypto/keys.dart';
 import '../core/crypto/schnorr.dart' as schnorr;
+import '../core/utils/cut_text.dart';
 import '../core/utils/jitter.dart';
 import '../features/ai_consent.dart';
 import '../features/credit_notes.dart';
@@ -1023,20 +1024,22 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> resetSettings() async {
-    final kept = (name: settings.nickname, at: settings.nicknameAt);
-    await store.resetSettings();
-    settings = store.settings();
-    settingsRev++;
-    chat.defaultWhenDone = settings.whenDone;
-    chat.chanSeen = store.getBool('chan_seen');
-    if (kept.at > 0) {
-      settings
-        ..nickname = kept.name
-        ..nicknameAt = kept.at;
-      await _storeSettings();
-    }
-    notifyListeners();
+  Future<void> resetAppearance() {
+    final usual = AppSettings();
+    return saveSettings(settings
+      ..theme = usual.theme
+      ..density = usual.density
+      ..fontScale = usual.fontScale
+      ..grouping = usual.grouping
+      ..bubbles = usual.bubbles
+      ..avatars = usual.avatars
+      ..timestamps = usual.timestamps
+      ..typewriter = usual.typewriter
+      ..showReasoningByDefault = usual.showReasoningByDefault
+      ..monospaceReplies = usual.monospaceReplies
+      ..lineNumbers = usual.lineNumbers
+      ..codeWrap = usual.codeWrap
+      ..reduceMotion = usual.reduceMotion);
   }
 
   String get nickname => Nickname.clean(settings.nickname);
@@ -1489,9 +1492,11 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> toggleFavouriteModel(String key) async {
-    favouriteModels = favouriteModels.contains(key)
-        ? (favouriteModels.where((k) => k != key).toList())
-        : ([...favouriteModels, key]);
+    final on = !favouriteModels.contains(key);
+    favouriteModels = on
+        ? ([...favouriteModels, key])
+        : (favouriteModels.where((k) => k != key).toList());
+    await store.bury('fav${on ? '+' : '-'}$key');
     await store.saveFavouriteModels(favouriteModels);
     notifyListeners();
   }
@@ -1864,9 +1869,11 @@ class AppController extends ChangeNotifier {
     return conv;
   }
 
-  Future<({String? text, String? error})> transcribe(Uint8List audio) async {
-    final signer = spendingAnon
-        ? await anon.signer(pk: current?.anonPk)
+  Future<({String? text, String? error})> transcribe(Uint8List audio,
+      {Conversation? conv}) async {
+    final of = conv ?? current;
+    final signer = of != null && of.anon
+        ? await anon.signer(pk: of.anonPk)
         : identity.signer;
     final res = await api.call('transcribe', signer,
         extra: {'audio': base64Encode(audio)},
@@ -2677,7 +2684,7 @@ class AppController extends ChangeNotifier {
           summary: ChatEngine.estSummaryChars(_messagesOf(conv), catalogPricing),
           pricing: catalogPricing);
       if (!waived) {
-        final gate = await _capGate(conv, est.tier == 'pro' || run, est.max + runCredits);
+        final gate = await _capGate(conv, est.tier == 'pro' || run, est.firm + runCredits);
         if (gate != 'send' && gate != 'ok') return;
         if (gate == 'ok') {
           maxCost = SpendCaps.maxCost(conv, botOf(conv), _messagesOf(conv),
@@ -3206,7 +3213,7 @@ class AppController extends ChangeNotifier {
     if (from == null) return (skill: null, error: 'name');
     final name = Skills.isBuiltin(id) ? Skills.label(from) : t('{name} (copy)', {'name': Skills.label(from)});
     return saveSkill({
-      'name': name.length > Skills.nameMax ? name.substring(0, Skills.nameMax) : name,
+      'name': cutText(name, Skills.nameMax),
       'description': Skills.describe(from),
       'body': from.body,
     });
@@ -3439,19 +3446,23 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> runSchedule(String id) async {
+  Future<void> runSchedule(String id, {bool beside = false}) async {
     final at = schedules.indexWhere((s) => s.id == id);
     if (at == -1) return;
     final entry = schedules[at];
+    final shown = current;
+    final stay = beside &&
+        shown != null &&
+        (messages.isNotEmpty || attachments.isNotEmpty || store.draft(shown.id).trim().isNotEmpty);
 
     Conversation? target;
     for (final c in conversations) {
       if (c.id == entry.convId) target = c;
     }
     if (target == null) {
-      target = await newConversation();
+      target = await newConversation(show: !stay, inherit: false);
       target.title = entry.title;
-    } else if (current?.id != target.id) {
+    } else if (!stay && current?.id != target.id) {
       await open(target);
     }
 
@@ -3473,7 +3484,7 @@ class AppController extends ChangeNotifier {
   Future<void> runDueSchedules() async {
     final due = dueSchedules;
     if (due.isEmpty) return;
-    await runSchedule(due.first.id);
+    await runSchedule(due.first.id, beside: true);
   }
 
   void startScheduler() {
@@ -3534,6 +3545,7 @@ class AppController extends ChangeNotifier {
         model: model,
         planFirst: policyOf(conv)['planFirst'],
         runs: serverRunsOf(conv) ? (policyOf(conv)['serverRuns'] == 'allow' ? 'allow' : 'ask') : 'off',
+        lang: I18n.choice,
         push: push);
     final chanOn = _chanFlag;
     if (chanOn != null) body['chan'] = chanOn;
@@ -3933,6 +3945,7 @@ class AppController extends ChangeNotifier {
     final conv = current;
     if (staged == null || conv == null) return;
     final marks = <Map<String, dynamic>>[];
+    var done = 0;
     Object? failure;
     final scoped = reposOf(conv);
     for (final one in allStaged(staged)) {
@@ -3951,17 +3964,21 @@ class AppController extends ChangeNotifier {
         final data = await chat.applyStaged(repo: repo, staged: one, signer: signer);
         final mark = data['checkpoint'];
         if (mark is Map<String, dynamic>) marks.add(mark);
+        done++;
       } catch (e) {
         failure = e;
         break;
       }
     }
-    final mark = checkpointOfApplied(marks);
     await _putMessages(conv, _messagesOf(conv)
         .map((x) => x.id == m.id
             ? x.copyWith(
-                checkpoint: mark,
-                staged: failure == null ? settledStaged(staged, 'applied') : null)
+                checkpoint: marks.isEmpty ? null : joinedMarks(x.checkpoint, marks),
+                staged: failure == null
+                    ? settledStaged(staged, 'applied')
+                    : done > 0
+                        ? restOfStaged(staged, done)
+                        : null)
             : x)
         .toList());
     if (failure != null) throw failure;
@@ -4736,19 +4753,23 @@ class AppController extends ChangeNotifier {
 
   // Conversations
 
-  Future<Conversation> newConversation() async {
+  Future<Conversation> newConversation({bool show = true, bool inherit = true}) async {
     final conv = Conversation(
       id: bytesToHex(randomBytes(8)),
       rootId: bytesToHex(randomBytes(32)),
       anon: anon.enabled,
       repoIds: [...settings.defaultRepoIds],
       personaId: settings.defaultPersonaId,
-      workspaceId: current?.workspaceId,
-      botId: current?.botId,
+      workspaceId: inherit ? current?.workspaceId : null,
+      botId: inherit ? current?.botId : null,
     );
     conversations.insert(0, conv);
     await store.saveConversations(conversations);
-    await open(conv);
+    if (show) {
+      await open(conv);
+    } else {
+      notifyListeners();
+    }
     return conv;
   }
 
@@ -4857,10 +4878,11 @@ class AppController extends ChangeNotifier {
     final shown = target.id == current?.id;
     var list = shown ? artifacts : store.artifacts(target.id);
     final made = <Artifact>[];
+    final taken = <String>{};
     for (final block in ArtifactHarvest.fences(message.content)) {
       if (!ArtifactHarvest.worthLifting(block.body, block.lang)) continue;
       final title = ArtifactHarvest.titleFor(block.lang, block.body);
-      final at = list.indexWhere((a) => a.title == title && a.lang == block.lang);
+      final at = ArtifactHarvest.priorOf(list, title, block.lang, block.body, taken);
       if (at == -1) {
         final entry = Artifact(
           id: bytesToHex(randomBytes(8)),
@@ -4871,9 +4893,11 @@ class AppController extends ChangeNotifier {
           versions: [ArtifactVersion(at: DateTime.now(), body: block.body)],
         );
         list = [...list, entry];
+        taken.add(entry.id);
         made.add(entry);
       } else {
         final entry = list[at];
+        taken.add(entry.id);
         if (entry.body != block.body) {
           entry.versions = [
             ...entry.versions,
@@ -4917,6 +4941,7 @@ class AppController extends ChangeNotifier {
     final at = artifacts.indexWhere((a) => a.id == id);
     if (at == -1 || title.trim().isEmpty || artifacts[at].title == title.trim()) return;
     artifacts[at].title = title.trim();
+    artifacts[at].updatedAt = DateTime.now();
     await store.saveArtifacts(current!.id, artifacts);
     notifyListeners();
   }
@@ -5020,6 +5045,12 @@ class AppController extends ChangeNotifier {
     final conv = target ?? current;
     if (conv == null) return;
     final wasOpen = conv.id == current?.id;
+    for (final turn in [...runsIn(conv)]) {
+      unawaited(stopRun(turn, gone: true).catchError((_) {}));
+    }
+    for (final run in [...remoteRunsIn(conv)]) {
+      unawaited(stopRemote(run, gone: true).catchError((_) {}));
+    }
     await store.bury(conv.id);
     conversations.removeWhere((c) => c.id == conv.id);
     await store.saveConversations(conversations);
@@ -5041,24 +5072,15 @@ class AppController extends ChangeNotifier {
 
   Future<Conversation> duplicateCurrent({Conversation? target}) async {
     final conv = target ?? current!;
-    final copy = Conversation(
+    final copy = conv.fresh(
       id: bytesToHex(randomBytes(8)),
       rootId: bytesToHex(randomBytes(32)),
       title: '${conv.title.isEmpty ? t('New chat') : conv.title} ${t('(copy)')}',
-      anon: conv.anon,
-      anonPk: conv.anonPk,
-      folderId: conv.folderId,
-      tags: [...conv.tags],
-      repoIds: [...conv.repoIds],
-      personaId: conv.personaId,
-      systemPrompt: conv.systemPrompt,
-      proModel: conv.proModel,
-      mediaModel: conv.mediaModel,
-      modelPin: conv.modelPin,
     );
     conversations.insert(0, copy);
     await store.saveConversations(conversations);
     await store.saveMessages(copy.id, store.messages(conv.id));
+    await DocLibrary.instance.copy(conv.id, copy.id);
     await open(copy);
     return copy;
   }
@@ -5075,32 +5097,18 @@ class AppController extends ChangeNotifier {
         .reversed
         .map((m) =>
             '${m.role == ChatRole.self ? 'User' : 'Assistant'}: '
-            '${m.content.length > 700 ? m.content.substring(0, 700) : m.content}')
+            '${cutText(m.content, 700)}')
         .join('\n\n');
-    final copy = Conversation(
+    final copy = conv.fresh(
       id: bytesToHex(randomBytes(8)),
       rootId: bytesToHex(randomBytes(32)),
       title: '${conv.title.isEmpty ? t('New chat') : conv.title} ${t('(branch)')}',
-      anon: conv.anon,
-      anonPk: conv.anonPk,
-      ephemeral: conv.ephemeral,
-      effort: conv.effort,
-      contextSize: conv.contextSize,
-      folderId: conv.folderId,
-      tags: [...conv.tags],
-      repoIds: [...conv.repoIds],
-      personaId: conv.personaId,
-      workspaceId: conv.workspaceId,
-      botId: conv.botId,
-      systemPrompt: conv.systemPrompt,
-      proModel: conv.proModel,
-      mediaModel: conv.mediaModel,
-      modelPin: conv.modelPin,
       seed: seed,
     );
     conversations.insert(0, copy);
     await store.saveConversations(conversations);
     await store.saveMessages(copy.id, kept);
+    await DocLibrary.instance.copy(conv.id, copy.id);
     // Artifacts from the kept messages come along too.
     final ids = kept.map((m) => m.id).toSet();
     final carried =
@@ -5168,6 +5176,7 @@ class AppController extends ChangeNotifier {
   Future<void> restore(ChatSnapshot before) async {
     final conv = before.conv;
     if (!conversations.any((c) => c.id == conv.id)) return;
+    _spared.addAll([for (final x in before.messages) x.id]);
     conv.rootId = before.rootId;
     conv.seed = before.seed;
     conv.messageCount = before.messageCount;
@@ -5280,6 +5289,7 @@ class AppController extends ChangeNotifier {
   }
 
   final _buries = <Timer>{};
+  final _spared = <String>{};
 
   void _buryLater(String convId, Iterable<String> ids) {
     final gone = ids.where((id) => id.isNotEmpty).toList();
@@ -5288,12 +5298,19 @@ class AppController extends ChangeNotifier {
     timer = Timer(const Duration(seconds: 9), () async {
       _buries.remove(timer);
       if (_gone) return;
+      final dead = gone.where((id) => !_spared.contains(id)).toSet();
+      if (dead.isEmpty || store.isGhost(convId)) return;
       final conv = conversations.where((c) => c.id == convId).firstOrNull;
-      final held = conv == null ? <String>{} : {for (final x in _messagesOf(conv)) x.id};
-      for (final id in gone) {
-        if (!held.contains(id)) await store.bury(id);
+      for (final id in dead) {
+        await store.bury(id);
       }
+      if (conv == null || !_messagesOf(conv).any((x) => dead.contains(x.id))) return;
+      final kept = _messagesOf(conv).where((x) => !dead.contains(x.id)).toList();
+      if (conv.id == current?.id) messages = kept;
+      await store.saveMessages(conv.id, kept);
+      notifyListeners();
     });
+    _spared.removeAll(gone);
     _buries.add(timer);
   }
 
@@ -5319,6 +5336,11 @@ class AppController extends ChangeNotifier {
     final dropped = messages.sublist(cut);
     messages = messages.sublist(0, cut);
     await store.saveMessages(conv.id, messages);
+    if (inclusive && !store.isGhost(conv.id)) {
+      for (final x in dropped) {
+        await store.bury(x.id);
+      }
+    }
     if (dropped.any((x) => x.role == ChatRole.self || x.role == ChatRole.bot)) {
       await _rethread(conv);
     }
@@ -5473,6 +5495,7 @@ class AppController extends ChangeNotifier {
       return;
     }
     final latest = _lastExchange(messages, at);
+    final conv = current;
     if (latest) {
       await deleteMessage(reply);
       final seed = compareSeed(from: [
@@ -5481,10 +5504,18 @@ class AppController extends ChangeNotifier {
       ]);
       current?.seed = seed.isEmpty ? null : seed;
     }
-    await send(question.content,
+    final went = await send(question.content,
         withAttachments: [...question.attachments],
         withQuote: question.quote,
         reuse: latest ? question : null);
+    if (went || !latest || conv == null || _gone) return;
+    final list = _messagesOf(conv);
+    final after = list.indexWhere((m) => m.id == question.id);
+    if (after == -1 || list.any((m) => m.id == reply.id)) return;
+    _spared.add(reply.id);
+    await _putMessages(conv, [...list.take(after + 1), reply, ...list.skip(after + 1)]);
+    await _rethread(conv);
+    notifyListeners();
   }
 
   Future<void> retryLast() async {
@@ -5707,7 +5738,7 @@ class AppController extends ChangeNotifier {
 
   static String _labelOf(String text) {
     final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    return flat.length > 80 ? flat.substring(0, 80) : flat;
+    return cutText(flat, 80);
   }
 
   final Set<String> _starting = {};
@@ -5791,9 +5822,9 @@ class AppController extends ChangeNotifier {
   Future<EventSigner> _signerOf(Conversation conv) async =>
       conv.anon ? await anon.signer(pk: conv.anonPk) : identity.signer;
 
-  Future<void> stopRun(ChatTurn turn) async {
+  Future<void> stopRun(ChatTurn turn, {bool gone = false}) async {
     if (turn.stopped) return;
-    if (turn.background) return _stopCard(turn);
+    if (turn.background) return _stopCard(turn, gone: gone);
     turn.stopped = true;
     final told = turn.sent && turn.runId.isNotEmpty;
     turn.control.cancel();
@@ -5804,21 +5835,21 @@ class AppController extends ChangeNotifier {
     turn.status = null;
     turn.draft = null;
     unawaited(_dropClaim(turn));
-    final cancel = told ? _cancelStopped(turn) : null;
-    if (turn.askId != null) {
+    final cancel = told ? _cancelStopped(turn, gone: gone) : null;
+    if (turn.askId != null && !gone) {
       await note(t('Stopped.'), conv: turn.conv, replyTo: _linkOf(turn));
     }
     _endTurn(turn);
     await _releaseTaken(turn);
-    await _setResume(turn.conv, turn.lastReplyId);
+    if (!gone) await _setResume(turn.conv, turn.lastReplyId);
     if (cancel != null) await cancel;
   }
 
-  Future<void> _cancelStopped(ChatTurn turn) async {
+  Future<void> _cancelStopped(ChatTurn turn, {bool gone = false}) async {
     _stopped(turn.runId, turn.conv);
     _stopped(turn.prepared?.chan?.run ?? '', turn.conv);
     final prepared = turn.prepared;
-    unawaited(_keepStoppedBranches(turn.conv, prepared, turn.runId).catchError((_) {}));
+    if (!gone) unawaited(_keepStoppedBranches(turn.conv, prepared, turn.runId).catchError((_) {}));
     try {
       final signer = turn.prepared?.signer ?? await _signerOf(turn.conv);
       final res = await api.cancelRun(signer, turn.runId);
@@ -6611,10 +6642,10 @@ class AppController extends ChangeNotifier {
       final research = bare
           ? null
           : Research.claim(asked != null ? mention!.text : typed,
-              armed: researchNext,
+              armed: researchNext && !unattended,
               model: asked ?? modelOf(conv),
               pricing: catalogPricing);
-      if (research != null && researchNext) {
+      if (research != null && researchNext && !unattended) {
         researchNext = false;
         notifyListeners();
       }
@@ -6680,12 +6711,13 @@ class AppController extends ChangeNotifier {
                 low: priced.typical,
                 high: priced.max.toDouble(),
                 max: priced.max.toDouble(),
+                firm: priced.max.toDouble(),
                 metered: true,
                 unpriced: false
               );
             }
           }
-          final gate = await _capGate(conv, est.tier == 'pro', est.max,
+          final gate = await _capGate(conv, est.tier == 'pro', est.firm,
               unattended: unattended);
           if (gate != 'send' && gate != 'ok') {
             return await bail();
@@ -6701,7 +6733,7 @@ class AppController extends ChangeNotifier {
         final had = conv.anonPk;
         final est = _capEstimate(conv, body, model: asked);
         final funded = await fundAnonTurn(conv,
-            need: est.max, tier: est.tier == 'pro' ? 'pro' : 'standard');
+            need: math.max(est.high, est.firm), tier: est.tier == 'pro' ? 'pro' : 'standard');
         if (had != conv.anonPk) await store.saveConversations(conversations);
         if (funded != null) await note(describeTopUp(funded), conv: conv);
       }
@@ -7887,7 +7919,7 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> _stopCard(ChatTurn card) async {
+  Future<void> _stopCard(ChatTurn card, {bool gone = false}) async {
     if (card.stopped) return;
     card.stopped = true;
     card.watching = false;
@@ -7899,10 +7931,10 @@ class AppController extends ChangeNotifier {
     final remote = remoteRuns.where((r) => r.replyTo == id).firstOrNull;
     try {
       if (remote != null) {
-        await stopRemote(remote);
+        await stopRemote(remote, gone: gone);
       } else {
         _stopped(id, card.conv);
-        unawaited(_keepStoppedBranches(card.conv, null, id).catchError((_) {}));
+        if (!gone) unawaited(_keepStoppedBranches(card.conv, null, id).catchError((_) {}));
         await api.cancelRun(identity.signer, id);
       }
     } catch (_) {}
@@ -8986,7 +9018,7 @@ class AppController extends ChangeNotifier {
 
   ChatTurn liveCard(LiveView view, Conversation conv) {
     final draft = view.draft.trim();
-    final head = draft.length > 64 ? draft.substring(0, 64) : draft;
+    final head = cutText(draft, 64);
     final landed = draft.isNotEmpty &&
         _messagesOf(conv).any((m) =>
             m.role == ChatRole.bot && m.replyTo == view.run && m.content.trim().startsWith(head));
@@ -9098,7 +9130,7 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> stopRemote(RemoteRun run) async {
+  Future<void> stopRemote(RemoteRun run, {bool gone = false}) async {
     final anon = _anonRuns.any((r) => r.replyTo == run.replyTo);
     final mine = _mineRuns.any((r) => r.replyTo == run.replyTo);
     remoteRuns = remoteRuns.where((r) => r.replyTo != run.replyTo).toList();
@@ -9111,7 +9143,7 @@ class AppController extends ChangeNotifier {
     _stopped(run.replyTo, conv == null || anon != conv.anon ? null : conv);
     if (!anon && !mine && liveView(run.replyTo) == null) return;
     if (anon && (conv == null || !conv.anon)) return;
-    if (conv != null && conv.anon == anon) {
+    if (!gone && conv != null && conv.anon == anon) {
       unawaited(_keepStoppedBranches(conv, null, run.replyTo).catchError((_) {}));
     }
     final signer = conv != null && conv.anon == anon ? await _signerOf(conv) : identity.signer;
@@ -9223,7 +9255,7 @@ class AppController extends ChangeNotifier {
     return tail.map((m) {
       final who = m.role == ChatRole.self ? 'User' : 'Assistant';
       final body =
-          m.content.length > 700 ? m.content.substring(0, 700) : m.content;
+          cutText(m.content, 700);
       return '$who: $body';
     }).join('\n\n');
   }
@@ -9242,20 +9274,20 @@ class AppController extends ChangeNotifier {
     final bot = botOf(conv);
 
     final caps = List<double?>.filled(models.length, null);
+    final ests = [
+      for (final model in models)
+        ChatEngine.estimate(body, model,
+            conv: conv,
+            hasRepos: reposOf(conv).isNotEmpty,
+            repos: reposOf(conv).length,
+            jobs: repoJobs,
+            sizes: repoSizes(conv),
+            web: webOn,
+            history: ChatEngine.estHistoryOf(_messagesOf(conv)),
+            summary: ChatEngine.estSummaryChars(_messagesOf(conv), catalogPricing),
+            pricing: catalogPricing),
+    ];
     if (SpendCaps.any(conv, botOf(conv))) {
-      final ests = [
-        for (final model in models)
-          ChatEngine.estimate(body, model,
-              conv: conv,
-              hasRepos: reposOf(conv).isNotEmpty,
-              repos: reposOf(conv).length,
-              jobs: repoJobs,
-              sizes: repoSizes(conv),
-              web: webOn,
-              history: ChatEngine.estHistoryOf(_messagesOf(conv)),
-              summary: ChatEngine.estSummaryChars(_messagesOf(conv), catalogPricing),
-              pricing: catalogPricing),
-      ];
       final pro = ests.any((e) => e.tier == 'pro');
       final sats = ests.fold<double>(
           0, (n, e) => n + SpendCaps.satsFor(e.max, e.tier == 'pro'));
@@ -9275,6 +9307,10 @@ class AppController extends ChangeNotifier {
         await anon.bind(conv);
         await store.saveConversations(conversations);
       } catch (_) {}
+      final need = ests
+          .where((e) => e.tier == 'pro')
+          .fold<double>(0, (n, e) => n + e.high);
+      if (need > 0) await fundAnonTurn(conv, need: need, tier: 'pro');
     }
 
     Future<CompareRun> once(Map<String, dynamic> model, double? maxCost) async {
@@ -9418,6 +9454,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _dropMessage(Conversation conv, ChatMessage m) async {
+    if (!store.isGhost(conv.id)) await store.bury(m.id);
     if (conv.id == current?.id) {
       messages = messages.where((x) => x.id != m.id).toList();
       await store.saveMessages(conv.id, messages);
@@ -10226,6 +10263,7 @@ class AppController extends ChangeNotifier {
 
   Future<int> importBackup(Object? payload, {required bool merge}) async {
     final count = await Backup.restore(store, payload, merge: merge);
+    await _loadSkills();
     conversations = store.conversations();
     schedules = store.schedules();
     final live = conversations.where((c) => !c.archived).toList();

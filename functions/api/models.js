@@ -13,15 +13,16 @@ export async function onRequestGet(context) {
   }
   const upstream = await handleBotPMAction(context, { action: "models" }, null, null);
   const body = await upstream.text();
+  const whole = upstream.ok && !/"priceUnavailable":true/.test(body);
   const res = new Response(body, {
     status: upstream.status,
     headers: {
       "Content-Type": "application/json",
-      "Cache-Control": `public, max-age=${MODELS_EDGE_TTL}`,
+      "Cache-Control": whole ? `public, max-age=${MODELS_EDGE_TTL}` : "no-store",
       "X-Content-Type-Options": "nosniff"
     }
   });
-  if (cache && upstream.ok) {
+  if (cache && whole) {
     try {
       const put = cache.put(key, res.clone());
       if (typeof context.waitUntil === "function") context.waitUntil(put);

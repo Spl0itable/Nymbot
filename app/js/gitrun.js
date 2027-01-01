@@ -54,6 +54,16 @@
         return Object.assign(out, extra || {});
     }
 
+    function restOf(staged, done) {
+        const left = all(staged).slice(done).map(({ also, ...one }) => one);
+        return left.length ? Object.assign(left[0], left.length > 1 ? { also: left.slice(1) } : {}) : null;
+    }
+
+    function joined(mark, more) {
+        const list = all(mark).concat(more).map(({ also, ...one }) => one);
+        return list.length ? Object.assign(list[0], list.length > 1 ? { also: list.slice(1) } : {}) : null;
+    }
+
     function stagedCard(staged, opts) {
         const options = opts || {};
         const card = el('div', 'checkpoint-card staged-card'
@@ -267,6 +277,8 @@
         stallLine,
         all,
         settled,
+        restOf,
+        joined,
         stagedCard,
         WHEN_DONE_DEFAULT,
         WHEN_DONE,

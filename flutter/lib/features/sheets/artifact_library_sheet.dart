@@ -100,8 +100,8 @@ class _ArtifactLibrarySheetState extends State<_ArtifactLibrarySheet> {
   String _name(Artifact a) {
     final base = a.title
         .toLowerCase()
-        .replaceAll(RegExp(r'[^\w.-]+'), '-')
-        .replaceAll(RegExp(r'^-+|-+$'), '');
+        .replaceAll(RegExp(r'[^\p{L}\p{M}\p{N}_.-]+', unicode: true), '-')
+        .replaceAll(RegExp(r'^[-.]+|-+$'), '');
     return '${base.isEmpty ? 'artifact' : base}.${a.extension}';
   }
 

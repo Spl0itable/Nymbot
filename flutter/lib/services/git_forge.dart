@@ -186,6 +186,9 @@ class GitForge {
     return out;
   }
 
+  static const _pagesMax = 10;
+  static const _pageFull = 50;
+
   static Future<List<ForgeRepo>> listRepos({
     required String provider,
     required String token,
@@ -201,28 +204,44 @@ class GitForge {
     }
     final uri = _url(provider, host.trim());
     final http.Client c = client ?? http.Client();
-    http.Response res;
+    final found = <String, ForgeRepo>{};
     try {
-      final req = http.Request('GET', uri)
-        ..followRedirects = false
-        ..headers.addAll(_headers(provider, token));
-      res = await http.Response.fromStream(
-          await c.send(req).timeout(const Duration(seconds: 20)));
-    } catch (_) {
-      throw const ForgeException(ForgeFailure.unreachable);
+      for (var page = 1; page <= _pagesMax; page++) {
+        http.Response res;
+        try {
+          final req = http.Request(
+              'GET', page == 1 ? uri : Uri.parse('$uri&page=$page'))
+            ..followRedirects = false
+            ..headers.addAll(_headers(provider, token));
+          res = await http.Response.fromStream(
+              await c.send(req).timeout(const Duration(seconds: 20)));
+        } catch (_) {
+          if (page > 1) break;
+          throw const ForgeException(ForgeFailure.unreachable);
+        }
+        final ok = res.statusCode >= 200 && res.statusCode < 300;
+        if (page > 1 && !ok) break;
+        if (res.statusCode == 401 || res.statusCode == 403) {
+          throw const ForgeException(ForgeFailure.denied);
+        }
+        if (!ok) throw const ForgeException(ForgeFailure.failed);
+        final before = found.length;
+        int rows;
+        try {
+          final body = jsonDecode(utf8.decode(res.bodyBytes));
+          rows = body is List ? body.length : 0;
+          for (final r in parse(provider, body)) {
+            found[r.repo] = r;
+          }
+        } catch (_) {
+          if (page > 1) break;
+          throw const ForgeException(ForgeFailure.failed);
+        }
+        if (rows < _pageFull || found.length == before) break;
+      }
     } finally {
       if (client == null) c.close();
     }
-    if (res.statusCode == 401 || res.statusCode == 403) {
-      throw const ForgeException(ForgeFailure.denied);
-    }
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw const ForgeException(ForgeFailure.failed);
-    }
-    try {
-      return parse(provider, jsonDecode(res.body));
-    } catch (_) {
-      throw const ForgeException(ForgeFailure.failed);
-    }
+    return found.values.toList()..sort((a, b) => a.repo.compareTo(b.repo));
   }
 }

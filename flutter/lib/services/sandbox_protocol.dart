@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../core/utils/cut_text.dart';
+
 class SandboxFile {
   const SandboxFile({required this.name, this.text, this.data, this.size = 0, this.skipped = false});
 
@@ -199,12 +201,12 @@ class SandboxProtocol {
 
   static String _clip(Object? v) {
     final s = v is String ? v : '';
-    return s.length > textMax ? s.substring(0, textMax) : s;
+    return cutText(s, textMax);
   }
 
   static String _name(Object? raw) {
     final s = raw is String && raw.isNotEmpty ? raw : 'file';
-    return s.length > 120 ? s.substring(0, 120) : s;
+    return cutText(s, 120);
   }
 
   static SandboxTable? _table(Object? raw) {
@@ -260,7 +262,7 @@ class SandboxProtocol {
     for (final p in raw.take(pdfPagesMax)) {
       if (left <= 0) break;
       final text = '$p';
-      final kept = text.length > left ? text.substring(0, left) : text;
+      final kept = cutText(text, left);
       out.add(kept);
       left -= kept.length;
     }
@@ -327,7 +329,7 @@ class SandboxProtocol {
       if (r.files.isNotEmpty) filesLabel,
     ];
     var body = parts.join('\n\n');
-    if (body.length > sendMax) body = '${body.substring(0, sendMax)}\n…';
+    if (body.length > sendMax) body = '${cutText(body, sendMax)}\n…';
     return body;
   }
 }

@@ -9,6 +9,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../core/crypto/keys.dart';
 import '../../core/crypto/nip44.dart' as nip44;
 import '../../core/crypto/schnorr.dart' as schnorr;
+import '../../core/utils/cut_text.dart';
 import '../../models/nostr_event.dart';
 import 'ln_invoice.dart';
 
@@ -310,7 +311,7 @@ class NwcClient {
         w.done.completeError(
           NwcError(
             _codes[error['code']] ?? 'failed',
-            reason.length > 200 ? reason.substring(0, 200) : reason,
+            cutText(reason, 200),
           ),
         );
       } else {

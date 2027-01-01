@@ -145,14 +145,12 @@ export async function apiBillPrecheck(api, tierIn) {
 }
 
 export async function apiBalances(env, pubkey) {
-  const std = await creditsGet(env.DB_CREDITS, pubkey);
-  const pro = await creditsGet(env.DB_CREDITS, pubkey + "#pro");
-  const held = await ledgerDebts(env, pubkey);
+  const [std, pro, held, pendingStd, pendingPro] = await Promise.all([
+    creditsGet(env.DB_CREDITS, pubkey), creditsGet(env.DB_CREDITS, pubkey + "#pro"), ledgerDebts(env, pubkey),
+    pendingDebtOf(env, pubkey, "standard"), pendingDebtOf(env, pubkey, "pro")
+  ]);
   const owed = held.dust;
-  const debt = {
-    standard: held.debt.standard + await pendingDebtOf(env, pubkey, "standard"),
-    pro: held.debt.pro + await pendingDebtOf(env, pubkey, "pro")
-  };
+  const debt = { standard: held.debt.standard + pendingStd, pro: held.debt.pro + pendingPro };
   const credits = {
     standard: botCreditFigure(std.balance || 0, -((owed.standard || 0) + debt.standard)),
     pro: botCreditFigure(pro.balance || 0, -((owed.pro || 0) + debt.pro))

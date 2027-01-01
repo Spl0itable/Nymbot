@@ -77,8 +77,8 @@ function safeHref(href) {
 var INLINE_RULES = [
   { re: /\\([\\`*_{}\[\]()#+\-.!|~<>])/, run: function (m, style, out) { out.push(span(m[1], style)); } },
   { re: /(`+)([\s\S]*?[^`])\1(?!`)/, run: function (m, style, out) { out.push(span(m[2].replace(/^ (.*) $/, "$1"), Object.assign({}, style, { code: true }))); } },
-  { re: /!\[([^\]\n]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)/, run: function (m, style, out) { if (m[1]) walkInline(m[1], style, out); } },
-  { re: /\[([^\]\n]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/, run: function (m, style, out) {
+  { re: /!\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))*)(?:\s+"[^"]*")?\)/, run: function (m, style, out) { if (m[1]) walkInline(m[1], style, out); } },
+  { re: /\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/, run: function (m, style, out) {
     var href = safeHref(m[2]);
     walkInline(m[1], href ? Object.assign({}, style, { href: href }) : style, out);
   } },
@@ -262,8 +262,8 @@ export function decodeEntities(s) {
 }
 
 export function looksLikeHtml(s) {
-  var t = String(s || "").trim();
-  return /^<!doctype html/i.test(t) || /^<html[\s>]/i.test(t) || (/^<(?:body|div|section|article|h[1-6]|p|table|ul|ol)[\s>]/i.test(t) && /<\/[a-z0-9]+>\s*$/i.test(t));
+  var t = String(s || "").replace(/^(?:\s*<!--[\s\S]*?-->)+/, "").trim();
+  return /^<!doctype html/i.test(t) || /^<html[\s>]/i.test(t) || (/^<(?:head|body|main|header|footer|nav|aside|form|style|script|link|meta|title|svg|canvas|center|button|figure|div|section|article|h[1-6]|p|table|ul|ol)[\s>]/i.test(t) && /<\/[a-z0-9]+>\s*$/i.test(t));
 }
 
 export function htmlToMarkdown(html) {
@@ -285,7 +285,11 @@ export function htmlToMarkdown(html) {
     return "\n|" + cells.join("|") + "|" + (/<th/i.test(body) ? "\n|" + cells.map(function () { return "---"; }).join("|") + "|" : "");
   });
   s = s.replace(/<\/?(table|thead|tbody|tfoot)[^>]*>/gi, "\n");
-  s = s.replace(/<li[^>]*>/gi, "\n- ").replace(/<\/li>/gi, "");
+  s = s.replace(/<ol[^>]*>((?:(?!<[ou]l[\s>])[\s\S])*?)<\/ol>/gi, function (m, body) {
+    var n = 0;
+    return "\n" + body.replace(/<li[^>]*>\s*(?:<p[^>]*>\s*)?/gi, function () { return "\n" + (++n) + ". "; }).replace(/<\/li>/gi, "") + "\n";
+  });
+  s = s.replace(/<li[^>]*>\s*(?:<p[^>]*>\s*)?/gi, "\n- ").replace(/<\/li>/gi, "");
   s = s.replace(/<\/?(ul|ol)[^>]*>/gi, "\n");
   s = s.replace(/<(strong|b)(\s[^>]*)?>([\s\S]*?)<\/\1>/gi, "**$3**");
   s = s.replace(/<(em|i)(\s[^>]*)?>([\s\S]*?)<\/\1>/gi, "*$3*");

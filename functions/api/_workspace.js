@@ -1,8 +1,8 @@
 export var WS_OPEN_MS = 240000;
 export var WS_OP_MS = 45000;
 export var WS_READ_BYTES = 2 * 1024 * 1024;
-export var WS_POOL_BYTES = 2 * 1024 * 1024;
-export var WS_POOL_FILES = 150;
+export var WS_MANY_BYTES = 4 * 1024 * 1024;
+export var WS_SLICE_BYTES = 3 * 1024 * 1024;
 
 var enc = new TextEncoder();
 
@@ -41,10 +41,17 @@ export async function wsCall(env, body, ms) {
 }
 
 export function wsBase64(text) {
-  var bytes = enc.encode(String(text));
+  var bytes = text instanceof Uint8Array ? text : enc.encode(String(text));
   var bin = "";
   for (var i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(bin);
+}
+
+export function wsBytes(b64) {
+  var bin = atob(String(b64 || ""));
+  var out = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }
 
 export function wsNeedsPcre(pattern) {

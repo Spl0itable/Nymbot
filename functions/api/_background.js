@@ -26,7 +26,7 @@ export var SCHED_PAYLOAD_MAX = 12000;
 export var SCHED_STEPS = { once: 0, hourly: 3600000, daily: 86400000, weekly: 604800000 };
 
 var BG_REQ_KEYS = ["proModel", "git", "repos", "mcp", "effort", "web", "followUps", "research", "team", "policy",
-  "maxCost", "maxRuns", "serverRuns", "runKind", "leadTools", "pqClassical", "ask"];
+  "maxCost", "maxRuns", "serverRuns", "runKind", "leadTools", "pqClassical", "ask", "lang"];
 
 var enc = new TextEncoder();
 var dec = new TextDecoder();
@@ -453,5 +453,6 @@ export function schedParse(raw, now, isPrivate) {
   out.repeat = p.repeat;
   out.ask = p.ask === true;
   out.runChanges = p.runChanges === true;
+  if (typeof p.lang === "string" && /^[A-Za-z-]{2,12}$/.test(p.lang)) out.lang = p.lang;
   return { sched: out };
 }

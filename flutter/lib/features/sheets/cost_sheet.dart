@@ -15,8 +15,9 @@ import '../../core/theme/theme.dart';
 List<(String, String)> costRows(BuildContext context, ChatMessage m,
     {Map<String, dynamic>? catalog}) {
   final pro = chargedPro(m);
-  final sats = m.cost * (NymbotConfig.satsPerCredit[pro ? 'pro' : 'standard'] ?? 1);
-  final charged = {'n': ServerRuns.credits(ServerRuns.totalCost(m.cost, m.serverRunCredits))};
+  final credits = ServerRuns.totalCost(m.cost, m.serverRunCredits);
+  final sats = credits * (NymbotConfig.satsPerCredit[pro ? 'pro' : 'standard'] ?? 1);
+  final charged = {'n': ServerRuns.credits(credits)};
   final rows = <(String, String)>[
     (t('Charged'), pro ? t('{n} Pro credits', charged) : t('{n} Standard credits', charged)),
     (t('Tier'), pro ? t('Pro') : t('Standard')),

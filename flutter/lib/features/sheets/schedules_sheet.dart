@@ -93,10 +93,11 @@ class _SchedulesSheetState extends State<_SchedulesSheet> {
       });
 
   Future<void> _pickWhen() async {
+    final first = DateTime.now().subtract(const Duration(days: 1));
     final day = await showDatePicker(
       context: context,
-      initialDate: _when,
-      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      initialDate: _when.isBefore(first) ? DateTime.now() : _when,
+      firstDate: first,
       lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
     );
     if (day == null || !mounted) return;
@@ -108,6 +109,12 @@ class _SchedulesSheetState extends State<_SchedulesSheet> {
     setState(() {
       _when = DateTime(day.year, day.month, day.day, time.hour, time.minute);
     });
+  }
+
+  Conversation? _target(AppController app) {
+    if (!_here) return null;
+    final held = app.schedules.where((s) => s.id == _editingId).firstOrNull?.convId;
+    return app.conversations.where((c) => c.id == held).firstOrNull ?? app.current;
   }
 
   Future<void> _save() async {
@@ -126,13 +133,14 @@ class _SchedulesSheetState extends State<_SchedulesSheet> {
     entry.prompt = prompt;
     entry.repeat = _repeat;
     entry.nextAt = _when;
-    entry.convId = _here ? app.current?.id : null;
+    final chat = _target(app);
+    entry.convId = chat?.id;
     entry.enabled = true;
     entry.serverCap = _cap;
     entry.runChanges = _runChanges;
     await app.saveSchedule(entry);
     var said = '';
-    final alone = _here && (app.current?.anon ?? false);
+    final alone = chat?.anon ?? false;
     if (app.settings.serverSchedules && (_mode != null || entry.server != null)) {
       var mode = alone ? null : _mode;
       if (mode == 'run' && mounted && !await _confirmRun(_cap)) mode = entry.server;
@@ -422,9 +430,7 @@ class _SchedulesSheetState extends State<_SchedulesSheet> {
                   style: const TextStyle(fontSize: NymType.md)),
               onChanged: (v) => setState(() => _here = v),
             ),
-            if (app.settings.serverSchedules &&
-                _here &&
-                (app.current?.anon ?? false))
+            if (app.settings.serverSchedules && (_target(app)?.anon ?? false))
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(ServerSchedules.anonText(),

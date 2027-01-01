@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/utils/cut_text.dart';
 import '../services/rewind.dart';
 import 'i18n/i18n.dart';
 import '../core/theme/theme.dart';
@@ -52,7 +53,7 @@ class RewindDialog extends StatefulWidget {
               : t('No commit was recorded for it, so it is left alone.'),
         );
       case 'connector':
-        final args = i.args.length > 120 ? i.args.substring(0, 120) : i.args;
+        final args = cutText(i.args, 120);
         return (
           label: t('{connector}: {tool}', {'connector': i.connector, 'tool': i.tool}),
           note: t('Can\'t be undone from Nymbot') + (args.isEmpty ? '' : ' · $args'),

@@ -1,3 +1,4 @@
+import '../core/utils/cut_text.dart';
 import '../features/i18n/i18n.dart';
 import '../features/purchase_policy.dart';
 import '../models/model_maker.dart';
@@ -163,7 +164,7 @@ class Team {
   }
 
   static String _clip(String text, int n) =>
-      text.length > n ? text.substring(0, n) : text;
+      cutText(text, n);
 
   static String _decimals(double v, int places) => decimalFigure(v, places);
 
@@ -234,7 +235,7 @@ class Team {
 
   static String _stage(Object? raw) {
     final s = '${raw ?? ''}'.toLowerCase().replaceAll(RegExp(r'[^a-z-]'), '');
-    return s.length > 30 ? s.substring(0, 30) : s;
+    return cutText(s, 30);
   }
 
   static TurnStep stepOf(Map<String, dynamic> s) {

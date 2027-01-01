@@ -53,7 +53,7 @@ class Backup {
   static String fileName(String title, String extension) {
     final slug = title
         .toLowerCase()
-        .replaceAll(RegExp(r'[^\w\s-]'), '')
+        .replaceAll(RegExp(r'[^\p{L}\p{M}\p{N}_\s-]', unicode: true), '')
         .trim()
         .replaceAll(RegExp(r'\s+'), '-');
     final base = slug.isEmpty
@@ -88,17 +88,74 @@ class Backup {
       ? value.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList()
       : const [];
 
+  static const _library = [
+    'folders', 'personas', 'prompts', 'skills', 'workspaces', 'memories',
+    'schedules', 'bots',
+  ];
+
+  static String? _original(Map raw) {
+    for (final v in [raw['importedFrom'], raw['id']]) {
+      if (v is String && v.isNotEmpty) return v;
+    }
+    return null;
+  }
+
   static Future<int> restore(Store store, Object? payload,
       {required bool merge}) async {
     if (payload is! Map || payload['conversations'] is! List) {
       throw const FormatException('unreadable');
     }
+    final graves = store.syncGraves();
+    final ids = <String, String>{};
+    String fresh() => bytesToHex(randomBytes(8));
+    String half(String text) {
+      var h = 0x811c9dc5;
+      for (final c in text.codeUnits) {
+        h = ((h ^ c) * 0x01000193) & 0xffffffff;
+      }
+      return h.toRadixString(16).padLeft(8, '0');
+    }
+
+    String nextId(String id) {
+      for (var n = 1;; n++) {
+        final made = half('$id~$n') + half('$n~$id');
+        if (!graves.containsKey(made)) return made;
+      }
+    }
+
+    for (final name in _library) {
+      for (final item in _maps(payload[name])) {
+        final id = item['id'];
+        if (id is String && graves.containsKey(id)) ids[id] = nextId(id);
+      }
+    }
+    final held = store.conversations();
+    final have = <String, String>{
+      for (final c in merge ? held : held.where((c) => c.support)) ...{
+        c.id: c.id,
+        if (c.importedFrom != null) c.importedFrom!: c.id,
+      },
+    };
     if (!merge) {
-      for (final c in store.conversations()) {
+      for (final c in held) {
+        if (c.support) continue;
+        if (!c.ephemeral) await store.bury(c.id);
         await store.dropConversation(c.id);
       }
-      await store.saveConversations(const []);
+      await store.saveConversations([for (final c in held) if (c.support) c]);
     }
+    final chats = _maps(payload['conversations']);
+    for (final entry in chats) {
+      final raw = entry['conversation'];
+      if (raw is! Map || raw['support'] == true || raw['id'] is! String) continue;
+      ids[raw['id'] as String] = have[_original(raw)] ?? fresh();
+    }
+    Object? moved(Object? v) => switch (v) {
+          String() => ids[v] ?? v,
+          List() => [for (final x in v) moved(x)],
+          Map() => <String, dynamic>{for (final e in v.entries) '${e.key}': moved(e.value)},
+          _ => v,
+        };
 
     Future<void> library<T>(
       String name,
@@ -106,10 +163,16 @@ class Backup {
       List<T> Function(String raw) decode,
       Future<void> Function(List<T> list) save,
     ) async {
-      final incoming = payload[name];
-      if (incoming is! List) return;
-      final list = merge ? _mergeById(held(), _maps(incoming)) : _maps(incoming);
-      await save(decode(jsonEncode(list)));
+      if (payload[name] is! List) return;
+      final incoming = _maps(moved(payload[name]));
+      if (!merge) {
+        final kept = {for (final item in incoming) item['id']};
+        for (final item in held()) {
+          final id = item['id'];
+          if (id is String && !kept.contains(id)) await store.bury(id);
+        }
+      }
+      await save(decode(jsonEncode(merge ? _mergeById(held(), incoming) : incoming)));
     }
 
     await library<ChatFolder>('folders',
@@ -136,16 +199,19 @@ class Backup {
     await library<Bot>('bots', () => [for (final b in store.bots()) b.toJson()],
         Bot.decodeList, store.saveBots);
 
-    final list = merge ? store.conversations() : <Conversation>[];
+    final list = store.conversations();
     var count = 0;
-    for (final entry in _maps(payload['conversations'])) {
+    for (final entry in chats) {
       final raw = entry['conversation'];
       if (raw is! Map || raw['support'] == true) continue;
+      final original = _original(raw);
+      if (original != null && have.containsKey(original)) continue;
       final Conversation conv;
       try {
         conv = AccountSync.chatFromWire({
-          ...raw.cast<String, dynamic>(),
-          'id': bytesToHex(randomBytes(8)),
+          ..._maps([moved(raw)]).first,
+          'id': ids[raw['id']] ?? fresh(),
+          'importedFrom': original,
         });
       } catch (_) {
         continue;
@@ -156,6 +222,7 @@ class Backup {
           messages.add(AccountSync.messageFromWire(m));
         } catch (_) {}
       }
+      if (original != null) have[original] = conv.id;
       list.insert(0, conv);
       await store.saveMessages(conv.id, messages);
       final tx = entry['transcripts'];

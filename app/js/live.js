@@ -255,14 +255,18 @@
             research: !!s.research,
             team: s.team && typeof s.team === 'object' ? { workers: Number(s.team.workers) || 0 } : null,
             draft: '',
+            base: 0,
             at: Date.now(),
             ending: 0
         };
         const d = body.draft;
         if (d && typeof d.text === 'string') {
             const at = Number(d.at) || 0;
+            const base = was ? was.base : 0;
             const had = was ? was.draft : '';
-            view.draft = at === 0 ? d.text : had.length >= at ? had.slice(0, at) + d.text : d.text;
+            const joins = !!had && at >= base && at <= base + had.length;
+            view.base = joins ? base : at;
+            view.draft = joins ? had.slice(0, at - base) + d.text : d.text;
         }
         shown.set(s.run, view);
         paint();

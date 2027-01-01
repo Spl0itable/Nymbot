@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../core/utils/cut_text.dart';
+
 class TaskTranscript {
   TaskTranscript._(this.id);
 
@@ -54,7 +56,7 @@ class TaskTranscript {
 
   static String clean(Object? v, int max) {
     final s = '${v ?? ''}'.replaceAll(_control, ' ').replaceAll(_space, ' ').trim();
-    return s.length > max ? '${s.substring(0, max - 1)}…' : s;
+    return s.length > max ? '${cutText(s, max - 1)}…' : s;
   }
 
   static int? _int(Object? v) {
@@ -437,7 +439,7 @@ class TaskTranscript {
     return tx;
   }
 
-  static String _short(String s) => s.length > 128 ? s.substring(0, 128) : s;
+  static String _short(String s) => cutText(s, 128);
 
   static int _floor0(Object? v) {
     final n = _int(v);

@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/utils/cut_text.dart';
 import '../services/doc_library.dart';
 import '../services/wire_limits.dart';
 import '../app.dart';
@@ -465,8 +466,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     final text = item.text?.trim() ?? '';
     if (text.isNotEmpty) {
-      final draft = _input.markdown.trim();
-      _input.setMarkdown(draft.isEmpty ? text : '$draft\n\n$text');
+      _insert(text);
       _edited();
     }
     if (item.files.isNotEmpty) {
@@ -605,7 +605,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       return;
     }
     final app = AppScope.read(context);
-    final heard = await app.transcribe(audio);
+    final heard = await app.transcribe(audio, conv: from);
     if (!mounted || _dictation != 'sending') return;
     final error = heard.error;
     if (error != null) {
@@ -706,9 +706,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final text = RunOutputs.toComposer.value;
     if (text == null) return;
     RunOutputs.toComposer.value = null;
-    final draft = _input.markdown.trim();
-    _input.setMarkdown(draft.isEmpty ? text : '$draft\n\n$text');
+    _insert(text);
     _inputFocus.requestFocus();
+  }
+
+  void _insert(String text) {
+    final draft = _input.markdown.trim();
+    final skill = RegExp(r'^/\S+ $').hasMatch(text);
+    _input.setMarkdown(draft.isEmpty
+        ? text
+        : skill
+            ? '$text${draft.replaceFirst(RegExp(r'^/\S+\s*'), '')}'
+            : '$draft\n\n$text');
   }
 
   @override
@@ -1443,13 +1452,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final app = AppScope.read(context);
     switch (choice.kind) {
       case 'command':
-        _input.setMarkdown('?${choice.value}');
+        final name = '?${choice.value.trim()}';
+        if (!choice.value.endsWith(' ')) {
+          if (!await _localCommand(name) && mounted) await _send(name);
+          return;
+        }
+        _input.setMarkdown('$name ${_input.markdown.trim()}');
         _lastInput = _input.text;
-        setState(() => _suggestTerm = choice.value.endsWith(' ')
-            ? ''
-            : '?${choice.value}');
+        setState(() => _suggestTerm = '');
         _inputFocus.requestFocus();
-        if (!choice.value.endsWith(' ')) await _send();
       case 'chat':
         final hit = app.conversations.where((c) => c.id == choice.value);
         if (hit.isNotEmpty) await app.open(hit.first);
@@ -1481,7 +1492,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           case 'prompts':
             final picked = await showPromptsSheet(context);
             if (picked != null && mounted) {
-              _input.setMarkdown(picked);
+              _insert(picked);
               _edited();
             }
           case 'saved':
@@ -1850,9 +1861,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         } else {
           final saved = await app.saveMemory(Memory(
             id: bytesToHex(randomBytes(8)),
-            text: words.length > Memory.textCap
-                ? words.substring(0, Memory.textCap)
-                : words,
+            text: cutText(words, Memory.textCap),
             scope: app.current?.workspaceId,
             source: 'you',
           ));
@@ -2361,7 +2370,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final text = app.takeInput();
         if (text == null || !mounted) return;
-        _input.setMarkdown(text);
+        _insert(text);
         setState(() => _suggestTerm = '');
       });
     }
@@ -3972,11 +3981,12 @@ class _ChatDrawerState extends State<_ChatDrawer> {
         case SidebarGrouping.folder:
           return folders[c.folderId] ?? t('No folder');
         case SidebarGrouping.date:
-          final age = DateTime.now().difference(c.updatedAt);
-          if (age.inDays < 1) return t('Today');
-          if (age.inDays < 2) return t('Yesterday');
-          if (age.inDays < 7) return t('This week');
-          if (age.inDays < 30) return t('This month');
+          final now = DateTime.now();
+          bool since(int days) => !c.updatedAt.isBefore(DateTime(now.year, now.month, now.day - days));
+          if (since(0)) return t('Today');
+          if (since(1)) return t('Yesterday');
+          if (since(6)) return t('This week');
+          if (since(29)) return t('This month');
           return t('Older');
       }
     }

@@ -659,7 +659,7 @@
         return res && res.status === 200 ? res.data : null;
     }
 
-    async function stopRemote(ui, runId) {
+    async function stopRemote(ui, runId, gone) {
         const r = others(ui).find(x => x.replyTo === runId);
         const conv = r ? convForThread(r.thread) : null;
         const same = !!(r && conv && !!r.anon === !!conv.anon);
@@ -667,9 +667,9 @@
         ended.set(runId, Date.now());
         render(ui);
         if (typeof ui.stoppedRun === 'function') ui.stoppedRun(runId, same ? conv : null);
-        if (same && typeof ui.keepStoppedBranches === 'function') ui.keepStoppedBranches(conv, null, null, runId).catch(() => { });
+        if (same && !gone && typeof ui.keepStoppedBranches === 'function') ui.keepStoppedBranches(conv, null, null, runId).catch(() => { });
         if (r && (!r.anon || same)) await cancel(ui, same ? conv : null, runId, null).catch(() => null);
-        ui.toast(t('Stopped.'));
+        if (!gone) ui.toast(t('Stopped.'));
     }
 
     async function askSteer(ui) {

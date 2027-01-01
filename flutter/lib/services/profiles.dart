@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../core/crypto/schnorr.dart' as schnorr;
+import '../core/utils/cut_text.dart';
 import '../features/nym_avatar.dart';
 import '../models/nostr_event.dart';
 import '../state/store.dart';
@@ -159,8 +160,11 @@ class Profiles extends ChangeNotifier {
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         parsed = mine.isEmpty ? null : _read(mine.first.content);
       }
+      final now = DateTime.now().millisecondsSinceEpoch;
       _cache[pubkey] = parsed ??
-          NostrProfile(fetchedAt: DateTime.now().millisecondsSinceEpoch);
+          (hit != null && !hit.isEmpty
+              ? NostrProfile.fromJson({...hit.toJson(), 'fetchedAt': now})
+              : NostrProfile(fetchedAt: now));
       await _persist();
       notifyListeners();
     } catch (_) {
@@ -187,7 +191,7 @@ class Profiles extends ChangeNotifier {
       return '';
     }
 
-    String cap(String v, int n) => v.length > n ? v.substring(0, n) : v;
+    String cap(String v, int n) => cutText(v, n);
     final picture = pick(['picture', 'image']);
     return NostrProfile(
       name: cap(pick(['display_name', 'displayName', 'name']), 60),

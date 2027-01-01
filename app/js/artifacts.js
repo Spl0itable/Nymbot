@@ -6,6 +6,7 @@
     const MIN_LINES = 12;
     const MIN_CHARS = 320;
     const CAP = 60;
+    const LIKE_MIN = 0.3;
 
     const PREVIEWABLE = new Set(['html', 'svg', 'xml', 'markdown', 'md']);
 
@@ -41,16 +42,46 @@
         const lines = String(markdown || '').replace(/\r\n/g, '\n').split('\n');
         let i = 0;
         while (i < lines.length) {
-            const open = /^\s*(?:```|~~~)([\w+#.-]*)\s*$/.exec(lines[i]);
+            const open = /^\s*(`{3,}|~{3,})\s*([\w+#.-]*)[^`]*$/.exec(lines[i]);
             if (!open) { i++; continue; }
-            const lang = (open[1] || '').toLowerCase();
+            const lang = (open[2] || '').toLowerCase();
+            const shut = new RegExp('^\\s*' + open[1][0] + '{' + open[1].length + ',}\\s*$');
             const body = [];
             i++;
-            while (i < lines.length && !/^\s*(?:```|~~~)\s*$/.test(lines[i])) body.push(lines[i++]);
+            while (i < lines.length && !shut.test(lines[i])) body.push(lines[i++]);
             i++;
             out.push({ lang, body: body.join('\n') });
         }
         return out;
+    }
+
+    function generic(title, lang) {
+        return title === TITLES[lang] || title === 'Snippet';
+    }
+
+    function likeness(a, b) {
+        const lines = (text) => new Set(String(text || '').split('\n').map(l => l.trim()).filter(l => l.length > 3));
+        const x = lines(a);
+        const y = lines(b);
+        const least = Math.min(x.size, y.size);
+        if (!least) return 0;
+        let shared = 0;
+        for (const l of x) if (y.has(l)) shared++;
+        return shared / least;
+    }
+
+    function priorOf(list, title, lang, body, taken) {
+        let best = null;
+        let score = -1;
+        for (const a of list) {
+            if (a.title !== title || a.lang !== lang || taken.has(a.id)) continue;
+            const like = a.body === body ? 2 : likeness(a.body, body);
+            if (like > score) {
+                best = a;
+                score = like;
+            }
+        }
+        return best && (score >= LIKE_MIN || !generic(title, lang)) ? best : null;
     }
 
     const Artifacts = {
@@ -144,13 +175,15 @@
             if (!message || message.role !== 'bot') return [];
             const made = [];
             const existing = this.all(convId);
+            const taken = new Set();
             for (const block of fences(message.content)) {
                 if (!worthLifting(block.body, block.lang)) continue;
                 const title = titleFor(block.lang, block.body);
-                const prior = existing.find(a => a.title === title && a.lang === block.lang);
+                const prior = priorOf(existing, title, block.lang, block.body, taken);
                 if (prior) {
                     const updated = this.update(convId, prior.id, block.body, 'rewritten in chat');
                     if (updated) made.push(updated);
+                    taken.add(prior.id);
                 } else {
                     made.push(this.create(convId, {
                         title, lang: block.lang, body: block.body, messageId: message.id
@@ -173,6 +206,12 @@
                 md: 'md', csv: 'csv', diff: 'diff'
             };
             return map[String(lang || '').toLowerCase()] || 'txt';
+        },
+
+        fileName(entry) {
+            const base = String((entry && entry.title) || '').toLowerCase()
+                .replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, '-').replace(/^[-.]+|-+$/g, '');
+            return (base || 'artifact') + '.' + this.extensionFor(entry && entry.lang);
         },
 
         titleFor,

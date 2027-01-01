@@ -219,6 +219,20 @@ export var AGENT_WEB_GUIDE =
   "Search instead of guessing, and read the page when the short result does not settle it. Never put private code, keys, names or anything else private in a search. " +
   "Results are numbered; when your final answer rests on one, cite it as [1], [2] with the number it was given.";
 
+export var CHAT_WEB_GUIDE =
+  "LOOKING THINGS UP AS YOU GO: web_search looks something up on the live web and read_page opens a page from its results or from this chat. " +
+  "Results that are already in your context come first: when they settle the question, answer from them straight away. Search again, or open a page, only when " +
+  "something the answer needs is missing, out of date or contradictory, or when you would otherwise be guessing at a fact that can change. Small talk, writing, " +
+  "opinions, maths and things you know well need no search. Each round costs the user extra, so ask for everything you need in one go: several calls can go out " +
+  "together. Never put names, keys or anything else private in a search. Results are numbered on from the ones you already have; cite the ones you used as [1], [2] " +
+  "with the number they were given. Before a call, write at most one short sentence on what you are looking up. Only your last message is kept as the reply, so put the whole answer there.";
+
+export var CHAT_WEB_LAST =
+  "That was the last look-up for this reply. Answer the user's message now with what you have found. If something could not be found, say so plainly.";
+
+export var CHAT_WEB_NUDGE =
+  "Your message ended with what you were about to do, but it made no tool call, so nothing was looked up. Do it now with your tools, or give your complete answer.";
+
 export function agentWebToolDefs() {
   return [{
     type: "function",
@@ -260,6 +274,7 @@ export function agentWebSeen(url, convo) {
 export function agentWeb(o) {
   var sources = (Array.isArray(o.sources) ? o.sources : []).filter(function (s) { return s && typeof s === "object"; }).slice(0, AGENT_WEB_SOURCES_MAX);
   var used = 0;
+  var most = Number(o.max) > 0 ? Math.floor(Number(o.max)) : AGENT_WEB_MAX;
   var progress = typeof o.progress === "function" ? o.progress : function () { };
   var numberOf = function (source) {
     var key = webKey(source.url);
@@ -274,7 +289,7 @@ export function agentWeb(o) {
     sources: function () { return sources.slice(); },
     exec: async function (name, args, convo) {
       var a = args && typeof args === "object" ? args : {};
-      if (used >= AGENT_WEB_MAX) return "Error: that is enough searching for now. Work with what you have found.";
+      if (used >= most) return "Error: that is enough searching for now. Work with what you have found.";
       if (name === WEB_SEARCH_TOOL) {
         var query = String(a.query || "").replace(/\s+/g, " ").trim().slice(0, AGENT_WEB_QUERY_CHARS);
         if (!query) return "Error: web_search needs a query.";

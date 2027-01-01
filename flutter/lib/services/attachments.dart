@@ -31,7 +31,8 @@ class Attachments {
     'rb', 'go', 'rs', 'java', 'kt', 'kts', 'swift', 'c', 'h', 'cc', 'cpp',
     'hpp', 'cs', 'php', 'lua', 'r', 'scala', 'clj', 'ex', 'exs', 'erl', 'hs',
     'ml', 'vue', 'svelte', 'html', 'htm', 'xml', 'svg', 'css', 'scss', 'less',
-    'gradle', 'properties', 'lock', 'diff', 'patch',
+    'gradle', 'properties', 'lock', 'diff', 'patch', 'gitignore',
+    'dockerfile', 'makefile',
   };
 
   static const _images = {
@@ -81,9 +82,16 @@ class Attachments {
         text: text,
       );
 
+  static const _bareText = {
+    'dockerfile', 'containerfile', 'makefile', 'gemfile', 'rakefile',
+    'procfile', 'jenkinsfile', 'vagrantfile', 'brewfile', 'justfile',
+    'license', 'readme', 'changelog', 'authors', 'codeowners',
+  };
+
   static String _ext(String name) {
     final at = name.lastIndexOf('.');
-    return at == -1 ? '' : name.substring(at + 1).toLowerCase();
+    if (at == -1) return _bareText.contains(name.toLowerCase()) ? 'txt' : '';
+    return name.substring(at + 1).toLowerCase();
   }
 
   static const maxArchiveBytes = 10 * 1024 * 1024;
@@ -367,15 +375,24 @@ class Attachments {
   }
 }
 
-Uint8List _encodeJpeg(({int width, int height, Uint8List rgba}) x) =>
-    Uint8List.fromList(img.encodeJpg(
-      img.Image.fromBytes(
-        width: x.width,
-        height: x.height,
-        bytes: x.rgba.buffer,
-        bytesOffset: x.rgba.offsetInBytes,
-        numChannels: 4,
-        order: img.ChannelOrder.rgba,
-      ),
-      quality: 85,
-    ));
+Uint8List _encodeJpeg(({int width, int height, Uint8List rgba}) x) {
+  final px = Uint8List.fromList(x.rgba);
+  for (var i = 0; i + 3 < px.length; i += 4) {
+    final gap = 255 - px[i + 3];
+    if (gap == 0) continue;
+    px[i] = math.min(255, px[i] + gap);
+    px[i + 1] = math.min(255, px[i + 1] + gap);
+    px[i + 2] = math.min(255, px[i + 2] + gap);
+    px[i + 3] = 255;
+  }
+  return Uint8List.fromList(img.encodeJpg(
+    img.Image.fromBytes(
+      width: x.width,
+      height: x.height,
+      bytes: px.buffer,
+      numChannels: 4,
+      order: img.ChannelOrder.rgba,
+    ),
+    quality: 85,
+  ));
+}

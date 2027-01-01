@@ -125,7 +125,10 @@ class _ArtifactScreenState extends State<ArtifactScreen> {
     return PopScope(
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
+        if (didPop) {
+          await app.renameArtifact(artifact.id, _title.text);
+          return;
+        }
         final navigator = Navigator.of(context);
         final choice = await _askToKeep(context);
         if (choice == null || !mounted) return;

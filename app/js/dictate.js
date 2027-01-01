@@ -94,6 +94,7 @@
         SOUND_LEVEL,
         state: 'idle',
         onLimit: null,
+        _ticket: 0,
         _recorder: null,
         _stream: null,
         _chunks: [],
@@ -148,12 +149,18 @@
             if (this.state !== 'idle') return false;
             if (!supported()) throw Object.assign(new Error('unsupported'), { name: 'NotSupportedError' });
             this.state = 'starting';
+            const ticket = ++this._ticket;
             let stream;
             try {
                 stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             } catch (e) {
+                if (ticket !== this._ticket) return false;
                 this.state = 'idle';
                 throw e;
+            }
+            if (ticket !== this._ticket) {
+                for (const track of stream.getTracks()) track.stop();
+                return false;
             }
             const type = pickType();
             let recorder;
@@ -231,6 +238,7 @@
         },
 
         release() {
+            this._ticket++;
             clearTimeout(this._limit);
             this._limit = null;
             this.stopMeter();

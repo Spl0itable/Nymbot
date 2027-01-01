@@ -258,7 +258,7 @@ async function voucherIssue(env, ledgerCall, args) {
     };
   }
 
-  var spend = await ledgerCall(env, { op: "consume-credits", pubkey: pubkey, cost: norm.total, tier: tier });
+  var spend = await ledgerCall(env, { op: "consume-credits", pubkey: pubkey, cost: norm.total, tier: tier, once: claimId });
   if (spend && spend._noLedger) return { error: "Service temporarily unavailable.", unavailable: true };
   if (!spend || spend.error || !spend.ok) {
     try { await db.prepare("DELETE FROM voucher_claim WHERE id = ? AND state = 'pending'").bind(claimId).run(); } catch (e) {}
@@ -285,7 +285,30 @@ async function voucherRedeem(env, ledgerCall, args) {
   if (!norm) return { error: "Invalid vouchers." };
 
   var claimId = voucherRedeemClaimId(redeemId);
-  var row = await db.prepare("SELECT pubkey, tier, amount, state FROM voucher_redeem WHERE id = ?").bind(claimId).first();
+  var rowNow = function () { return db.prepare("SELECT pubkey, tier, amount, state FROM voucher_redeem WHERE id = ?").bind(claimId).first(); };
+  var row = await rowNow();
+  if (!row) {
+    var ids = [];
+    for (var i = 0; i < norm.tokens.length; i++) {
+      var t = norm.tokens[i];
+      if (!voucherTokenValid(env, tier, t.d, t.x, t.C)) return { error: "A voucher failed verification." };
+      ids.push(voucherSpendId(t.x));
+    }
+    var now2 = Date.now();
+    var marks = ids.map(function () { return "?"; }).join(",");
+    var took = await db.batch([
+      db.prepare(
+        "INSERT OR IGNORE INTO voucher_redeem (id, pubkey, tier, amount, state, at) SELECT ?, ?, ?, ?, 'pending', ? " +
+        "WHERE NOT EXISTS (SELECT 1 FROM voucher_spent WHERE id IN (" + marks + "))"
+      ).bind(claimId, pubkey, tier, norm.total, now2, ...ids)
+    ].concat(ids.map(function (id) {
+      return db.prepare("INSERT OR IGNORE INTO voucher_spent (id, at) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM voucher_redeem WHERE id = ? AND at = ?)").bind(id, now2, claimId, now2);
+    })));
+    if (!(took[0] && took[0].meta && took[0].meta.changes)) {
+      row = await rowNow();
+      if (!row) return { error: "These vouchers were already redeemed.", alreadySpent: true };
+    }
+  }
   if (row) {
     if (row.pubkey !== pubkey || row.tier !== tier || row.amount !== norm.total) {
       return { error: "That redemption id was already used for a different set of vouchers." };
@@ -296,32 +319,6 @@ async function voucherRedeem(env, ledgerCall, args) {
         balance: await voucherBalance(db, pubkey, tier)
       };
     }
-  } else {
-    var ids = [];
-    for (var i = 0; i < norm.tokens.length; i++) {
-      var t = norm.tokens[i];
-      if (!voucherTokenValid(env, tier, t.d, t.x, t.C)) return { error: "A voucher failed verification." };
-      ids.push(voucherSpendId(t.x));
-    }
-    var now2 = Date.now();
-    var stmt = db.prepare("INSERT OR IGNORE INTO voucher_spent (id, at) VALUES (?, ?)");
-    var res = await db.batch(ids.map(function (id) { return stmt.bind(id, now2); }));
-    var taken = [];
-    var clash = false;
-    for (var j = 0; j < res.length; j++) {
-      if (res[j] && res[j].meta && res[j].meta.changes) taken.push(ids[j]);
-      else clash = true;
-    }
-    if (clash) {
-      if (taken.length) {
-        var ph = taken.map(function () { return "?"; }).join(",");
-        try { await db.prepare("DELETE FROM voucher_spent WHERE id IN (" + ph + ")").bind(...taken).run(); } catch (e) {}
-      }
-      return { error: "These vouchers were already redeemed.", alreadySpent: true };
-    }
-    await db.prepare(
-      "INSERT OR IGNORE INTO voucher_redeem (id, pubkey, tier, amount, state, at) VALUES (?, ?, ?, ?, 'pending', ?)"
-    ).bind(claimId, pubkey, tier, norm.total, now2).run();
   }
 
   var credit = await ledgerCall(env, {

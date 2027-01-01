@@ -12,7 +12,7 @@
     function slug(text) {
         return String(text || 'chat')
             .toLowerCase()
-            .replace(/[^\w\s-]/g, '')
+            .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, '')
             .trim()
             .replace(/\s+/g, '-')
             .slice(0, 48) || 'chat';

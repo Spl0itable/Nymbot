@@ -175,6 +175,7 @@ function agentStrings(env) {
 
 var AGENT_START_MS = 45000;
 var AGENT_POLL_MS = 1000;
+var AGENT_POLL_SLOW_AFTER_MS = 60000;
 var AGENT_WAIT_MS = 14 * 60 * 1000;
 var AGENT_GRACE_MS = 150000;
 var AGENT_STALE_MS = 90000;
@@ -254,15 +255,16 @@ async function agentHttp(env, o) {
     if (done && typeof done.text === "string") {
       return new Response(done.text, { status: Number(done.status) || 200, headers: { "Content-Type": "application/json" } });
     }
-    var beat = await get("ab");
-    var at = beat ? Number(beat.at) || 0 : 0;
-    var over = !!(beat && beat.over);
-    if (Date.now() - from > (o.graceMs || AGENT_GRACE_MS) && (over || !at || Date.now() - at > (o.staleMs || AGENT_STALE_MS))) {
-      var last = await get("ah");
-      if (last && typeof last.text === "string") return new Response(last.text, { status: Number(last.status) || 200, headers: { "Content-Type": "application/json" } });
-      return agentJson({ error: "The step stopped before it finished.", retry: true }, 503);
+    if (Date.now() - from > (o.graceMs || AGENT_GRACE_MS)) {
+      var beat = await get("ab");
+      var at = beat ? Number(beat.at) || 0 : 0;
+      if ((beat && beat.over) || !at || Date.now() - at > (o.staleMs || AGENT_STALE_MS)) {
+        var last = await get("ah");
+        if (last && typeof last.text === "string") return new Response(last.text, { status: Number(last.status) || 200, headers: { "Content-Type": "application/json" } });
+        return agentJson({ error: "The step stopped before it finished.", retry: true }, 503);
+      }
     }
-    await new Promise(function (r) { setTimeout(r, pollMs); });
+    await new Promise(function (r) { setTimeout(r, Date.now() - from > AGENT_POLL_SLOW_AFTER_MS ? pollMs * 2 : pollMs); });
   }
   return o.pending ? agentJson({ pending: true }, 202) : agentJson({ error: "The step is still running.", retry: true }, 503);
 }

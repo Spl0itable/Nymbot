@@ -85,7 +85,7 @@
         const models = chatModels(catalog);
         const aliases = (catalog && catalog.aliases) || {};
         const aliased = new Set(Object.keys(aliases)
-            .filter(name => q && name.toLowerCase().startsWith(q))
+            .filter(name => q && squash(name).startsWith(q))
             .map(name => String(aliases[name]).toLowerCase()));
         const scored = [];
         for (const m of models) {

@@ -10,6 +10,7 @@ import '../core/crypto/channel.dart';
 import '../core/crypto/gift_wrap.dart' as giftwrap;
 import '../core/crypto/keys.dart';
 import '../core/crypto/schnorr.dart' as schnorr;
+import '../core/utils/cut_text.dart';
 import '../models/bot.dart';
 import '../models/connector.dart';
 import '../models/conversation.dart';
@@ -23,6 +24,7 @@ import 'plan.dart';
 import 'background_jobs.dart';
 import 'connectors.dart';
 import 'doc_library.dart';
+import 'doc_search.dart';
 import 'memory_keeper.dart';
 import 'nostr/event_signer.dart';
 import 'nymbot_api.dart';
@@ -144,6 +146,7 @@ typedef CostEstimate = ({
   double low,
   double high,
   double max,
+  double firm,
   bool metered,
   bool unpriced
 });
@@ -1364,6 +1367,18 @@ class ChatEngine {
         1e6;
   }
 
+  static double _lookups(Map<String, dynamic> rates, int stepTokens, int inTok, int outTok, int rounds, bool cached) {
+    if (rounds < 1 || rates['looksUp'] != true) return 0;
+    final pin = (rates['inUsdPerMTok'] as num?)?.toDouble() ?? 0;
+    final pout = (rates['outUsdPerMTok'] as num?)?.toDouble() ?? 0;
+    final read = (rates['cacheReadUsdPerMTok'] as num?)?.toDouble() ?? 0;
+    final pcr = read > 0 ? read : pin * 0.1;
+    return (inTok * rounds * (cached ? pcr : pin) +
+            (outTok + stepTokens) * rounds * (rounds + 1) / 2 * pin +
+            outTok * rounds * pout) /
+        1e6;
+  }
+
   static double _sizeScale(Map<String, dynamic> work, int files) {
     final size = _estMap(work['size']);
     double rate(String key) => (size[key] as num?)?.toDouble() ?? 0;
@@ -1540,7 +1555,7 @@ class ChatEngine {
     );
   }
 
-  static ({double low, double high, double max})? estTurn(
+  static ({double low, double high, double max, double firm})? estTurn(
       {required String wire,
       required List<EstTurnText> history,
       Map<String, dynamic>? model,
@@ -1561,6 +1576,9 @@ class ChatEngine {
     final input = estInput(wire, history, model, web, b,
         held: held, size: size, summary: summary);
     final agentBudget = _estMap(b['agent']);
+    final look = web && !agent ? _estMap(b['webMore']) : const <String, dynamic>{};
+    double looked(Map<String, dynamic> rates, int out, String rounds, bool cached) =>
+        _lookups(rates, _estInt(look['stepTokens']), input.tokens, out, _estInt(look[rounds]), cached);
     int typicalOf(bool reasons, int ceiling) => math.min(
         ceiling,
         reasons
@@ -1592,18 +1610,15 @@ class ChatEngine {
               .map((r) => priced(
                   r, typicalOf(r['reasoning'] == true, _estInt(r['maxTokens']))))
               .reduce(math.min));
-      final high = math.max(
-          low,
-          usual
-              .map((r) => priced(
-                  r, longOf(r['reasoning'] == true, _estInt(r['maxTokens']))))
-              .reduce(math.max));
-      final max = math.max(
-          high,
-          routes
-              .map((r) => priced(r, _estInt(r['maxTokens'])))
-              .reduce(math.max));
-      return (low: low, high: high, max: max);
+      double long(Map<String, dynamic> r) =>
+          priced(r, longOf(r['reasoning'] == true, _estInt(r['maxTokens'])));
+      double whole(Map<String, dynamic> r) => priced(r, _estInt(r['maxTokens']));
+      double more(Map<String, dynamic> r, String rounds) =>
+          looked(r, typicalOf(r['reasoning'] == true, _estInt(r['maxTokens'])), rounds, r['cachesLegs'] == true) / usd;
+      final high = math.max(low, usual.map((r) => long(r) + more(r, 'longCalls')).reduce(math.max));
+      final max = math.max(high, routes.map((r) => whole(r) + more(r, 'calls')).reduce(math.max));
+      final firm = math.max(low, math.max(usual.map(long).reduce(math.max), routes.map(whole).reduce(math.max)));
+      return (low: low, high: high, max: max, firm: firm);
     }
     final usd = (pricing?['usdPerCredit'] as num?)?.toDouble() ?? 0;
     if (usd <= 0 || estPrice(model, 1, 1, 1, false) == null) return null;
@@ -1632,10 +1647,8 @@ class ChatEngine {
         floor,
         estPrice(model, workIn, typicalOf(reasons, ceiling), lowLegs, cached)! /
             usd);
-    final high = math.max(
-        low,
-        estPrice(model, workIn, longOf(reasons, ceiling), longLegs, cached)! /
-            usd);
+    final long = estPrice(model, workIn, longOf(reasons, ceiling), longLegs, cached)! / usd;
+    final high = math.max(low, long + looked(model, typicalOf(reasons, ceiling), 'longCalls', cached) / usd);
     final most = estPrice(
             model,
             input.tokens + (agent ? _estInt(agentBudget['inTokens']) : 0),
@@ -1643,7 +1656,7 @@ class ChatEngine {
             maxLegs,
             cached)! /
         usd;
-    final max = math.max(high, most);
+    final max = math.max(high, most + looked(model, typicalOf(reasons, ceiling), 'calls', cached) / usd);
     final work = agent && repos > 0 ? _workBudget(b) : null;
     if (work != null) {
       final learned = _workLearned(work, repos, jobs, sizes);
@@ -1660,13 +1673,14 @@ class ChatEngine {
           _workPrice(model, work, from, out.toDouble(), n, cached) * learned.rate / usd;
       final workLow = math.max(floor, priced(lowN, typicalOf(reasons, ceiling)));
       final workHigh = math.max(workLow, priced(highN, longOf(reasons, ceiling)));
-      return (low: workLow, high: workHigh, max: math.max(workHigh, most));
+      final top = math.max(workHigh, most);
+      return (low: workLow, high: workHigh, max: top, firm: top);
     }
     final repo = _estMap(agentBudget['repo']);
     final lowCalls = _estInt(repo['lowCalls']);
     final highCalls = _estInt(repo['highCalls']);
     if (!agent || repos <= 0 || lowCalls <= 0 || highCalls <= 0) {
-      return (low: low, high: high, max: max);
+      return (low: low, high: high, max: max, firm: math.max(low, math.max(long, most)));
     }
     final int lowN = lowCalls + (repos - 1) * math.max(0, _estInt(repo['addLowCalls']));
     final int highN = highCalls + (repos - 1) * math.max(0, _estInt(repo['addHighCalls']));
@@ -1685,7 +1699,8 @@ class ChatEngine {
         (estPrice(model, workIn, out, n, cached)! + carried(n) * pin / 1e6) / usd;
     final repoLow = math.max(floor, priced(lowN, typicalOf(reasons, ceiling)));
     final repoHigh = math.max(repoLow, priced(highN, longOf(reasons, ceiling)));
-    return (low: repoLow, high: repoHigh, max: math.max(repoHigh, max));
+    final repoMax = math.max(repoHigh, max);
+    return (low: repoLow, high: repoHigh, max: repoMax, firm: repoMax);
   }
 
   static String estimateLine(CostEstimate e) {
@@ -1749,6 +1764,7 @@ class ChatEngine {
       low: credits,
       high: high,
       max: high,
+      firm: high,
       metered: false,
       unpriced: false
     );
@@ -1808,6 +1824,7 @@ class ChatEngine {
           low: std.low + extra,
           high: std.high + extra,
           max: std.max + extra,
+          firm: std.firm + extra,
           metered: true,
           unpriced: false
         );
@@ -1817,6 +1834,7 @@ class ChatEngine {
         low: 1.0 + extra,
         high: 1.0 + extra,
         max: 1.0 + extra,
+        firm: 1.0 + extra,
         metered: false,
         unpriced: unpriced
       );
@@ -1845,6 +1863,7 @@ class ChatEngine {
         low: pro.low + extra,
         high: pro.high + extra,
         max: pro.max + extra,
+        firm: pro.firm + extra,
         metered: true,
         unpriced: false
       );
@@ -1859,12 +1878,16 @@ class ChatEngine {
         hasRepos ? ((model['repoMax'] as num?)?.toInt() ?? chatMax) : chatMax;
     final low = (base * calls + extra).toDouble();
     final scaled = ((max + bump) * calls + extra).toDouble();
-    final high = scaled < low ? low : scaled;
+    final firm = scaled < low ? low : scaled;
+    final look = web && !hasRepos && model['looksUp'] == true
+        ? _estMap(estBudgets(pricing)['webMore'])
+        : const <String, dynamic>{};
     return (
       tier: 'pro',
       low: low,
-      high: high,
-      max: high,
+      high: firm + base * _estInt(look['longCalls']),
+      max: firm + base * _estInt(look['calls']),
+      firm: firm,
       metered: false,
       unpriced: unpriced
     );
@@ -1905,26 +1928,22 @@ class ChatEngine {
   /// Marks where per-turn standing context ends so the worker can strip it from history.
   static const standingEnd = '[end of standing context]';
 
-  static const _stopWords = {
-    'a', 'an', 'and', 'are', 'as', 'at', 'be', 'but', 'by', 'can', 'could',
-    'did', 'do', 'does', 'for', 'from', 'had', 'has', 'have', 'how', 'i', 'if',
-    'in', 'is', 'it', 'its', 'me', 'my', 'not', 'of', 'on', 'or', 'our', 'so',
-    'than', 'that', 'the', 'their', 'them', 'then', 'there', 'these', 'they',
-    'this', 'to', 'was', 'we', 'were', 'what', 'when', 'where', 'which', 'who',
-    'why', 'will', 'with', 'would', 'you', 'your',
-  };
+  static List<String> _terms(String text) => DocSearch.tokens(text);
 
-  static List<String> _terms(String text) => text
-      .toLowerCase()
-      .split(RegExp(r'[^a-z0-9]+'))
-      .where((w) => w.length > 1 && !_stopWords.contains(w))
-      .toList();
+  static const _termsKept = 2000;
+  static final _passageTerms = <String, List<String>>{};
+
+  static List<String> _termsOf(KnowledgeChunk chunk) {
+    final text = '${chunk.heading} ${chunk.text}';
+    final held = _passageTerms[text];
+    if (held != null) return held;
+    if (_passageTerms.length >= _termsKept) _passageTerms.clear();
+    return _passageTerms[text] = _terms(text);
+  }
 
   /// Splits a file on blank lines and headings; headings carry onto the passages beneath.
   static List<KnowledgeChunk> chunkFile(KnowledgeFile file) {
-    final body = file.body.length > knowledgeFileCap
-        ? file.body.substring(0, knowledgeFileCap)
-        : file.body;
+    final body = cutText(file.body, knowledgeFileCap);
     final name = file.name.isEmpty ? 'untitled' : file.name;
     final chunks = <KnowledgeChunk>[];
     var heading = '';
@@ -1974,7 +1993,7 @@ class ChatEngine {
     if (want.isEmpty || chunks.isEmpty) return const [];
     const k = 1.2;
     const b = 0.75;
-    final docs = chunks.map((c) => _terms('${c.heading} ${c.text}')).toList();
+    final docs = chunks.map(_termsOf).toList();
     final lengths = docs.map((d) => d.length).toList();
     final avg = lengths.isEmpty
         ? 1.0
@@ -2249,7 +2268,7 @@ class ChatEngine {
     }
     t = t.replaceFirst(RegExp(r'^[!\s]+'), '');
     if (t.length <= 48) return t[0].toUpperCase() + t.substring(1);
-    final cut = t.substring(0, 48);
+    final cut = cutText(t, 48);
     final space = cut.lastIndexOf(' ');
     final trimmed = space > 24 ? cut.substring(0, space) : cut;
     return '${trimmed.replaceFirst(RegExp(r'[,;:.\-]$'), '')}…';
@@ -2688,6 +2707,7 @@ class ChatEngine {
       'followUps': true,
       'draft': true,
       'ask': true,
+      'lang': I18n.choice,
       if (handed.isNotEmpty) 'history': [for (final w in handed) w.toJson()],
       // Every part in order; the last is `eventId`.
       if (partIds.length > 1) 'parts': partIds,
@@ -2923,7 +2943,7 @@ class ChatEngine {
       final text = '${item['text'] ?? ''}'.replaceAll(RegExp(r'\s+'), ' ').trim();
       if (text.isEmpty) continue;
       out.add({
-        'text': text.length > 120 ? text.substring(0, 120) : text,
+        'text': cutText(text, 120),
         'state': states.contains(item['state']) ? item['state'] : 'planned',
       });
       if (out.length == 20) break;

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/utils/cut_text.dart';
 import '../features/i18n/i18n.dart';
 
 class PlanLimits {
@@ -38,7 +39,7 @@ class Plan {
         .replaceAll(RegExp(r'\s+'), ' ')
         .replaceAll(RegExp(r'^ +| +$'), '');
     if (max > 0 && s.length > max) {
-      s = '${s.substring(0, max - 1).replaceAll(RegExp(r' +$'), '')}…';
+      s = '${cutText(s, max - 1).replaceAll(RegExp(r' +$'), '')}…';
     }
     return s;
   }
@@ -52,7 +53,7 @@ class Plan {
         .replaceAll(RegExp(r'\n{3,}'), '\n\n')
         .replaceAll(RegExp(r'^\s+|\s+$'), '');
     if (s.length > PlanLimits.note) {
-      s = '${s.substring(0, PlanLimits.note - 1).replaceAll(RegExp(r'\s+$'), '')}…';
+      s = '${cutText(s, PlanLimits.note - 1).replaceAll(RegExp(r'\s+$'), '')}…';
     }
     return s;
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme/theme.dart';
+import '../core/utils/cut_text.dart';
 import '../models/conversation.dart';
 import '../state/app_controller.dart';
 import 'i18n/i18n.dart';
@@ -65,7 +66,7 @@ class _ShareTargetSheetState extends State<ShareTargetSheet> {
 
   String get _summary {
     final text = widget.text.trim().replaceAll(RegExp(r'\s+'), ' ');
-    final clipped = text.length > 80 ? '${text.substring(0, 80)}…' : text;
+    final clipped = text.length > 80 ? '${cutText(text, 80)}…' : text;
     final files = widget.files;
     if (files == 0) return clipped;
     final count = files == 1

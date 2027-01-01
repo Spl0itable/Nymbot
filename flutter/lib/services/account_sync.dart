@@ -1092,12 +1092,8 @@ class AccountSync {
     final theirGraves = remote['graves'];
     if (theirGraves is Map) {
       theirGraves.forEach((k, v) {
-        if (v is num) graves['$k'] = v.toInt();
+        if (v is num && v.toInt() > (graves['$k'] ?? 0)) graves['$k'] = v.toInt();
       });
-    }
-    final heldGrave = mineGraves[kSupportChatId] ?? 0;
-    if ((graves[kSupportChatId] ?? 0) < heldGrave) {
-      graves[kSupportChatId] = heldGrave;
     }
     final supportEntry = remote['chat-$kSupportChatId'];
     final supportCut = supportOutlivesGrave(graves, [
@@ -1225,7 +1221,10 @@ class AccountSync {
           ..._store.favouriteModels(),
           ...favourites.map((e) => '$e'),
         };
-        await _store.saveFavouriteModels(merged.toList());
+        await _store.saveFavouriteModels([
+          for (final k in merged)
+            if ((graves['fav-$k'] ?? 0) <= (graves['fav+$k'] ?? 0)) k
+        ]);
         touched.add('favouriteModels');
       }
 

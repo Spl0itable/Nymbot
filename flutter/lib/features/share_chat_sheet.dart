@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/theme/theme.dart';
+import '../core/utils/cut_text.dart';
 import '../models/conversation.dart';
 import '../services/chat_share.dart';
 import '../state/app_controller.dart';
@@ -195,7 +196,7 @@ class _ShareChatSheetState extends State<_ShareChatSheet> {
 
   String _snippet(String text) {
     final flat = text.replaceAll('\n', ' ');
-    return flat.length > 60 ? flat.substring(0, 60) : flat;
+    return cutText(flat, 60);
   }
 
   String _stamp(int ms) {

@@ -30,7 +30,7 @@
             if (conv && (conv.ephemeral || conv.anon)) return [];
             const scope = (conv && conv.workspaceId) || null;
             const out = [];
-            for (const line of body.split(/[\n.!?]+/)) {
+            for (const line of body.split(/\n+|[.!?]+(?=\s|$)/)) {
                 const sentence = line.trim();
                 if (!sentence || ASKING.test(sentence)) continue;
                 for (const rule of RULES) {

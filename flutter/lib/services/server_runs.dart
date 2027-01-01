@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/utils/cut_text.dart';
 import '../features/i18n/i18n.dart';
 import 'sandbox_protocol.dart';
 import 'site_checks.dart';
@@ -257,7 +258,7 @@ class ServerRuns {
       if (name.isEmpty || (url == null && data == null)) continue;
       out.add({
         'name': safeName(name),
-        'type': type.length > 60 ? type.substring(0, 60) : type,
+        'type': cutText(type, 60),
         'size': a['size'] is num ? (a['size'] as num).toInt() : 0,
         'url': ?url,
         if (url == null && data != null) 'data': data,
@@ -290,7 +291,7 @@ class ServerRuns {
     var s = name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f\x7f]'), '_').trim();
     if (s.isEmpty || s == '.' || s == '..') s = 'file';
     if (s.startsWith('~')) s = '_${s.substring(1)}';
-    return s.length > 120 ? s.substring(0, 120) : s;
+    return cutText(s, 120);
   }
 
   static List<Map<String, String>> filesPayload(List<SandboxFile> files) {
@@ -349,7 +350,7 @@ class ServerRuns {
       final added = f is Map && f['added'] is num ? (f['added'] as num).toInt() : 0;
       final removed = f is Map && f['removed'] is num ? (f['removed'] as num).toInt() : 0;
       files.add({
-        'path': path.length > 400 ? path.substring(0, 400) : path,
+        'path': cutText(path, 400),
         if (added > 0) 'added': added,
         if (removed > 0) 'removed': removed,
         if (f is Map && f['deleted'] == true) 'deleted': true,
@@ -363,7 +364,7 @@ class ServerRuns {
         : (given is num && given > 0 ? given.toInt() : 0) + (extra > 0 ? extra : 0);
     final branch = p['stagedBranch'] is String ? p['stagedBranch'] as String : '';
     return {
-      'branch': branch.length > 200 ? branch.substring(0, 200) : branch,
+      'branch': cutText(branch, 200),
       'files': files,
       'more': more,
       'unreviewed': p['unreviewedStaged'] == true,

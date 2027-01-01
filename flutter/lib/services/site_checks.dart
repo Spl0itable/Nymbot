@@ -1,3 +1,4 @@
+import '../core/utils/cut_text.dart';
 import '../features/i18n/i18n.dart';
 
 class SiteCheckInfo {
@@ -41,7 +42,7 @@ class SiteChecks {
 
   static String _md(Object? text) {
     final s = '${text ?? ''}'.replaceAll(RegExp(r'[`\r\n]+'), ' ');
-    return '`${s.length > 300 ? s.substring(0, 300) : s}`';
+    return '`${cutText(s, 300)}`';
   }
 
   static String _int(Object? v) => '${v is num ? v.round() : 0}';
@@ -53,10 +54,10 @@ class SiteChecks {
       final parts = <String>['${s['action'] ?? ''}'];
       for (final k in ['selector', 'key', 'url']) {
         final v = s[k];
-        if (v != null && '$v'.isNotEmpty) parts.add('$v'.length > 120 ? '$v'.substring(0, 120) : '$v');
+        if (v != null && '$v'.isNotEmpty) parts.add(cutText('$v', 120));
       }
       final text = s['text'];
-      if (text != null && '$text'.isNotEmpty) parts.add('"${'$text'.length > 80 ? '$text'.substring(0, 80) : text}"');
+      if (text != null && '$text'.isNotEmpty) parts.add('"${cutText('$text', 80)}"');
       if (s['ms'] != null) parts.add(t('{n} ms', {'n': s['ms'] is num ? (s['ms'] as num).floor() : 0}));
       out.add(parts.join(' '));
     }

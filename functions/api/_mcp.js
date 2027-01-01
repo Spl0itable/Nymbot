@@ -31,6 +31,8 @@ export var MCP_MAX_SERVERS = 3;
 export var MCP_MAX_TOOLS = 40;
 export var MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 export var MCP_TIMEOUT_MS = 15000;
+export var MCP_CALL_TIMEOUT_MS = 90000;
+var MCP_TOOL_PARALLEL = 4;
 export var MCP_MAX_RESPONSE_BYTES = 1000000;
 export var MCP_MAX_RESULT_CHARS = 16000;
 export var MCP_MAX_LIST_PAGES = 5;
@@ -293,11 +295,13 @@ export function mcpClient(server, deps) {
   var d = deps || {};
   var doFetch = d.fetch || globalThis.fetch.bind(globalThis);
   var timeoutMs = d.timeoutMs || MCP_TIMEOUT_MS;
+  var callTimeoutMs = d.callTimeoutMs || d.timeoutMs || MCP_CALL_TIMEOUT_MS;
   var maxBytes = d.maxBytes || MCP_MAX_RESPONSE_BYTES;
   var state = { sessionId: "", protocol: "", nextId: 1, info: null };
   var clean = function (s) { return mcpRedact(s, server.secrets); };
+  var renewing = null;
 
-  async function post(message, wantId) {
+  async function post(message, wantId, waitMs) {
     var headers = Object.assign({}, server.headers, {
       "Content-Type": "application/json",
       "Accept": "application/json, text/event-stream"
@@ -305,7 +309,7 @@ export function mcpClient(server, deps) {
     if (state.sessionId) headers["Mcp-Session-Id"] = state.sessionId;
     if (state.protocol) headers["MCP-Protocol-Version"] = state.protocol;
     var controller = new AbortController();
-    var timer = setTimeout(function () { controller.abort(); }, timeoutMs);
+    var timer = setTimeout(function () { controller.abort(); }, waitMs || timeoutMs);
     var res;
     try {
       res = await doFetch(server.url, {
@@ -364,14 +368,14 @@ export function mcpClient(server, deps) {
     }
   }
 
-  function request(method, params) {
+  function request(method, params, waitMs) {
     var id = state.nextId++;
     var msg = { jsonrpc: "2.0", id: id, method: method };
     if (params !== undefined) msg.params = params;
-    return post(msg, id);
+    return post(msg, id, waitMs);
   }
 
-  return {
+  var self = {
     state: state,
     async initialize() {
       var result = await request("initialize", {
@@ -408,9 +412,23 @@ export function mcpClient(server, deps) {
       return tools;
     },
     async callTool(name, args) {
-      return await request("tools/call", { name: name, arguments: args || {} });
+      var params = { name: name, arguments: args || {} };
+      var was = state.sessionId;
+      try {
+        return await request("tools/call", params, callTimeoutMs);
+      } catch (e) {
+        if (!e || e.mcpCode !== "session") throw e;
+      }
+      if (state.sessionId === was) {
+        state.sessionId = "";
+        state.protocol = "";
+        renewing = self.initialize();
+      }
+      if (renewing) await renewing;
+      return await request("tools/call", params, callTimeoutMs);
     }
   };
+  return self;
 }
 
 export function mcpSlug(name, taken) {
@@ -528,15 +546,25 @@ export async function mcpPrepare(servers, deps, progress, policy) {
     var entry = { server: server, slug: slug, client: mcpClient(server, deps), tools: 0 };
     runtime.servers.push(entry);
     say({ kind: "connector", connector: server.name, stage: "connecting" });
-    var listed;
+  }
+  var found = await Promise.all(runtime.servers.map(async function (entry) {
     try {
       await entry.client.initialize();
-      listed = await entry.client.listTools();
+      return { tools: await entry.client.listTools() };
     } catch (e) {
-      runtime.failures.push({ name: server.name, error: mcpRedact((e && e.message) || String(e), server.secrets) });
+      return { error: mcpRedact((e && e.message) || String(e), entry.server.secrets) };
+    }
+  }));
+  for (var s = 0; s < runtime.servers.length; s++) {
+    entry = runtime.servers[s];
+    server = entry.server;
+    slug = entry.slug;
+    if (found[s].error) {
+      runtime.failures.push({ name: server.name, error: found[s].error });
       entry.failed = true;
       continue;
     }
+    var listed = found[s].tools;
     for (var j = 0; j < listed.length; j++) {
       var tool = listed[j];
       if (!mcpToolAllowed(server, tool.name)) continue;
@@ -861,6 +889,15 @@ export async function runMcpToolLoop(ctx) {
         }
       }
       queue.shift();
+      if (readsOnly(item)) {
+        var batch = [item];
+        while (queue.length && batch.length < MCP_TOOL_PARALLEL && readsOnly(queue[0])) batch.push(queue.shift());
+        var outs = await Promise.all(batch.map(execItem));
+        batch.forEach(function (one, at) {
+          convo.push({ role: "tool", tool_call_id: one.id, content: String(outs[at]).slice(0, resultCap + 400) });
+        });
+        continue;
+      }
       var out = await execItem(item);
       if (spec && !spec.readOnly && !spec.entry.failed && actions.length < MCP_MAX_ACTIONS) {
         actions.push({
@@ -874,6 +911,15 @@ export async function runMcpToolLoop(ctx) {
       convo.push({ role: "tool", tool_call_id: item.id, content: String(out).slice(0, resultCap + 400) });
     }
     return null;
+  }
+
+  function readsOnly(item) {
+    if (gated(item)) return false;
+    if (item.kind === "web") return true;
+    if (item.kind === "git") return !!(git && typeof git.reads === "function" && git.reads(item.name));
+    if (item.kind !== "mcp") return false;
+    var s = mcpSpec(runtime, item.name);
+    return !!(s && s.readOnly && !s.confirm && !s.entry.failed);
   }
 
   function paused(pending, text) {

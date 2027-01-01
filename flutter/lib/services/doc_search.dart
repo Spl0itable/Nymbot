@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import '../core/utils/cut_text.dart';
+
 class DocChunk {
   const DocChunk(this.n, this.t);
 
@@ -157,13 +159,58 @@ class DocSearch {
       .split(' ')
       .toSet();
 
-  static final _split = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+  static final _split = RegExp(r'[^\p{L}\p{N}\p{M}]+', unicode: true);
   static final _digit = RegExp(r'\d');
+  static final _esEnd = RegExp(r'(sses|xes|ches|shes)$');
+  static final _sEnd = RegExp(r'[^s]s$');
+  static final _unspaced = RegExp(
+      r'[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー]+',
+      unicode: true);
+  static final _marked = RegExp('[\u00DF-\u024F\u0300-\u036F\u1E00-\u1EFF]');
+  static const _plain = {
+    'a': 'àáâãäåāăąǎǟǡǻȁȃȧḁạảấầẩẫậắằẳẵặ',
+    'b': 'ḃḅḇ',
+    'c': 'çćĉċčḉ',
+    'd': 'ďḋḍḏḑḓ',
+    'e': 'èéêëēĕėęěȅȇȩḕḗḙḛḝẹẻẽếềểễệ',
+    'f': 'ḟ',
+    'g': 'ĝğġģǧǵḡ',
+    'h': 'ĥȟḣḥḧḩḫẖ',
+    'i': 'ìíîïĩīĭįǐȉȋḭḯỉị',
+    'j': 'ĵǰ',
+    'k': 'ķǩḱḳḵ',
+    'l': 'ĺļľḷḹḻḽ',
+    'm': 'ḿṁṃ',
+    'n': 'ñńņňǹṅṇṉṋ',
+    'o': 'òóôõöōŏőơǒǫǭȍȏȫȭȯȱṍṏṑṓọỏốồổỗộớờởỡợ',
+    'p': 'ṕṗ',
+    'r': 'ŕŗřȑȓṙṛṝṟ',
+    's': 'śŝşšſșṡṣṥṧṩẛ',
+    't': 'ţťțṫṭṯṱẗ',
+    'u': 'ùúûüũūŭůűųưǔǖǘǚǜȕȗṳṵṷṹṻụủứừửữự',
+    'v': 'ṽṿ',
+    'w': 'ŵẁẃẅẇẉẘ',
+    'x': 'ẋẍ',
+    'y': 'ýÿŷȳẏẙỳỵỷỹ',
+    'z': 'źżžẑẓẕ',
+  };
+  static final Map<String, String> _base = {
+    for (final e in _plain.entries)
+      for (final c in e.value.split('')) c: e.key,
+  };
+
+  static String _fold(String text) => text
+      .toLowerCase()
+      .replaceAllMapped(_marked, (m) {
+        final c = m.group(0)!;
+        final code = c.codeUnitAt(0);
+        return code >= 0x300 && code <= 0x36F ? '' : _base[c] ?? c;
+      });
 
   static String _stem(String w) {
     if (w.endsWith('ies')) return '${w.substring(0, w.length - 3)}y';
-    if (RegExp(r'(sses|xes|ches|shes)$').hasMatch(w)) return w.substring(0, w.length - 2);
-    if (RegExp(r'[^s]s$').hasMatch(w)) return w.substring(0, w.length - 1);
+    if (_esEnd.hasMatch(w)) return w.substring(0, w.length - 2);
+    if (_sEnd.hasMatch(w)) return w.substring(0, w.length - 1);
     if (w.endsWith('ing') && w.length > 6) return w.substring(0, w.length - 3);
     if (w.endsWith('ed') && w.length > 5) return w.substring(0, w.length - 2);
     return w;
@@ -171,8 +218,21 @@ class DocSearch {
 
   static List<String> tokens(String text) {
     final out = <String>[];
-    for (final w in text.toLowerCase().split(_split)) {
+    for (final w in _fold(text).split(_split)) {
       if (w.isEmpty) continue;
+      if (_unspaced.hasMatch(w)) {
+        for (final run in _unspaced.allMatches(w)) {
+          final chars = [for (final r in run.group(0)!.runes) String.fromCharCode(r)];
+          if (chars.length == 1) out.add(chars.first);
+          for (var i = 1; i < chars.length; i++) {
+            out.add(chars[i - 1] + chars[i]);
+          }
+        }
+        for (final rest in w.split(_unspaced)) {
+          if (rest.isNotEmpty && !_stop.contains(rest)) out.add(rest);
+        }
+        continue;
+      }
       if (w.length < 2 && !_digit.hasMatch(w)) continue;
       if (_stop.contains(w)) continue;
       out.add(w.length > 4 ? _stem(w) : w);
@@ -266,7 +326,7 @@ class DocSearch {
       var cut = rest.lastIndexOf('\n', chunkTarget);
       if (cut < chunkTarget ~/ 2) cut = rest.lastIndexOf('. ', chunkTarget) + 1;
       if (cut < chunkTarget ~/ 2) cut = rest.lastIndexOf(' ', chunkTarget);
-      if (cut < chunkTarget ~/ 2) cut = chunkTarget;
+      if (cut < chunkTarget ~/ 2) cut = cutPoint(rest, chunkTarget);
       out.add(rest.substring(0, cut).trim());
       rest = rest.substring(cut);
     }
@@ -314,7 +374,7 @@ class DocSearch {
         cur = [];
         size = head.length;
       }
-      cur.add(line.length > chunkMax ? line.substring(0, chunkMax) : line);
+      cur.add(cutText(line, chunkMax));
       size += line.length + 1;
     }
     if (cur.isNotEmpty) out.add('$head\n${cur.join('\n')}');

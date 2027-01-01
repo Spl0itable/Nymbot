@@ -35,6 +35,7 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
   bool _statusOk = false;
   bool _testing = false;
   List<ConnectorTool>? _tools;
+  String _toolsUrl = '';
   bool _autoAll = false;
   Set<String> _autoTools = {};
 
@@ -54,6 +55,7 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
       _auth = 'none';
       _status = null;
       _tools = null;
+      _toolsUrl = '';
       _autoAll = false;
       _autoTools = {};
       _name.clear();
@@ -75,10 +77,13 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
       _headerName.text = c.headerName;
       _headerValue.text = c.headerValue;
       _tools = c.tools?.map((tool) => ConnectorTool.fromJson(tool.toJson())).toList();
+      _toolsUrl = c.url;
       _autoAll = c.allowAll;
       _autoTools = {...c.allowed};
     });
   }
+
+  bool get _moved => _toolsUrl.isNotEmpty && _toolsUrl != _url.text.trim();
 
   McpConnector _fromForm() => McpConnector(
         id: _editingId ?? bytesToHex(randomBytes(8)),
@@ -88,9 +93,9 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
         token: _auth == 'bearer' ? _token.text.trim() : '',
         headerName: _auth == 'header' ? _headerName.text.trim() : '',
         headerValue: _auth == 'header' ? _headerValue.text.trim() : '',
-        tools: _tools,
-        allowAll: _autoAll,
-        allowed: _autoAll ? [] : _autoTools.toList(),
+        tools: _moved ? null : _tools,
+        allowAll: _autoAll && !_moved,
+        allowed: _autoAll || _moved ? [] : _autoTools.toList(),
       );
 
   void _say(String text, {bool ok = false}) => setState(() {
@@ -110,9 +115,17 @@ class _ConnectorsSheetState extends State<ConnectorsSheet> {
     try {
       final tools = await app.probeConnector(c);
       if (!mounted) return;
+      final off = {
+        for (final tool in _tools ?? const <ConnectorTool>[])
+          if (!tool.enabled) tool.name,
+      };
+      for (final tool in tools) {
+        if (off.contains(tool.name)) tool.enabled = false;
+      }
       setState(() {
         _testing = false;
         _tools = tools;
+        _toolsUrl = c.url;
       });
       _say(t('Connected to {name}: {n} tools.', {'name': c.name, 'n': tools.length}), ok: true);
     } on ChatFailure catch (e) {

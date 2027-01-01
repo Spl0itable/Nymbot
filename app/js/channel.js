@@ -447,7 +447,10 @@
     const FILE_GONE = " is no longer in view: it was too long to keep in this conversation's memory.";
 
     function fileBlock(a) {
-        return '\n\n--- attached file: ' + String(a.name || 'file') + ' ---\n```' + String(a.lang || '') + '\n' + a.text + '\n```';
+        const text = String(a.text);
+        const longest = Math.max(0, ...(text.match(/^\s*`{3,}/gm) || []).map((m) => m.trim().length));
+        const fence = '`'.repeat(longest ? longest + 1 : 3);
+        return '\n\n--- attached file: ' + String(a.name || 'file') + ' ---\n' + fence + String(a.lang || '') + '\n' + text + '\n' + fence;
     }
 
     function fileCost(text) {
@@ -593,9 +596,15 @@
 
     function storeRows(list, exclude) {
         const out = [];
+        const now = Date.now();
+        let sentAt = null;
         for (const m of list || []) {
             if (!m || (m.role !== 'self' && m.role !== 'bot') || m.pending) continue;
-            if (exclude && m.wire === exclude) continue;
+            if (exclude && m.wire === exclude) {
+                sentAt = Number(m.ts) || null;
+                continue;
+            }
+            if (sentAt !== null && Number(m.ts) > sentAt && Number(m.ts) <= now) continue;
             const r = { role: m.role === 'self' ? 'user' : 'assistant', content: typeof m.content === 'string' ? m.content : '', at: Number(m.ts) || 0 };
             if (m.quote) r.quote = String(m.quote);
             if (m.seed) r.seed = String(m.seed);

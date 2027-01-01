@@ -380,7 +380,7 @@
     }
 
     function outOfPro(U, conv, data) {
-        U.creditBalance(true, data.balanceCredits != null ? data.balanceCredits : data.balance);
+        U.creditBalance(true, data.balanceCredits != null ? data.balanceCredits : data.balance, conv);
         if (!(U.conv && U.conv.id === conv.id)) return;
         if (conv.anon) {
             U.openAnon();
@@ -561,7 +561,7 @@
                     put(ev.stream === 'stderr' ? 'stderr' : 'stdout', String(ev.data || ''));
                     break;
                 case 'note':
-                    log.appendChild(el('div', 'run-note', String(ev.text || '')));
+                    log.appendChild(el('div', 'run-note', t('The output was cut short.')));
                     break;
                 case 'exit': {
                     ended = ev;
@@ -607,7 +607,7 @@
                     const amount = Number(ev.credits) || 0;
                     line('run-note server-run-charged', t('Charged {credits} Pro credits', { credits: credits(amount) }));
                     const balance = ev.balanceCredits != null ? ev.balanceCredits : ev.balance;
-                    if (balance != null) U.creditBalance(true, balance);
+                    if (balance != null) U.creditBalance(true, balance, conv);
                     spend(U, conv.id, amount);
                     break;
                 }
@@ -917,7 +917,7 @@
             const total = totalCost(reply);
             Store.recordUsage(total, true);
             U.bumpStats(conv, total, true);
-            U.creditBalance(res.pro, res.balanceCredits != null ? res.balanceCredits : res.balance);
+            U.creditBalance(res.pro, res.balanceCredits != null ? res.balanceCredits : res.balance, conv);
             if (res.truncated) await U.continueRun(turn, res);
         } catch (e) {
             U.stopWatchingTurn(turn);
@@ -1114,7 +1114,7 @@
             }
             return;
         }
-        U.closeModals();
+        if (!$('modalSiteCheck').hidden) U.closeModals();
         const amount = Number(data.credits) || 0;
         const msg = {
             id: Store.uid(), role: 'bot', content: reportMarkdown(data.url || url, data, amount), ts: Date.now(),
@@ -1122,7 +1122,7 @@
         };
         U.placeMessage(conv.id, msg);
         const balance = data.balanceCredits != null ? data.balanceCredits : data.balance;
-        if (balance != null) U.creditBalance(true, balance);
+        if (balance != null) U.creditBalance(true, balance, conv);
         spend(U, conv.id, amount);
     }
 

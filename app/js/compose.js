@@ -15,6 +15,7 @@
     };
 
     const UNDO_MAX = 100;
+    const UNDO_PAUSE = 2000;
 
     // Combining marks and emoji joiners belong to the preceding character.
     const COMBINING = /[\u0300-\u036f\u200d\ufe0f]/;
@@ -382,7 +383,13 @@
             if (document.activeElement === el) place(state.start, state.end);
         };
 
-        const remember = () => {
+        const remember = (typed) => {
+            const now = Date.now();
+            const goesOn = typed && state.typed === typed && state.start === state.end
+                && state.caret === state.start && now - state.at < UNDO_PAUSE;
+            state.typed = typed || '';
+            state.at = now;
+            if (goesOn) return;
             state.undo.push({ text: state.text, start: state.start, end: state.end });
             if (state.undo.length > UNDO_MAX) state.undo.shift();
             state.redo.length = 0;
@@ -391,9 +398,12 @@
         const replace = (text, from, to) => {
             const a = from === undefined ? state.start : from;
             const b = to === undefined ? state.end : to;
-            remember();
+            const one = Array.from(text).length === 1 && a === b;
+            const typed = one ? (/\s/.test(text) ? '' : 'in') : (!text && b - a <= 2 && b === state.start ? 'out' : '');
+            remember(typed);
             state.text = state.text.slice(0, a) + text + state.text.slice(b);
             draw(a + text.length);
+            state.caret = state.start;
             el.dispatchEvent(new Event('input', { bubbles: true }));
         };
 
@@ -404,6 +414,7 @@
             if (!was) return;
             to.push({ text: state.text, start: state.start, end: state.end });
             state.text = was.text;
+            state.typed = '';
             draw(was.start, was.end);
             el.dispatchEvent(new Event('input', { bubbles: true }));
         };

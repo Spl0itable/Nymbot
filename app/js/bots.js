@@ -6,7 +6,7 @@
 
     const KIND = 30078;
     const D_PREFIX = 'nym-bot-';
-    const CAP = 60;
+    const CAP = 200;
 
     function encode(text) {
         const bytes = new TextEncoder().encode(text);
@@ -24,8 +24,12 @@
     }
 
     function slug(name) {
-        return String(name || 'bot').toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'bot';
+        const plain = String(name || 'bot').toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+        if (plain) return plain;
+        let h = 0x811c9dc5;
+        for (const b of new TextEncoder().encode(String(name).trim())) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+        return 'bot-' + h.toString(16).padStart(8, '0');
     }
 
     /// Shares only what defines the bot: never repositories, tokens, knowledge files or transcript.
@@ -68,6 +72,7 @@
         },
 
         remove(id) {
+            Store.bury(id);
             Store.write('bots', this.all().filter(b => b.id !== id));
         },
 

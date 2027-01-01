@@ -86,6 +86,7 @@
             planFirst: ['always', 'changing', 'never'].includes(opts.planFirst) ? opts.planFirst : 'changing',
             runs: ['ask', 'allow'].includes(opts.runs) ? opts.runs : 'off'
         };
+        if (opts.lang) watch.lang = opts.lang;
         if (opts.push) watch.push = opts.push;
         return { git, watch };
     }
@@ -166,7 +167,7 @@
             const Bg = window.NymbotBackground;
             const push = Bg && typeof Bg.pushFor === 'function' ? await Bg.pushFor(conv.id, t('A pull request you watch changed'), 'prwatch') : null;
             const body = watchBody(Chat().repoPayload(repo), job, {
-                thread: conv.rootId, fix: fixMode(settings), cap: fixCap(settings), model, planFirst: policy.planFirst, push,
+                thread: conv.rootId, fix: fixMode(settings), cap: fixCap(settings), model, planFirst: policy.planFirst, push, lang: window.NymbotI18n.choice,
                 runs: conv.serverRuns ? (policy.serverRuns === 'allow' ? 'allow' : 'ask') : 'off'
             });
             const chanJob = Chat().chanJob ? Chat().chanJob(conv) : null;

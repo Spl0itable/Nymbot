@@ -146,12 +146,12 @@
 
     function emphasis(out) {
         out = out.replace(/\*\*\*([^*\n]+)\*\*\*/g, '<strong><em>$1</em></strong>');
-        out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+        out = out.replace(/\*\*(?![\s*])((?:[^*\n]|\*(?![\s*])[^*\n]*[^*\s]\*|\*(?=\s))+)(?<!\s)\*\*/g, '<strong>$1</strong>');
         out = out.replace(/(^|[^*\w])\*(?!\s)([^*\n]+)(?<!\s)\*(?!\w)/g, '$1<em>$2</em>');
         out = out.replace(/(^|[^_\p{L}\p{N}])__([^_\n]+)__(?![\p{L}\p{N}_])/gu, '$1<strong>$2</strong>');
         out = out.replace(/(^|[^_\p{L}\p{N}])_([^_\n]+)_(?![\p{L}\p{N}_])/gu, '$1<em>$2</em>');
-        out = out.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
-        out = out.replace(/==([^=\n]+)==/g, '<mark>$1</mark>');
+        out = out.replace(/~~(?!\s)([^~\n]+)(?<!\s)~~/g, '<del>$1</del>');
+        out = out.replace(/(?<![=!<>])==(?![\s=])([^=\n]+)(?<!\s)==(?!=)/g, '<mark>$1</mark>');
         out = out.replace(/\^\(([^)\n]+)\)/g, '<sup>$1</sup>');
         out = out.replace(/\[\^(\d+)\]/g, '<sup class="md-footnote">$1</sup>');
         return out;
@@ -352,7 +352,7 @@
             `<div class="code-block${opts.wrap ? ' is-wrapped' : ''}" data-code-id="${id}">`,
             '<div class="code-head">',
             `<span class="code-lang">${esc(label)}</span>`,
-            `<span class="code-lines">${lines.length} ${lines.length === 1 ? 'line' : 'lines'}</span>`,
+            `<span class="code-lines">${esc(lines.length === 1 ? t('1 line') : t('{n} lines', { n: lines.length }))}</span>`,
             '<span class="code-actions">',
             canPreview ? `<button type="button" class="code-btn" data-act="code-preview" data-code-id="${id}">${esc(t('Preview'))}</button>` : '',
             `<button type="button" class="code-btn" data-act="code-wrap" data-code-id="${id}">${esc(t('Wrap'))}</button>`,
@@ -377,14 +377,14 @@
             '<div class="table-wrap"><table class="md-table">',
             '<thead><tr>', head.map((c, i) => cell(c, i, 'th')).join(''), '</tr></thead>',
             '<tbody>',
-            body.map(r => `<tr>${r.map((c, i) => cell(c, i, 'td')).join('')}</tr>`).join(''),
+            body.map(r => `<tr>${Array.from({ length: Math.max(r.length, head.length) }, (_, i) => cell(r[i] || '', i, 'td')).join('')}</tr>`).join(''),
             '</tbody></table></div>'
         ].join('');
     }
 
     function splitRow(line) {
-        return line.replace(/^\s*\|/, '').replace(/\|\s*$/, '')
-            .split('|').map(c => c.trim());
+        return line.replace(/^\s*\|/, '').replace(/(?<!\\)\|\s*$/, '')
+            .split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
     }
 
     function isTableDivider(line) {
@@ -397,71 +397,73 @@
 
     const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 
+    const OPEN_FENCE = /^\s*(`{3,}|~{3,})/;
+
+    function shutsFence(line, mark) {
+        const text = line.trim();
+        return text.startsWith(mark) && text.split(mark[0]).join('') === '';
+    }
+
     function listBlock(lines, start, ordered, opts) {
         const items = [];
+        const base = indentOf(lines[start]);
         let i = start;
         let first = 1;
-        const baseIndent = indentOf(lines[i]);
         while (i < lines.length) {
-            const line = lines[i];
-            const m = LIST_ITEM.exec(line);
-            if (!m) break;
-            const indent = m[1].length;
-            if (indent < baseIndent) break;
-            if (indent > baseIndent) {
-                const nested = listBlock(lines, i, /^\d/.test(m[2]), opts);
-                if (items.length) items[items.length - 1].children.push(nested.html);
-                i = nested.next;
-                continue;
-            }
-            const isOrdered = /^\d/.test(m[2]);
-            if (isOrdered !== ordered && items.length) break;
-            if (!items.length && isOrdered) first = parseInt(m[2], 10) || 0;
-            const item = { text: m[3], children: [] };
-            items.push(item);
+            const m = LIST_ITEM.exec(lines[i]);
+            if (!m || m[1].length !== base || /^\d/.test(m[2]) !== ordered) break;
+            if (!items.length && ordered) first = parseInt(m[2], 10) || 0;
+            const inset = base + m[2].length + 1;
+            const body = [m[3]];
+            let fence = (OPEN_FENCE.exec(m[3]) || [])[1] || null;
             i++;
             while (i < lines.length) {
                 const cur = lines[i];
                 const depth = indentOf(cur);
-                const fence = /^\s*(`{3,}|~{3,})/.exec(cur);
-                if (fence && depth > baseIndent) {
-                    const chunk = [cur.slice(depth)];
+                if (fence) {
+                    body.push(cur.slice(Math.min(depth, inset)));
                     i++;
-                    while (i < lines.length) {
-                        const inner = lines[i++];
-                        chunk.push(inner.slice(Math.min(depth, indentOf(inner))));
-                        if (inner.trim().startsWith(fence[1]) && /^[`~]+$/.test(inner.trim())) break;
-                    }
-                    item.children.push(render(chunk.join('\n'), opts));
+                    if (shutsFence(cur, fence)) fence = null;
                     continue;
                 }
                 if (!cur.trim()) {
                     let j = i;
                     while (j < lines.length && !lines[j].trim()) j++;
-                    if (j >= lines.length) break;
-                    const next = LIST_ITEM.exec(lines[j]);
-                    const deeper = indentOf(lines[j]) > baseIndent;
-                    const sibling = next && next[1].length === baseIndent && /^\d/.test(next[2]) === ordered;
-                    if (!deeper && !sibling) break;
+                    if (j >= lines.length || indentOf(lines[j]) <= base) break;
+                    body.push('');
                     i = j;
                     continue;
                 }
-                if (LIST_ITEM.test(cur) || depth <= baseIndent) break;
-                item.text += '\n' + cur.trim();
+                if (depth <= base) break;
+                fence = (OPEN_FENCE.exec(cur) || [])[1] || null;
+                body.push(cur.slice(Math.min(depth, inset)));
                 i++;
             }
+            items.push(body);
+            let j = i;
+            while (j < lines.length && !lines[j].trim()) j++;
+            if (j > i && j < lines.length && LIST_ITEM.test(lines[j])) i = j;
         }
         const tag = ordered ? 'ol' : 'ul';
         const open = ordered && first !== 1 ? `<ol start="${first}">` : `<${tag}>`;
-        const html = open + items.map((it) => {
-            const task = /^\[([ xX])\]\s+(.*)$/.exec(it.text);
-            if (task) {
-                const done = task[1].toLowerCase() === 'x';
-                return `<li class="task-item"><input type="checkbox" disabled${done ? ' checked' : ''}><span>${inline(task[2])}</span>${it.children.join('')}</li>`;
-            }
-            return `<li>${inline(it.text)}${it.children.join('')}</li>`;
+        const inside = Object.assign({}, opts, { item: true });
+        const html = open + items.map((body) => {
+            const task = /^\[([ xX])\]\s+(.*)$/.exec(body[0]);
+            if (task) body[0] = task[2];
+            const drawn = render(body.join('\n'), inside);
+            const lead = /^<p>([\s\S]*?)<\/p>\n?/.exec(drawn);
+            const text = lead ? lead[1] : '';
+            const rest = lead ? drawn.slice(lead[0].length) : drawn;
+            if (!task) return `<li>${text}${rest}</li>`;
+            return `<li class="task-item"><input type="checkbox" disabled${task[1] === ' ' ? '' : ' checked'}><span>${text}</span>${rest}</li>`;
         }).join('') + `</${tag}>`;
         return { html, next: i };
+    }
+
+    function isTable(line, next) {
+        if (line.indexOf('|') === -1 || next === undefined || !isTableDivider(next)) return false;
+        if (/^\s*\|/.test(line)) return true;
+        return next.indexOf('|') !== -1 && !LIST_ITEM.test(line) && splitRow(line).length === splitRow(next).length;
     }
 
     const FENCE_LANGS = new Set([
@@ -481,10 +483,10 @@
         while (i < lines.length) {
             const line = lines[i];
 
-            const fence = /^\s*(```|~~~)(.*)$/.exec(line);
+            const fence = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
             if (fence) {
                 const mark = fence[1];
-                const endRe = new RegExp('^(.*?)\\s*' + mark + '\\s*$');
+                const endRe = new RegExp('^(.*?)\\s*' + mark + mark[0] + '*\\s*$');
                 let rest = fence[2];
                 let lang = '';
                 const body = [];
@@ -527,7 +529,7 @@
                 continue;
             }
 
-            if (/^\s*\|/.test(line) && i + 1 < lines.length && isTableDivider(lines[i + 1])) {
+            if (isTable(line, lines[i + 1])) {
                 const head = splitRow(line);
                 const align = splitRow(lines[i + 1]).map((c) => {
                     if (/^:.*:$/.test(c)) return 'center';
@@ -616,14 +618,14 @@
             while (i < lines.length && lines[i].trim()
                 && !/^\s*(?:```|~~~)/.test(lines[i]) && !/^#{1,6}\s/.test(lines[i])
                 && !/^\s*>\s?/.test(lines[i]) && !/^(\s*)([-*+]|\d+[.)])\s+/.test(lines[i])
-                && !(/^\s*\|/.test(lines[i]) && isTableDivider(lines[i + 1] || ''))) {
+                && !isTable(lines[i], lines[i + 1])) {
                 para.push(lines[i++]);
             }
             if (!para.length) para.push(lines[i++]);
             const text = para.join('\n');
             const bare = text.trim();
-            const files = window.NymbotFiles ? window.NymbotFiles.paragraph(bare) : null;
-            const media = !files && /^https?:\/\/\S+$/.test(bare)
+            const files = window.NymbotFiles && !opts.item ? window.NymbotFiles.paragraph(bare) : null;
+            const media = !files && !opts.item && /^https?:\/\/\S+$/.test(bare)
                 ? mediaFor(bare, opts.media) : null;
             out.push(files || media || `<p>${inline(text).replace(/\n/g, '<br>')}</p>`);
         }

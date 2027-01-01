@@ -218,14 +218,22 @@
     // Knowledge contains blank lines, so the end of the per-turn context is marked explicitly for the worker to strip.
     const STANDING_END = '[end of standing context]';
 
-    const STOP_WORDS = new Set(('a an and are as at be but by can could did do does for from '
-        + 'had has have how i if in is it its me my not of on or our so than that the their '
-        + 'them then there these they this to was we were what when where which who why will '
-        + 'with would you your').split(' '));
-
     function terms(text) {
-        return String(text || '').toLowerCase().split(/[^a-z0-9]+/)
-            .filter(w => w.length > 1 && !STOP_WORDS.has(w));
+        return window.NymbotDocs.tokens(text);
+    }
+
+    const TERMS_KEPT = 2000;
+    const passageTerms = new Map();
+
+    function termsOf(chunk) {
+        const text = chunk.heading + ' ' + chunk.text;
+        let got = passageTerms.get(text);
+        if (!got) {
+            if (passageTerms.size >= TERMS_KEPT) passageTerms.clear();
+            got = terms(text);
+            passageTerms.set(text, got);
+        }
+        return got;
     }
 
     function workspaceFor(conv) {
@@ -306,7 +314,7 @@
         if (!want.length || !chunks.length) return [];
         const K = 1.2;
         const B = 0.75;
-        const docs = chunks.map(c => terms(c.heading + ' ' + c.text));
+        const docs = chunks.map(termsOf);
         const avg = docs.reduce((n, d) => n + d.length, 0) / docs.length || 1;
         const df = new Map();
         for (const doc of docs) {
@@ -754,6 +762,16 @@
             + outTok * n * pout + outTok * n * (n - 1) / 2 * pin) / 1e6;
     }
 
+    function estLookups(rates, b, inTok, outTok, rounds, cached) {
+        const more = b.webMore;
+        const n = Math.floor(Number(rounds) || 0);
+        if (!more || n < 1 || rates.looksUp !== true) return 0;
+        const pin = Number(rates.inUsdPerMTok);
+        const pcr = Number(rates.cacheReadUsdPerMTok) > 0 ? Number(rates.cacheReadUsdPerMTok) : pin * 0.1;
+        const step = outTok + (Number(more.stepTokens) || 0);
+        return (inTok * n * (cached ? pcr : pin) + step * n * (n + 1) / 2 * pin + outTok * n * Number(rates.outUsdPerMTok)) / 1e6;
+    }
+
     function repoSteps(rp, count) {
         const repos = Math.floor(Number(count) || 0);
         if (!rp || repos < 1 || !(Number(rp.lowCalls) > 0) || !(Number(rp.highCalls) > 0)) return null;
@@ -934,6 +952,7 @@
         const floor = Number(pricing.minChargeCredits) || 0;
         const input = estInput(opts.wire, opts.history, model, opts.web, b, opts.files, { size: opts.size, summary: opts.summary });
         const agent = b.agent || {};
+        const look = opts.web && !opts.agent && b.webMore ? b.webMore : null;
         const typicalOf = function (reasons, ceiling) {
             return Math.min(ceiling, reasons ? (b.reasoningOutTokens || 0) : (b.typicalOutTokens || 0));
         };
@@ -949,9 +968,15 @@
             const usual = general.length ? general : routes;
             const priced = function (r, out) { return estPrice(r, input.tokens, out, 1, false) / usd; };
             const low = Math.max(floor, Math.min.apply(null, usual.map(function (r) { return priced(r, typicalOf(r.reasoning === true, r.maxTokens || 0)); })));
-            const high = Math.max(low, Math.max.apply(null, usual.map(function (r) { return priced(r, longOf(r.reasoning === true, r.maxTokens || 0)); })));
-            const max = Math.max(high, Math.max.apply(null, routes.map(function (r) { return priced(r, r.maxTokens || 0); })));
-            return { low: low, high: high, max: max };
+            const looked = function (r, rounds) {
+                return look ? estLookups(r, b, input.tokens, typicalOf(r.reasoning === true, r.maxTokens || 0), rounds, r.cachesLegs === true) / usd : 0;
+            };
+            const long = function (r) { return priced(r, longOf(r.reasoning === true, r.maxTokens || 0)); };
+            const most = function (r) { return priced(r, r.maxTokens || 0); };
+            const top = function (list, of) { return Math.max.apply(null, list.map(of)); };
+            const high = Math.max(low, top(usual, function (r) { return long(r) + looked(r, look && look.longCalls); }));
+            const max = Math.max(high, top(routes, function (r) { return most(r) + looked(r, look && look.calls); }));
+            return { low: low, high: high, max: max, firm: Math.max(low, top(usual, long), top(routes, most)) };
         }
         const usd = Number(pricing.usdPerCredit) || 0;
         if (!(usd > 0) || estPrice(model, 1, 1, 1, false) == null) return null;
@@ -990,9 +1015,11 @@
             return { low: lowRepo, high: highRepo, max: Math.max(highRepo, most) };
         }
         const low = Math.max(floor, estPrice(model, workIn, typicalOf(reasons, ceiling), lowLegs, cached) / usd);
-        const high = Math.max(low, estPrice(model, workIn, longOf(reasons, ceiling), longLegs, cached) / usd);
-        const max = Math.max(high, most);
-        return { low: low, high: high, max: max };
+        const long = estPrice(model, workIn, longOf(reasons, ceiling), longLegs, cached) / usd;
+        const looked = function (rounds) { return look ? estLookups(model, b, input.tokens, typicalOf(reasons, ceiling), rounds, cached) / usd : 0; };
+        const high = Math.max(low, long + looked(look && look.longCalls));
+        const max = Math.max(high, most + looked(look && look.calls));
+        return { low: low, high: high, max: max, firm: Math.max(low, long, most) };
     }
 
     function catalogModel(saved, pricing) {
@@ -1017,7 +1044,7 @@
             const std = unpriced ? null : estTurn({ wire: wire, history: history, files: files, model: null, web: web, pricing: pricing,
                 size: reads, summary: summary });
             if (std) {
-                return { tier: 'standard', low: std.low + extra, high: std.high + extra, max: std.max + extra,
+                return { tier: 'standard', low: std.low + extra, high: std.high + extra, max: std.max + extra, firm: std.firm + extra,
                     parts: extra + 1, metered: true };
             }
             return { tier: 'standard', low: 1 + extra, high: 1 + extra, max: 1 + extra, parts: extra + 1, unpriced: unpriced };
@@ -1030,7 +1057,7 @@
             calls: calls, agent: repoTask, repos: repoCount, size: reads, summary: summary, jobs: repoCount ? repoJobs() : null,
             sizes: repoCount ? repoSizes(attached) : null, done: options && options.done });
         if (pro) {
-            return { tier: 'pro', low: pro.low + extra, high: pro.high + extra, max: pro.max + extra,
+            return { tier: 'pro', low: pro.low + extra, high: pro.high + extra, max: pro.max + extra, firm: (pro.firm == null ? pro.max : pro.firm) + extra,
                 calls, parts: extra + 1, repoTask, metered: true, whole: pro.whole === true };
         }
         const size = String(text || '').length;
@@ -1041,8 +1068,10 @@
         const lowScale = more ? more.low / more.low0 : 1;
         const highScale = more ? more.high / more.high0 : 1;
         const low = base * calls * lowScale + extra;
-        const high = Math.max(low, (worst + bump) * calls * highScale + extra);
-        return { tier: 'pro', low, high, max: high, calls, parts: extra + 1, repoTask, unpriced: unpriced };
+        const firm = Math.max(low, (worst + bump) * calls * highScale + extra);
+        const look = web && !repoTask && model.looksUp === true ? estBudgets(pricing).webMore || {} : {};
+        return { tier: 'pro', low, high: firm + base * (look.longCalls || 0), max: firm + base * (look.calls || 0), firm, calls,
+            parts: extra + 1, repoTask, unpriced: unpriced };
     }
 
     function compactPlan(conv, pricing) {
@@ -1360,7 +1389,9 @@
             if (cc.offered()) return Promise.resolve(true);
             if (!chanProbe) {
                 const key = chanKey({}, null);
-                chanProbe = key ? Promise.resolve().then(() => cc.channel(key)).catch(() => null).then(() => cc.offered()) : Promise.resolve(false);
+                const probe = key ? Promise.resolve().then(() => cc.channel(key)).catch(() => null).then(() => cc.offered()) : Promise.resolve(false);
+            chanProbe = probe;
+            probe.then((ok) => { if (!ok && chanProbe === probe) chanProbe = null; });
             }
             return chanProbe;
         },
@@ -1546,7 +1577,8 @@
                 fresh: isFresh,
                 followUps: true,
                 draft: true,
-                ask: true
+                ask: true,
+                lang: window.NymbotI18n.choice
             };
             if (ctx.chan) delete extra.wrap;
             if (!isFresh && !ctx.chan) {

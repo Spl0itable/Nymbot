@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart' as crypto;
 
+import '../core/utils/cut_text.dart';
 import '../features/i18n/i18n.dart';
 import '../features/purchase_policy.dart';
 import '../models/schedule.dart';
@@ -25,8 +26,8 @@ class ServerSchedules {
       String model = '',
       String tier = 'standard'}) {
     final run = mode == 'run';
-    final prompt = s.prompt.length > 4000 ? s.prompt.substring(0, 4000) : s.prompt;
-    final title = s.title.length > 120 ? s.title.substring(0, 120) : s.title;
+    final prompt = cutText(s.prompt, 4000);
+    final title = cutText(s.title, 120);
     return jsonEncode({
       'repeat': s.repeat.name,
       'nextAt': s.nextAt.millisecondsSinceEpoch,
@@ -36,6 +37,7 @@ class ServerSchedules {
       if (run) 'model': model,
       'tier': run && model.isNotEmpty ? 'pro' : (run ? tier : 'standard'),
       if (run) 'runChanges': s.runChanges,
+      if (run) 'lang': I18n.choice,
     });
   }
 

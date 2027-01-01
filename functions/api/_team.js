@@ -1,6 +1,6 @@
 import { usageLongAdd } from "./_caps.js";
 import { runResearch, renumberCitations, parseModelJson, queryList, stripReferenceList, publicSource,
-  RESEARCH_LIMITS, RESEARCH_REPORT_PROMPT } from "./_research.js";
+  RESEARCH_LIMITS, RESEARCH_REPORT_PROMPT, researchLanguageNote } from "./_research.js";
 
 export var TEAM_LIMITS = {
   minWorkers: 2,
@@ -210,6 +210,11 @@ function hasKey(obj, key) {
 
 function clip(text, max) {
   var s = String(text == null ? "" : text).replace(/\s+/g, " ").trim();
+  return s.length > max ? s.slice(0, Math.max(0, max - 1)).trimEnd() + "…" : s;
+}
+
+function clipLines(text, max) {
+  var s = String(text == null ? "" : text).replace(/\r\n?/g, "\n").trim();
   return s.length > max ? s.slice(0, Math.max(0, max - 1)).trimEnd() + "…" : s;
 }
 
@@ -888,7 +893,7 @@ async function teamResearchLeg(deps, input, box) {
     var all = laneSources(state);
     kit.lanePush(0, "write", "Writing the report from " + all.sources.length + " sources");
     var written = await kit.overseerCall([
-      { role: "system", content: RESEARCH_REPORT_PROMPT + TEAM_REPORT_NOTE },
+      { role: "system", content: RESEARCH_REPORT_PROMPT + researchLanguageNote(input.language) + TEAM_REPORT_NOTE },
       { role: "user", content: "Question: " + state.question +
         "\n\nSub-questions:\n" + state.lanes.map(function (ln) { return "- " + ln.q; }).join("\n") +
         "\n\nResearch notes, by researcher:\n" + notesBlocks(state, all) +
@@ -937,7 +942,7 @@ export function teamPlanRepo(parsed, workers, repos) {
   for (var i = 0; i < list.length && out.length < workers; i++) {
     var t = list[i];
     if (!t || typeof t !== "object") continue;
-    var instructions = clip(t.instructions || t.task || "", TEAM_LIMITS.instructionChars);
+    var instructions = clipLines(t.instructions || t.task || "", TEAM_LIMITS.instructionChars);
     if (!instructions) continue;
     var repo = typeof t.repo === "string" && names.indexOf(t.repo) !== -1 ? t.repo : fallback;
     var files = [];
@@ -958,12 +963,12 @@ function reportsBlock(state) {
   return state.lanes.map(function (ln) {
     var head = "Worker " + ln.lane + " (" + ln.title + "; files: " + (ln.files.length ? ln.files.join(", ") : "none") + ") — " + ln.status;
     if (ln.status === "failed") return head + "\n(this worker failed; none of its changes were kept)";
-    return head + "\n" + teamUntrusted("team worker " + ln.lane, clip(ln.report || "(no report)", TEAM_LIMITS.reportChars));
+    return head + "\n" + teamUntrusted("team worker " + ln.lane, clipLines(ln.report || "(no report)", TEAM_LIMITS.reportChars));
   }).join("\n\n");
 }
 
-function diffBlock(deps) {
-  var d = typeof deps.diff === "function" ? String(deps.diff() || "") : "";
+async function diffBlock(deps) {
+  var d = typeof deps.diff === "function" ? String(await deps.diff() || "") : "";
   if (!d.trim()) return "(no changes were staged)";
   if (d.length > TEAM_LIMITS.diffChars) d = d.slice(0, TEAM_LIMITS.diffChars) + "\n\\ diff cut short";
   return teamUntrusted("the team's combined change", d);
@@ -1156,7 +1161,7 @@ async function teamRepoLeg(deps, input, box) {
     if (!state.leadWait && kit.shouldPark(T.reviewReserveMs)) return park();
     if (!state.leadWait) kit.lanePush(0, "review", "Reviewing the combined change");
     var reviewRun = await rig.loop("review", leadBase().concat([{ role: "user", content: REPO_REVIEW_PROMPT +
-      "\n\nThe plan:\n" + planBlock(state) + "\n\nWorker reports:\n" + reportsBlock(state) + "\n\nCombined change:\n" + diffBlock(deps) + rig.notesBlock() }]), {
+      "\n\nThe plan:\n" + planBlock(state) + "\n\nWorker reports:\n" + reportsBlock(state) + "\n\nCombined change:\n" + await diffBlock(deps) + rig.notesBlock() }]), {
       tools: deps.readTools || [],
       out: overOut
     });
@@ -1170,7 +1175,7 @@ async function teamRepoLeg(deps, input, box) {
     if (again && !state.sentBack && (Number(again.steps) || 0) < T.repoWorkerCalls && back.feedback) {
       state.sentBack = true;
       state.reworkLane = again.lane;
-      state.feedback = clip(back.feedback, T.instructionChars);
+      state.feedback = clipLines(back.feedback, T.instructionChars);
       state.phase = "rework";
       kit.lanePush(0, "send-back", "Sending worker " + again.lane + " back: " + state.feedback);
     } else {
@@ -1201,7 +1206,7 @@ async function teamRepoLeg(deps, input, box) {
     if (!state.leadWait && kit.shouldPark(T.reviewReserveMs)) return park();
     if (!state.leadWait) kit.lanePush(0, "review", "Checking the fixed change");
     var finalRun = await rig.loop("final", leadBase().concat([{ role: "user", content: REPO_FINAL_PROMPT +
-      "\n\nThe plan:\n" + planBlock(state) + "\n\nWorker reports:\n" + reportsBlock(state) + "\n\nCombined change:\n" + diffBlock(deps) + rig.notesBlock() }]), {
+      "\n\nThe plan:\n" + planBlock(state) + "\n\nWorker reports:\n" + reportsBlock(state) + "\n\nCombined change:\n" + await diffBlock(deps) + rig.notesBlock() }]), {
       tools: deps.readTools || [],
       out: overOut
     });

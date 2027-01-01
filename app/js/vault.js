@@ -251,6 +251,8 @@
             };
         },
 
+        text(name) { return this._mem && this._mem.has(name) ? this._mem.get(name) : null; },
+
         read(name, fallback) {
             if (!this._mem || !this._mem.has(name)) return fallback;
             try { return JSON.parse(this._mem.get(name)); } catch (_) { return fallback; }

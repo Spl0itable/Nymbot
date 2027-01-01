@@ -50,7 +50,7 @@ class Citation {
   /// Drawn while the favicon loads, or when the site has none.
   String get initial {
     final from = host.isEmpty ? title : host;
-    return from.isEmpty ? '?' : from.substring(0, 1).toUpperCase();
+    return from.isEmpty ? '?' : String.fromCharCode(from.runes.first).toUpperCase();
   }
 
   static final _hostname = RegExp(r'^[a-z0-9-]+(\.[a-z0-9-]+)+$', caseSensitive: false);

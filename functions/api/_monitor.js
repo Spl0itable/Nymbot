@@ -46,6 +46,14 @@ export function monitorState(saved, now) {
   };
 }
 
+var MONITOR_CHANGES = { edit_file: 1, write_file: 1, delete_file: 1, move_file: 1 };
+
+function sumOf(text) {
+  var h = 0x811c9dc5;
+  for (var i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16) + ":" + text.length;
+}
+
 function stable(v) {
   if (v === null || typeof v !== "object") return JSON.stringify(v === undefined ? null : v);
   if (Array.isArray(v)) return "[" + v.map(stable).join(",") + "]";
@@ -88,6 +96,7 @@ export function monitorSteps(convo, limit) {
         done: res !== null,
         error: res !== null && /^Error:/.test(res),
         size: res === null ? 0 : res.length,
+        sum: res === null || /^\[trimmed: /.test(res) ? "" : sumOf(res),
         reread: res !== null && gitTrimReread(res)
       });
     }
@@ -99,11 +108,14 @@ export function monitorSteps(convo, limit) {
 export function monitorRepeat(steps) {
   var done = (steps || []).filter(function (s) { return s.done; });
   var counts = Object.create(null);
+  var sums = Object.create(null);
   var worst = null;
   for (var i = 0; i < done.length; i++) {
     var s = done[i];
     if (s.reread) continue;
-    counts[s.key] = (counts[s.key] || 0) + 1;
+    if (MONITOR_CHANGES[s.name] && !s.error && !counts[s.key]) counts = Object.create(null);
+    counts[s.key] = !sums[s.key] || !s.sum || sums[s.key] === s.sum ? (counts[s.key] || 0) + 1 : 1;
+    if (s.sum) sums[s.key] = s.sum;
     if (counts[s.key] >= MONITOR_REPEAT && (!worst || counts[s.key] > worst.n)) worst = { kind: "looping", key: s.key, name: s.name, n: counts[s.key] };
   }
   if (worst) return worst;

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 enum ScheduleRepeat { once, hourly, daily, weekly }
 
@@ -71,12 +72,17 @@ class Schedule {
       enabled = false;
       return;
     }
-    var next = nextAt.add(s);
     final now = DateTime.now();
-    while (!next.isAfter(now)) {
-      next = next.add(s);
+    final days = server == null && repeat != ScheduleRepeat.hourly ? s.inDays : 0;
+    final from = nextAt.toLocal();
+    DateTime slot(int n) => days == 0
+        ? from.add(s * n)
+        : DateTime(from.year, from.month, from.day + n * days, from.hour, from.minute, from.second, from.millisecond);
+    var n = math.max(0, now.difference(from).inMilliseconds ~/ s.inMilliseconds);
+    while (!slot(n).isAfter(now)) {
+      n++;
     }
-    nextAt = next;
+    nextAt = slot(n);
   }
 
   Map<String, dynamic> toJson() => {

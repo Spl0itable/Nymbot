@@ -57,33 +57,32 @@
         }).join('\n');
     }
 
+    const MARKUP = /(<!--[\s\S]*?(?:-->|$))|(<[/!?]?)([A-Za-z][\w:.-]*)((?:"[^"]*"|'[^']*'|[^'">])*)(>)/g;
+    const MARKUP_ATTR = /([^\s=/"'<>]+)(?=\s*=)|("[^"]*"|'[^']*')/g;
+
     function highlightMarkup(code) {
-        let out = '';
-        let i = 0;
         const src = String(code);
-        while (i < src.length) {
-            const open = src.indexOf('<', i);
-            if (open === -1) { out += esc(src.slice(i)); break; }
-            out += esc(src.slice(i, open));
-            const close = src.indexOf('>', open);
-            if (close === -1) { out += esc(src.slice(open)); break; }
-            const tag = src.slice(open, close + 1);
-            if (/^<!--/.test(tag)) {
-                out += `<span class="tok-comment">${esc(tag)}</span>`;
-            } else {
-                const inner = tag.replace(/^<\/?|\/?>$/g, '');
-                const name = (inner.match(/^[\w:-]+/) || [''])[0];
-                let rendered = esc(tag.slice(0, tag.indexOf(name) + name.length))
-                    .replace(esc(name), `<span class="tok-tag">${esc(name)}</span>`);
-                const rest = tag.slice(tag.indexOf(name) + name.length);
-                rendered += esc(rest)
-                    .replace(/([\w:-]+)=/g, '<span class="tok-attr">$1</span>=')
-                    .replace(/(&quot;[^&]*?&quot;|&#39;[^&]*?&#39;)/g, '<span class="tok-str">$1</span>');
-                out += rendered;
+        let out = '';
+        let at = 0;
+        for (const m of src.matchAll(MARKUP)) {
+            out += esc(src.slice(at, m.index));
+            at = m.index + m[0].length;
+            if (m[1]) {
+                out += `<span class="tok-comment">${esc(m[1])}</span>`;
+                continue;
             }
-            i = close + 1;
+            out += esc(m[2]) + `<span class="tok-tag">${esc(m[3])}</span>`;
+            let from = 0;
+            for (const a of m[4].matchAll(MARKUP_ATTR)) {
+                out += esc(m[4].slice(from, a.index));
+                from = a.index + a[0].length;
+                out += a[1]
+                    ? `<span class="tok-attr">${esc(a[1])}</span>`
+                    : `<span class="tok-str">${esc(a[2])}</span>`;
+            }
+            out += esc(m[4].slice(from)) + esc(m[5]);
         }
-        return out;
+        return out + esc(src.slice(at));
     }
 
     function highlightGeneric(code, lang) {
@@ -94,7 +93,9 @@
             '((?:^|[^:])\\/\\/[^\\n]*)',
             '(#[^\\n]*)',
             '(--[^\\n]*)',
-            '("(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|`(?:\\\\.|[^`\\\\])*`)',
+            lang === 'sh'
+                ? '("(?:\\\\[\\s\\S]|[^"\\\\])*"|\'[^\']*\')'
+                : '("""[\\s\\S]*?"""|\'\'\'[\\s\\S]*?\'\'\'|"(?:\\\\.|[^"\\\\\\n])*"|\'(?:\\\\.|[^\'\\\\\\n])*\'|`(?:\\\\[\\s\\S]|[^`\\\\])*`)',
             '(\\b\\d[\\d_]*(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b|\\b0[xX][0-9a-fA-F]+\\b)',
             '([A-Za-z_$][\\w$]*)(?=\\s*\\()',
             '([A-Za-z_$][\\w$]*)'

@@ -100,6 +100,8 @@ const SHELL = [
     '/app/icons/nymbot-maskable-512.png'
 ];
 const NETWORK_WAIT_MS = 4000;
+const PACK = /^\/app\/i18n\/[\w-]+\.json$/;
+const PACK_WAIT_MS = 700;
 const STATIC = /\.(?:png|svg|ico|webp|woff2?)$/;
 const MEDIA_CACHE = 'nymbot-media-v1';
 const MEDIA_MAX_ENTRIES = 600;
@@ -536,7 +538,7 @@ function staleWhileRevalidate(request) {
     });
 }
 
-function networkFirst(request, navigate) {
+function networkFirst(request, navigate, waitMs) {
     const fallback = () => caches.match(request)
         .then(hit => hit || (navigate ? caches.match('/app/index.html') : undefined));
     const network = fetch(request).then(res => keep(request, res));
@@ -548,7 +550,7 @@ function networkFirst(request, navigate) {
             resolve(res);
         };
         network.then(finish, () => fallback().then(hit => finish(hit || Response.error()), () => finish(Response.error())));
-        new Promise((wait) => setTimeout(wait, NETWORK_WAIT_MS))
+        new Promise((wait) => setTimeout(wait, waitMs || NETWORK_WAIT_MS))
             .then(fallback)
             .then(finish, () => { });
     });
@@ -579,5 +581,5 @@ self.addEventListener('fetch', (e) => {
         e.respondWith(staleWhileRevalidate(e.request));
         return;
     }
-    e.respondWith(networkFirst(e.request, navigate));
+    e.respondWith(networkFirst(e.request, navigate, PACK.test(url.pathname) ? PACK_WAIT_MS : 0));
 });

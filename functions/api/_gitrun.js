@@ -1,4 +1,8 @@
 import { mcpHostBlocked } from "./_mcp.js";
+import {
+  isBig, bigBaseId, bigBin, bigUnbin, binBreaks, bigBuilder, bigOfText, bigOpen, bigText, bigRange, bigLineCounter, bigRegion, bigMarks, bigFind, bigLinesAt, bigSplice, bigTidy,
+  bigAcross, bigId, bigSame, bigBlobSha, bigWire, bigWireSize, bigFromWire, BIG_HITS_MAX, BIG_LISTED_MAX
+} from "./_bigtext.js";
 
 export var GIT_READ_CHUNK_LINES = 400;
 export var GIT_READ_MAX_CHARS = 48000;
@@ -20,11 +24,22 @@ export var GIT_ARCHIVE_BULK_BYTES = 8 * 1024 * 1024;
 export var GIT_ARCHIVE_META_BYTES = 64 * 1024;
 export var GIT_ARCHIVE_MAX_FILE_BYTES = 1024 * 1024;
 export var GIT_ARCHIVE_MAX_TOTAL_BYTES = 48 * 1024 * 1024;
+export var GIT_PACK_BYTES = 24 * 1024 * 1024;
+export var GIT_PACK_CHUNK_BYTES = 2 * 1024 * 1024;
+export var GIT_PACK_FILE_BYTES = 8 * 1024 * 1024;
+export var GIT_WINDOW_CHARS = 4 * 1024 * 1024;
+export var GIT_WINDOW_OVERLAP = 2000;
+export var GIT_PEEK_BYTES = 8000;
+export var GIT_READ_BIG_BYTES = 2 * 1024 * 1024;
 export var GIT_UNPACK_MAX_BYTES = 32 * 1024 * 1024;
 export var GIT_STAGE_MAX_FILES = 60;
 export var GIT_STAGE_MAX_BYTES = 2 * 1024 * 1024;
 export var GIT_DIFF_MAX_CHARS = 200000;
 export var GIT_DIFF_MAX_LCS = 4000000;
+export var GIT_DIFF_KEPT_CHARS = 30000;
+export var GIT_DIFF_WHOLE_BYTES = 4 * 1024 * 1024;
+var GIT_DIFF_NEAR_BYTES = 2000;
+var GIT_DIFF_CLIP_BYTES = 200;
 export var GIT_COMMIT_MESSAGE_MAX = 2000;
 export var GIT_COMMIT_SUBJECT_MAX = 200;
 
@@ -82,8 +97,27 @@ export function gitStageBranch(stage, branch) {
   return own(stage, branch) && stage[branch] && typeof stage[branch] === "object" ? stage[branch] : null;
 }
 
+function gitStageHeld(raw, bases) {
+  if (typeof raw === "string") return raw;
+  if (isBig(raw)) return raw;
+  var big = raw && typeof raw === "object" ? bigFromWire(raw, bases) : null;
+  return big && gitSafePath(big.base.path) === big.base.path ? big : null;
+}
+
+function gitStageDiff(entry, diff) {
+  Object.defineProperty(entry, "diff", { value: diff, writable: true, configurable: true, enumerable: false });
+  entry.stats = { added: diff.added, removed: diff.removed };
+}
+
+export function gitStageCopy(entry) {
+  var out = Object.assign({}, entry);
+  if (entry.diff) gitStageDiff(out, entry.diff);
+  return out;
+}
+
 export function gitStageRestore(raw) {
   var out = gitStageNew();
+  var bases = Object.create(null);
   if (!raw || typeof raw !== "object") return out;
   Object.keys(raw).forEach(function (br) {
     if (!gitRefValid(br)) return;
@@ -93,14 +127,19 @@ export function gitStageRestore(raw) {
     Object.keys(files).forEach(function (p) {
       var e = files[p];
       if (!e || typeof e !== "object" || gitSafePath(p) !== p) return;
+      var content = gitStageHeld(e.content, bases);
+      var before = gitStageHeld(e.before, bases);
+      if ((content == null && e.content != null) || (before == null && e.before != null)) return;
       map[p] = {
-        content: typeof e.content === "string" ? e.content : null,
-        before: typeof e.before === "string" ? e.before : null,
+        content: content,
+        before: before,
         existed: !!e.existed,
         message: typeof e.message === "string" ? e.message.slice(0, GIT_COMMIT_MESSAGE_MAX) : ""
       };
       if (e.stale === true) map[p].stale = true;
       if (e.blind === true) map[p].blind = true;
+      if (e.diff) gitStageDiff(map[p], e.diff);
+      else if (e.stats && typeof e.stats === "object") map[p].stats = { added: Number(e.stats.added) || 0, removed: Number(e.stats.removed) || 0 };
     });
     out[br] = map;
   });
@@ -116,7 +155,7 @@ function gitArgsOf(call) {
 function gitReadKey(name, args) {
   if (name === "read_file") {
     return "read|" + str(args.repo) + "|" + str(args.path) + "|" +
-      str(args.start_line || "") + "-" + str(args.end_line || "");
+      str(args.start_line || "") + "-" + str(args.end_line || "") + (Number(args.column) > 1 ? "@" + str(args.column) : "");
   }
   if (name === "list_files") return "list|" + str(args.repo) + "|" + str(args.path);
   if (name === "search_code") {
@@ -135,6 +174,7 @@ function gitTrimLabel(name, args) {
     var range = args.start_line || args.end_line
       ? " lines " + (args.start_line || 1) + "-" + (args.end_line || "end")
       : "";
+    if (Number(args.column) > 1) range += " from column " + Math.floor(Number(args.column));
     return "read_file " + str(args.path) + range;
   }
   if (name === "list_files") return "list_files " + (str(args.path) || "/");
@@ -289,48 +329,171 @@ function gitLineNo(n, width) {
   return s;
 }
 
-export function gitReadRange(path, content, startLine, endLine, options) {
+function gitReadPlan(path, total, startLine, endLine, options, size) {
   var opts = options || {};
   var chunk = Number(opts.chunkLines) > 0 ? Number(opts.chunkLines) : GIT_READ_CHUNK_LINES;
   var maxChars = Number(opts.maxChars) > 0 ? Number(opts.maxChars) : GIT_READ_MAX_CHARS;
-  var lines = gitLinesOf(content);
-  var total = lines.length;
-  if (!total) return path + " — empty file (0 lines).";
   var hasStart = Number(startLine) > 0;
   var hasEnd = Number(endLine) > 0;
-  var ranged = hasStart || hasEnd;
   var s = hasStart ? Math.floor(Number(startLine)) : 1;
   if (s > total) {
-    return "Error: start_line " + s + " is past the end of " + path + ", which has " + total + " lines.";
+    return { error: "Error: start_line " + s + " is past the end of " + path + ", which has " + total + " line" + (total === 1 ? "" : "s") + "." };
   }
   var e = hasEnd ? Math.min(total, Math.floor(Number(endLine))) : total;
   if (e < s) e = s;
-  if (!ranged && (total > chunk || str(content).length > maxChars)) e = Math.min(total, chunk);
-  var width = String(e).length;
+  if (!hasStart && !hasEnd && (total > chunk || size > maxChars)) e = Math.min(total, chunk);
+  var column = Number(opts.column) > 1 ? Math.floor(Number(opts.column)) : 1;
+  return { s: s, e: e, column: column, maxChars: maxChars, lineMax: s === e ? Math.max(GIT_READ_LINE_MAX, maxChars - 300) : GIT_READ_LINE_MAX };
+}
+
+function gitReadRows(path, total, plan, lineOf) {
+  var width = String(plan.e).length;
   var out = [];
   var used = 0;
-  var last = s - 1;
-  for (var n = s; n <= e; n++) {
-    var text = lines[n - 1];
-    if (text.length > GIT_READ_LINE_MAX) {
-      text = text.slice(0, GIT_READ_LINE_MAX) + " [\u2026 " + (text.length - GIT_READ_LINE_MAX) + " more characters on this line not shown]";
+  var last = plan.s - 1;
+  for (var n = plan.s; n <= plan.e; n++) {
+    var line = lineOf(n);
+    if (!line) break;
+    var text = line.text;
+    var left = line.length - (plan.column - 1) - text.length;
+    if (plan.column > 1) text = line.length < plan.column ? "[this line has " + line.length + " characters]" : "[from column " + plan.column + "] " + text;
+    if (left > 0) {
+      text += " [\u2026 " + left + " more characters on this line not shown; read on with start_line=" + n + ", end_line=" + n + ", column=" +
+        (line.length - left + 1) + "]";
     }
     var row = gitLineNo(n, width) + "\t" + text;
-    if (used + row.length + 1 > maxChars && out.length) break;
+    if (used + row.length + 1 > plan.maxChars && out.length) break;
     out.push(row);
     used += row.length + 1;
     last = n;
   }
-  var whole = s === 1 && last === total;
+  var whole = plan.s === 1 && last === total;
   var head = whole
     ? path + " — all " + total + " lines"
-    : path + " — lines " + s + "-" + last + " of " + total;
+    : path + " — lines " + plan.s + "-" + last + " of " + total;
   var tail = "";
   if (last < total) {
     tail = "\n[" + (total - last) + " more lines not shown. Call read_file with start_line=" +
       (last + 1) + " and an end_line to read on.]";
   }
   return head + " (line numbers are not part of the file):\n" + out.join("\n") + tail;
+}
+
+export function gitReadRange(path, content, startLine, endLine, options) {
+  var lines = gitLinesOf(content);
+  if (!lines.length) return path + " — empty file (0 lines).";
+  var plan = gitReadPlan(path, lines.length, startLine, endLine, options, str(content).length);
+  if (plan.error) return plan.error;
+  return gitReadRows(path, lines.length, plan, function (n) {
+    var line = lines[n - 1];
+    return { text: line.slice(plan.column - 1, plan.column - 1 + plan.lineMax), length: line.length };
+  });
+}
+
+export function gitLineSink(emit, options) {
+  var opts = options || {};
+  var max = Number(opts.windowChars) > 0 ? Number(opts.windowChars) : GIT_WINDOW_CHARS;
+  var overlap = opts.overlap == null ? GIT_WINDOW_OVERLAP : Number(opts.overlap) || 0;
+  var decoder = new TextDecoder("utf-8");
+  var text = "";
+  var line = 1;
+  var at = 0;
+  var seen = 0;
+  var binary = false;
+  var stopped = false;
+  var flush = function (last) {
+    while (!stopped && (last ? text.length : text.length >= max)) {
+      var cut = last && text.length <= max ? text.length : text.lastIndexOf("\n", max - 1) + 1;
+      if (cut <= 0) {
+        cut = Math.min(max, text.length);
+        if (emit(text.slice(0, cut), line, at)) stopped = true;
+        cut = Math.max(1, cut - overlap);
+        at += cut;
+        text = text.slice(cut);
+        continue;
+      }
+      var piece = text.slice(0, cut);
+      var ended = piece.charCodeAt(cut - 1) === 10;
+      if (emit(ended ? piece.slice(0, -1) : piece, line, at)) stopped = true;
+      for (var i = piece.indexOf("\n"); i !== -1; i = piece.indexOf("\n", i + 1)) line++;
+      at = ended ? 0 : at + cut;
+      text = text.slice(cut);
+    }
+  };
+  return {
+    push: function (bytes) {
+      if (binary || stopped) return false;
+      if (seen < GIT_PEEK_BYTES && gitLooksBinary(bytes)) {
+        binary = true;
+        text = "";
+        return false;
+      }
+      seen += bytes.length;
+      text += decoder.decode(bytes, { stream: true });
+      if (text.length >= max) flush(false);
+      return !stopped;
+    },
+    end: function () {
+      if (!binary && !stopped) {
+        text += decoder.decode();
+        flush(true);
+      }
+      text = "";
+      return { binary: binary, bytes: seen };
+    },
+    done: function () { return binary || stopped; }
+  };
+}
+
+export function gitRangeReader(path, startLine, endLine, options) {
+  var opts = options || {};
+  var chunk = Number(opts.chunkLines) > 0 ? Number(opts.chunkLines) : GIT_READ_CHUNK_LINES;
+  var maxChars = Number(opts.maxChars) > 0 ? Number(opts.maxChars) : GIT_READ_MAX_CHARS;
+  var s = Number(startLine) > 0 ? Math.floor(Number(startLine)) : 1;
+  var e = Number(endLine) > 0 ? Math.max(s, Math.floor(Number(endLine))) : (Number(startLine) > 0 ? Infinity : chunk);
+  var from = Number(opts.column) > 1 ? Math.floor(Number(opts.column)) - 1 : 0;
+  var room = Math.max(GIT_READ_LINE_MAX, maxChars);
+  var rows = Object.create(null);
+  var kept = 0;
+  var total = 0;
+  var sink = gitLineSink(function (piece, line, at) {
+    var n = line;
+    var pos = 0;
+    while (pos <= piece.length) {
+      var nl = piece.indexOf("\n", pos);
+      var end = nl === -1 ? piece.length : nl;
+      var base = n === line ? at : 0;
+      if (n >= s && n <= e && (rows[n] || kept < maxChars)) {
+        var row = rows[n] || (rows[n] = { text: "", length: 0 });
+        var need = from + row.text.length - base;
+        if (need < end - pos && row.text.length < room) {
+          var got = piece.slice(pos + Math.max(0, need), Math.min(end, pos + Math.max(0, need) + room - row.text.length));
+          row.text += got;
+          kept += got.length + 8;
+        }
+        row.length = base + end - pos;
+      }
+      total = n;
+      if (nl === -1) break;
+      pos = nl + 1;
+      n++;
+    }
+  }, { overlap: 0, windowChars: opts.windowChars });
+  return {
+    push: sink.push,
+    done: sink.done,
+    end: function () {
+      var got = sink.end();
+      if (got.binary) return "Error: '" + path + "' is a binary file.";
+      if (!total) return path + " — empty file (0 lines).";
+      var plan = gitReadPlan(path, total, startLine, endLine, opts, got.bytes);
+      if (plan.error) return plan.error;
+      return gitReadRows(path, total, plan, function (n) {
+        var row = rows[n];
+        return row ? { text: row.text.slice(0, plan.lineMax), length: row.length } : null;
+      });
+    }
+  };
 }
 
 function gitNormWs(s) { return str(s).replace(/\s+/g, " ").trim(); }
@@ -424,6 +587,72 @@ export function gitApplyEdits(content, edits, path) {
   return { content: out, applied: total };
 }
 
+function gitEditWrong(i, text) { return { error: "Error: edit " + (i + 1) + text + " No edits were applied." }; }
+
+async function gitBigNearest(big, old) {
+  if (big.size <= GIT_DIFF_WHOLE_BYTES) return gitEditNearest(await bigText(big), old);
+  if (/^\s*\d+\t/.test(old)) return gitEditNearest("", old);
+  var lines = old.split("\n");
+  var order = lines.map(function (l, i) { return { text: l.trim(), i: i }; }).filter(function (l) { return l.text.length >= 4; })
+    .sort(function (a, b) { return b.text.length - a.text.length; }).slice(0, 3);
+  for (var k = 0; k < order.length; k++) {
+    var found = await bigFind(big, bigBin(order[k].text), false);
+    if (!found.count) continue;
+    var at = await bigLinesAt(big, found.hits.slice(0, 1));
+    return " The closest match is line " + at[0] + ", which holds " + JSON.stringify(order[k].text.slice(0, 200)) + " (line " + (order[k].i + 1) +
+      " of your `old`, ignoring spaces at its ends); the lines around it differ.";
+  }
+  return "";
+}
+
+export async function gitBigEdit(big, edits, path) {
+  var where = path ? " in " + path : "";
+  if (!Array.isArray(edits) || !edits.length) return { error: "Error: edits must be a non-empty list of {old, new} replacements." };
+  var out = await bigOpen(big);
+  var total = 0;
+  for (var i = 0; i < edits.length; i++) {
+    var e = edits[i] || {};
+    var old = e.old == null ? "" : String(e.old);
+    var rep = e["new"] == null ? "" : String(e["new"]);
+    var every = e.replace_all === true || e.replace_all === "true";
+    if (!old) return { error: "Error: edit " + (i + 1) + " has an empty `old`. To create a file use write_file." };
+    var found = null;
+    if (big.base.crlf) {
+      rep = rep.replace(/\r?\n/g, "\r\n");
+      if (old.indexOf("\r\n") === -1 && old.indexOf("\n") !== -1) {
+        found = await bigFind(out, bigBin(old), every);
+        if (!found.count) {
+          old = old.replace(/\n/g, "\r\n");
+          found = null;
+        }
+      }
+    }
+    if (!found) found = await bigFind(out, bigBin(old), every);
+    if (!found.count) {
+      return gitEditWrong(i, ": the `old` text was not found" + where + "." + await gitBigNearest(out, old) +
+        " Read the lines again and copy them exactly, without the line numbers.");
+    }
+    if (every && found.count > BIG_HITS_MAX) return gitEditWrong(i, ": the `old` text appears more than " + BIG_HITS_MAX + " times" + where + ", which is too many to replace at once.");
+    if (found.count > 1 && !every) {
+      var at = await bigLinesAt(out, found.hits.slice(0, GIT_EDIT_LINES_SHOWN));
+      return gitEditWrong(i, ": the `old` text appears " + (found.count >= BIG_LISTED_MAX ? "at least " : "") + found.count + " times" + where + " (at lines " + at.join(", ") +
+        (found.count > at.length ? " and " + (found.count - at.length) + " more" : "") +
+        "). Include more surrounding lines so it matches exactly one place, or set replace_all to change every one.");
+    }
+    out = bigSplice(out, found.hits, bigBin(old), bigBin(rep));
+    total += found.hits.length;
+  }
+  return { content: await bigTidy(out), applied: total };
+}
+
+export function gitLineCount(content) {
+  return isBig(content) ? (content.breaks || 0) + 1 : content ? content.split("\n").length : 0;
+}
+
+export function gitSameText(a, b) {
+  return isBig(a) || isBig(b) ? bigSame(a, b) : a === b;
+}
+
 export function gitTextHash(text) {
   if (text == null) return null;
   var s = String(text);
@@ -473,20 +702,26 @@ function gitDiffOps(a, b) {
   return ops;
 }
 
-export function gitUnifiedDiff(path, before, after, context) {
-  var ctx = context == null ? 3 : context;
-  var a = before == null ? [] : gitLinesOf(before);
-  var b = after == null ? [] : gitLinesOf(after);
+function gitDiffHead(path, before, after) {
   var head = ["diff --git a/" + path + " b/" + path];
   if (before == null) head.push("new file mode 100644");
   if (after == null) head.push("deleted file mode 100644");
   head.push("--- " + (before == null ? "/dev/null" : "a/" + path));
   head.push("+++ " + (after == null ? "/dev/null" : "b/" + path));
+  return head;
+}
+
+export function gitUnifiedDiff(path, before, after, context) {
+  var d = gitDiffRows(before == null ? [] : gitLinesOf(before), after == null ? [] : gitLinesOf(after), context == null ? 3 : context, 1, 1);
+  return { text: d.rows.length ? gitDiffHead(path, before, after).concat(d.rows).join("\n") : "", added: d.added, removed: d.removed };
+}
+
+function gitDiffRows(a, b, ctx, oldAt, newAt) {
   var ops = gitDiffOps(a, b);
   var oldNo = [];
   var newNo = [];
-  var o = 1;
-  var nn = 1;
+  var o = oldAt;
+  var nn = newAt;
   for (var i = 0; i < ops.length; i++) {
     oldNo.push(o);
     newNo.push(nn);
@@ -495,7 +730,7 @@ export function gitUnifiedDiff(path, before, after, context) {
   }
   var changed = [];
   for (var j = 0; j < ops.length; j++) if (ops[j][0] !== " ") changed.push(j);
-  if (!changed.length) return { text: "", added: 0, removed: 0 };
+  if (!changed.length) return { rows: [], added: 0, removed: 0 };
   var hunks = [];
   var from = Math.max(0, changed[0] - ctx);
   var to = Math.min(ops.length - 1, changed[0] + ctx);
@@ -527,9 +762,144 @@ export function gitUnifiedDiff(path, before, after, context) {
     var os = oc ? oldNo[h[0]] : oldNo[h[0]] - 1;
     var ns = nc ? newNo[h[0]] : newNo[h[0]] - 1;
     body.push("@@ -" + os + "," + oc + " +" + ns + "," + nc + " @@");
-    body.push.apply(body, rows);
+    rows.forEach(function (row) { body.push(row); });
   });
-  return { text: head.concat(body).join("\n"), added: added, removed: removed };
+  return { rows: body, added: added, removed: removed };
+}
+
+function gitNewlineBack(text, count) {
+  var at = text.length;
+  for (var i = 0; i < count; i++) {
+    var p = at > 0 ? text.lastIndexOf("\n", at - 1) : -1;
+    if (p === -1) return { at: i ? at + 1 : -1, whole: false };
+    at = p;
+  }
+  return { at: at + 1, whole: true };
+}
+
+function gitNewlineOn(text, count) {
+  var at = -1;
+  for (var i = 0; i < count; i++) {
+    var p = text.indexOf("\n", at + 1);
+    if (p === -1) return { at: i ? at + 1 : -1, whole: false };
+    at = p;
+  }
+  return { at: at + 1, whole: true };
+}
+
+async function gitBigAround(base, from, to, ctx) {
+  var near = await bigRange(base, from - GIT_DIFF_NEAR_BYTES, from);
+  var back = gitNewlineBack(near, ctx + 1);
+  var out = { from: 0, to: base.size, core: to, cutHead: false, cutTail: false };
+  if (back.whole || near.length < from) {
+    out.from = back.at >= 0 ? from - near.length + back.at : from - Math.min(near.length, GIT_DIFF_CLIP_BYTES);
+    out.cutHead = back.at < 0;
+  }
+  var after = await bigRange(base, to, to + GIT_DIFF_NEAR_BYTES);
+  var on = gitNewlineOn(after, ctx + 1);
+  if (on.whole || to + after.length < base.size) {
+    out.to = on.at >= 0 ? to + on.at : to + Math.min(after.length, GIT_DIFF_CLIP_BYTES);
+    out.cutTail = on.at < 0;
+  }
+  return out;
+}
+
+async function gitBigShift(big, state, to) {
+  var count = bigLineCounter(big.base);
+  var n = 0;
+  for (; state.i < big.hunks.length && big.hunks[state.i].at + big.hunks[state.i].del <= to; state.i++) {
+    var h = big.hunks[state.i];
+    var from = await count(h.at);
+    n += binBreaks(h.add) - (await count(h.at + h.del) - from);
+  }
+  return n;
+}
+
+async function gitBigDiff(path, before, after, maxChars) {
+  await bigOpen(before);
+  await bigOpen(after);
+  var base = before.base;
+  var ctx = 3;
+  var marks = bigMarks(before, after);
+  var lineOf = bigLineCounter(base);
+  var was = { i: 0, off: 0 };
+  var now = { i: 0, off: 0 };
+  var rows = [];
+  var chars = 0;
+  var added = 0;
+  var removed = 0;
+  var next = null;
+  for (var m = 0; m < marks.length;) {
+    var box = next || await gitBigAround(base, marks[m].at, marks[m].at + marks[m].del, ctx);
+    next = null;
+    for (m++; m < marks.length; m++) {
+      var end = marks[m].at + marks[m].del;
+      if (marks[m].at <= box.to && end <= box.core) continue;
+      var also = await gitBigAround(base, marks[m].at, end, ctx);
+      if (also.from > box.to) {
+        next = also;
+        break;
+      }
+      box.core = Math.max(box.core, also.core);
+      if (also.to < box.to) continue;
+      box.to = also.to;
+      box.cutTail = also.cutTail;
+    }
+    var line = await lineOf(box.from);
+    if (box.to - box.from > GIT_DIFF_WHOLE_BYTES) {
+      var span = await lineOf(box.to) - line;
+      var wasOff = await gitBigShift(before, was, box.to);
+      var nowOff = await gitBigShift(after, now, box.to);
+      rows.push("@@ -" + (line + was.off + 1) + "," + (span + wasOff) + " +" + (line + now.off + 1) + "," + (span + nowOff) + " @@\n\\ too long to show line by line");
+      removed += span + wasOff;
+      added += span + nowOff;
+      was.off += wasOff;
+      now.off += nowOff;
+      continue;
+    }
+    var text = await bigRange(base, box.from, box.to);
+    var oldBin = bigRegion(before.hunks, was, text, box.from, box.to);
+    var newBin = bigRegion(after.hunks, now, text, box.from, box.to);
+    var show = function (bin) { return (box.cutHead ? "\u2026" : "") + bigUnbin(bin) + (box.cutTail ? "\u2026" : ""); };
+    var d = gitDiffRows(gitLinesOf(show(oldBin)), gitLinesOf(show(newBin)), ctx, line + was.off + 1, line + now.off + 1);
+    added += d.added;
+    removed += d.removed;
+    var part = d.rows.join("\n");
+    if (chars < maxChars) rows.push(part);
+    chars += part.length + 1;
+    var plain = binBreaks(text);
+    was.off += binBreaks(oldBin) - plain;
+    now.off += binBreaks(newBin) - plain;
+  }
+  rows = rows.filter(Boolean);
+  return { text: rows.length ? gitDiffHead(path, before, after).concat(rows).join("\n") : "", added: added, removed: removed };
+}
+
+function gitDiffFit(d, maxChars) {
+  return d.text.length > maxChars ? { text: d.text.slice(0, maxChars).replace(/\n[^\n]*$/, "") + "\n\\ diff cut short", added: d.added, removed: d.removed } : d;
+}
+
+function gitLinesIn(content) { return content == null ? 0 : isBig(content) ? (content.breaks || 0) + (content.size ? 1 : 0) : gitLinesOf(content).length; }
+
+export async function gitDiffBetween(path, before, after, maxChars) {
+  var max = Number(maxChars) > 0 ? Number(maxChars) : GIT_DIFF_KEPT_CHARS;
+  if (!isBig(before) && !isBig(after)) return gitDiffFit(gitUnifiedDiff(path, before, after), max);
+  if (isBig(before) && isBig(after)) {
+    if (before.base.id !== after.base.id) after = await bigAcross(before, after) || after;
+    if (before.base.id === after.base.id) return gitDiffFit(await gitBigDiff(path, before, after, max), max);
+  }
+  var size = (before == null ? 0 : before.length) + (after == null ? 0 : after.length);
+  if (isBig(before)) await bigOpen(before);
+  if (isBig(after)) await bigOpen(after);
+  if (size <= GIT_DIFF_WHOLE_BYTES) {
+    return gitDiffFit(gitUnifiedDiff(path, isBig(before) ? await bigText(before) : before, isBig(after) ? await bigText(after) : after), max);
+  }
+  var added = gitLinesIn(after);
+  var removed = gitLinesIn(before);
+  return {
+    text: gitDiffHead(path, before, after).join("\n") + "\n\\ " + (size / 1048576).toFixed(1) + " MB, too long to show line by line (" + removed + " lines before, " + added + " after)",
+    added: added, removed: removed
+  };
 }
 
 export function gitStageEntry(stage, branch, path) {
@@ -537,7 +907,9 @@ export function gitStageEntry(stage, branch, path) {
   return b && own(b, path) ? b[path] : null;
 }
 
-export function gitStagePut(stage, branch, path, content, before, message) {
+function gitStageSize(content) { return isBig(content) ? bigWireSize(content) : str(content).length; }
+
+export function gitStagePut(stage, branch, path, content, before, message, diff) {
   if (!gitRefValid(branch)) return "Error: invalid branch name '" + str(branch).slice(0, 100) + "'.";
   if (gitSafePath(path) !== path) return "Error: invalid path '" + str(path).slice(0, 200) + "'.";
   if (!gitStageBranch(stage, branch)) stage[branch] = Object.create(null);
@@ -549,14 +921,18 @@ export function gitStagePut(stage, branch, path, content, before, message) {
     if (!bm) return;
     Object.keys(bm).forEach(function (p) {
       files++;
-      bytes += str(bm[p] && bm[p].content).length;
+      bytes += gitStageSize(bm[p] && bm[p].content);
     });
   });
   if (!had && files >= GIT_STAGE_MAX_FILES) {
     return "Error: this reply already changes " + GIT_STAGE_MAX_FILES + " files — commit, then continue in a new message.";
   }
-  if (bytes - str(had && had.content).length + str(content).length > GIT_STAGE_MAX_BYTES) {
-    return "Error: the staged changes would pass " + Math.round(GIT_STAGE_MAX_BYTES / 1048576) + " MB — commit what is staged first.";
+  if (gitStageSize(content) > GIT_STAGE_MAX_BYTES) {
+    return "Error: this change to '" + path + "' writes " + (gitStageSize(content) / 1048576).toFixed(1) + " MB of new text, and one change can write " + Math.round(GIT_STAGE_MAX_BYTES / 1048576) +
+      " MB. Use smaller edits with edit_file, in more than one commit if needed.";
+  }
+  if (bytes - gitStageSize(had && had.content) + gitStageSize(content) > GIT_STAGE_MAX_BYTES) {
+    return "Error: the staged changes would pass " + Math.round(GIT_STAGE_MAX_BYTES / 1048576) + " MB of new text — commit what is staged first.";
   }
   var live = had && !had.stale ? had : null;
   stage[branch][path] = {
@@ -566,6 +942,7 @@ export function gitStagePut(stage, branch, path, content, before, message) {
     message: message || (had && had.message) || ""
   };
   if (live ? live.blind : before === undefined) stage[branch][path].blind = true;
+  if (diff) gitStageDiff(stage[branch][path], diff);
   return null;
 }
 
@@ -573,8 +950,8 @@ export function gitStageFiles(stage, branch) {
   var b = gitStageBranch(stage, branch) || Object.create(null);
   return Object.keys(b).sort().map(function (p) {
     return { path: p, content: b[p].content, before: b[p].before, existed: !!b[p].existed, message: b[p].message || "",
-      blind: !!b[p].blind };
-  }).filter(function (f) { return f.content !== f.before; });
+      blind: !!b[p].blind, diff: b[p].diff || null, stats: b[p].stats || null };
+  }).filter(function (f) { return !gitSameText(f.content, f.before); });
 }
 
 var GIT_CI_DIRS = [".github/workflows/", ".github/actions/", ".gitea/workflows/", ".forgejo/workflows/",
@@ -671,6 +1048,7 @@ export function gitScopeSnapshot(cfg, snap) {
   };
   return {
     files: pick(snap.files), sizes: pick(snap.sizes), big: pick(snap.big), binary: pick(snap.binary),
+    packed: pick(snap.packed || {}), packs: snap.packs || [],
     paths: snap.paths.filter(keep), partial: snap.partial, cut: !!snap.cut, after: snap.after || ""
   };
 }
@@ -724,25 +1102,55 @@ export function gitCommitMessage(files, explicit) {
   return ("Update " + names.slice(0, 4).join(", ") + (names.length > 4 ? " and " + (names.length - 4) + " more" : "")).slice(0, GIT_COMMIT_SUBJECT_MAX);
 }
 
+function gitWasOf(before) { return !isBig(before) ? gitTextHash(before) : before.hunks.length ? before.id || null : before.base.id; }
+
+export async function gitStageWrite(stage, branch, path, content, before, message) {
+  var diff = isBig(content) || isBig(before) ? await gitDiffBetween(path, before == null ? null : before, content) : null;
+  return gitStagePut(stage, branch, path, content, before, message, diff);
+}
+
+export async function gitStageReady(stage) {
+  var branches = Object.keys(stage || {});
+  for (var i = 0; i < branches.length; i++) {
+    var b = gitStageBranch(stage, branches[i]) || {};
+    for (var p in b) {
+      var e = b[p];
+      if (!e || e.stale || (!isBig(e.content) && !isBig(e.before))) continue;
+      try {
+        if (isBig(e.before) && e.before.hunks.length) await bigId(e.before);
+        if (!e.diff) gitStageDiff(e, await gitDiffBetween(p, e.existed ? e.before : null, e.content));
+      } catch (err) {
+        if (err && err.gone) e.stale = true;
+      }
+    }
+  }
+}
+
+export function gitStagedDiff(f) {
+  if (f.diff) return f.diff;
+  if (!isBig(f.content) && !isBig(f.before)) return gitUnifiedDiff(f.path, f.existed ? f.before : null, f.content);
+  return Object.assign({ text: gitDiffHead(f.path, f.existed ? f.before : null, f.content).join("\n") + "\n\\ diff not shown", added: 0, removed: 0 }, f.stats);
+}
+
 export function gitStagedPayload(cfg, branch, files, message, baseSha) {
   var diffs = [];
   var added = 0;
   var removed = 0;
   var size = 0;
   var out = files.map(function (f) {
-    var d = gitUnifiedDiff(f.path, f.existed ? f.before : null, f.content);
+    var d = gitStagedDiff(f);
     added += d.added;
     removed += d.removed;
     if (d.text && size < GIT_DIFF_MAX_CHARS) {
       diffs.push(d.text);
       size += d.text.length;
     }
-    return {
-      path: f.path,
-      content: f.content,
-      existed: !!f.existed,
-      was: f.existed ? gitTextHash(f.before) : null
-    };
+    var one = { path: f.path, content: f.content, existed: !!f.existed, was: f.existed ? gitWasOf(f.before) : null };
+    if (isBig(f.content)) {
+      one.patch = bigWire(f.content);
+      one.content = "";
+    }
+    return one;
   });
   var diff = diffs.join("\n");
   if (diff.length > GIT_DIFF_MAX_CHARS) diff = diff.slice(0, GIT_DIFF_MAX_CHARS) + "\n\\ diff cut short";
@@ -769,6 +1177,7 @@ export function gitParseStaged(raw, repo, refRe) {
   var bytes = 0;
   var seen = Object.create(null);
   var files = [];
+  var bases = Object.create(null);
   for (var i = 0; i < raw.files.length; i++) {
     var f = raw.files[i];
     if (!f || typeof f !== "object") return null;
@@ -776,12 +1185,17 @@ export function gitParseStaged(raw, repo, refRe) {
     if (!p || p.length > 400 || seen[p]) return null;
     seen[p] = true;
     if (f.content !== null && typeof f.content !== "string") return null;
-    bytes += str(f.content).length;
+    var content = f.content;
+    if (f.patch != null) {
+      content = gitStageHeld(f.patch, bases);
+      if (!isBig(content)) return null;
+    }
+    bytes += gitStageSize(content);
     files.push({
       path: p,
-      content: f.content,
+      content: content,
       existed: !!f.existed,
-      was: typeof f.was === "string" && /^[0-9a-f]{8}:\d+$/.test(f.was) ? f.was : null
+      was: typeof f.was === "string" && (/^[0-9a-f]{8}:\d+$/.test(f.was) || bigBaseId(f.was)) ? f.was : null
     });
   }
   if (bytes > GIT_STAGE_MAX_BYTES) return null;
@@ -890,8 +1304,16 @@ export function gitSnapshotBuilder(options) {
   var opts = options || {};
   var maxFile = Number(opts.maxFileBytes) > 0 ? Number(opts.maxFileBytes) : GIT_ARCHIVE_MAX_FILE_BYTES;
   var maxTotal = Number(opts.maxTotalBytes) > 0 ? Number(opts.maxTotalBytes) : GIT_ARCHIVE_MAX_TOTAL_BYTES;
-  var bulkMax = Number(opts.bulkBytes) > 0 ? Number(opts.bulkBytes) : GIT_ARCHIVE_BULK_BYTES;
+  var bulkMax = Number(opts.bulkBytes) > 0 ? Number(opts.bulkBytes) : (Number(opts.packBytes) > 0 ? Math.min(GIT_ARCHIVE_BULK_BYTES, maxTotal / 6) : GIT_ARCHIVE_BULK_BYTES);
   var bulkOf = typeof opts.bulk === "function" ? opts.bulk : null;
+  var sinkOf = typeof opts.sink === "function" ? opts.sink : null;
+  var packMax = Number(opts.packBytes) > 0 ? Number(opts.packBytes) : 0;
+  var packFile = Number(opts.packFileBytes) > 0 ? Number(opts.packFileBytes) : GIT_PACK_FILE_BYTES;
+  var packChunk = Number(opts.packChunkBytes) > 0 ? Number(opts.packChunkBytes) : GIT_PACK_CHUNK_BYTES;
+  var pack = { code: null, bulk: null };
+  var packUsed = { code: 0, bulk: 0 };
+  var waiting = [];
+  var packs = [];
   var decoder = new TextDecoder("utf-8");
   var head = new Uint8Array(512);
   var headAt = 0;
@@ -924,6 +1346,10 @@ export function gitSnapshotBuilder(options) {
       return;
     }
     if (e.type === "g") return;
+    if (sinkOf) {
+      if (e.sink) e.sink.end();
+      return;
+    }
     any = true;
     var first = e.path.split("/")[0];
     if (top == null) top = first;
@@ -932,13 +1358,24 @@ export function gitSnapshotBuilder(options) {
     if (!e.file) return;
     var row = { raw: e.path, size: e.size, text: null, big: false, binary: false };
     rows.push(row);
-    if (!e.buf) {
-      row.big = true;
-      if (e.size <= maxFile) partial = true;
+    if (gitLooksBinary(e.buf || e.peek)) {
+      row.binary = true;
       return;
     }
-    if (gitLooksBinary(e.buf)) {
-      row.binary = true;
+    if (!e.buf) {
+      row.big = true;
+      partial = true;
+      return;
+    }
+    if (e.packed) {
+      var into = pack[e.packed] || (pack[e.packed] = { kind: e.packed, parts: [], rows: [], size: 0 });
+      into.parts.push(e.buf);
+      into.rows.push({ row: row, at: into.size, len: e.size });
+      into.size += e.size;
+      if (into.size >= packChunk) {
+        waiting.push(into);
+        pack[e.packed] = null;
+      }
       return;
     }
     var text = decoder.decode(e.buf);
@@ -980,12 +1417,20 @@ export function gitSnapshotBuilder(options) {
     var isBulk = false;
     var hold = false;
     if (meta) hold = size <= GIT_ARCHIVE_META_BYTES;
-    else if (file && size <= maxFile) {
+    var sink = null;
+    var packed = "";
+    if (file && sinkOf) sink = sinkOf(inner(path), size) || null;
+    else if (file) {
       isBulk = !!(bulkOf && bulkOf(inner(path), size));
-      hold = total + size <= maxTotal && (!isBulk || bulk + size <= bulkMax);
+      hold = size <= maxFile && total + size <= maxTotal && (!isBulk || bulk + size <= bulkMax);
+      if (!hold && size <= packFile && (isBulk ? packUsed.bulk < packMax / 3 : packUsed.code + packUsed.bulk < packMax)) {
+        hold = true;
+        packed = isBulk ? "bulk" : "code";
+      }
     }
     entry = {
-      path: path, type: type, size: size, file: file, meta: meta, bulk: isBulk,
+      path: path, type: type, size: size, file: file, meta: meta, bulk: isBulk, packed: packed, sink: sink,
+      peek: file && !hold && !sink ? new Uint8Array(Math.min(size, GIT_PEEK_BYTES)) : null,
       left: size, pad: (512 - (size % 512)) % 512, buf: hold ? new Uint8Array(size) : null, at: 0
     };
     if (!size) close();
@@ -1010,6 +1455,12 @@ export function gitSnapshotBuilder(options) {
           if (entry.buf) {
             entry.buf.set(chunk.subarray(at, at + take), entry.at);
             entry.at += take;
+          } else if (entry.sink) {
+            entry.sink.push(chunk.subarray(at, at + take));
+          } else if (entry.peek && entry.at < entry.peek.length) {
+            var look = Math.min(take, entry.peek.length - entry.at);
+            entry.peek.set(chunk.subarray(at, at + look), entry.at);
+            entry.at += look;
           }
           entry.left -= take;
           at += take;
@@ -1025,6 +1476,22 @@ export function gitSnapshotBuilder(options) {
       }
       return ended;
     },
+    settle: async function (last) {
+      if (last) {
+        ["code", "bulk"].forEach(function (kind) {
+          if (pack[kind]) waiting.push(pack[kind]);
+          pack[kind] = null;
+        });
+      }
+      while (waiting.length) {
+        var p = waiting.shift();
+        var gz = await gitGzip(p.parts);
+        p.parts = null;
+        packUsed[p.kind] += gz.length;
+        packs.push(gz);
+        p.rows.forEach(function (r) { r.row.packed = { pack: packs.length - 1, at: r.at, len: r.len, of: p.size }; });
+      }
+    },
     finish: function (how) {
       var cut = !!(how && how.cut) || broken;
       if (entry && entry.left > 0) cut = true;
@@ -1033,7 +1500,7 @@ export function gitSnapshotBuilder(options) {
       var strip = shared && any;
       var snap = {
         files: Object.create(null), sizes: Object.create(null), paths: [], big: Object.create(null), binary: Object.create(null),
-        partial: partial, cut: cut, after: ""
+        packed: Object.create(null), packs: packs, partial: partial, cut: cut, after: ""
       };
       rows.forEach(function (r) {
         var p = (strip ? r.raw.split("/").slice(1).join("/") : r.raw).replace(/^\.\//, "");
@@ -1043,6 +1510,7 @@ export function gitSnapshotBuilder(options) {
         snap.after = p;
         if (r.big) snap.big[p] = true;
         else if (r.binary) snap.binary[p] = true;
+        else if (r.packed) snap.packed[p] = r.packed;
         else snap.files[p] = r.text;
       });
       rows = [];
@@ -1056,6 +1524,51 @@ export function gitSnapshotFromTar(bytes, options) {
   var builder = gitSnapshotBuilder(options);
   builder.push(bytes);
   return builder.finish();
+}
+
+async function gitGzip(parts) {
+  var stream = new Blob(parts).stream().pipeThrough(new CompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function gitUnpack(gz, size) {
+  var reader = new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+  var out = new Uint8Array(size);
+  var at = 0;
+  while (true) {
+    var r = await reader.read();
+    if (r.done) break;
+    out.set(r.value, at);
+    at += r.value.length;
+  }
+  return out;
+}
+
+export async function gitPackedEach(snap, want, each) {
+  var packed = (snap && snap.packed) || {};
+  var byPack = [];
+  Object.keys(packed).forEach(function (p) {
+    if (!want(p)) return;
+    var at = packed[p].pack;
+    (byPack[at] || (byPack[at] = [])).push(p);
+  });
+  for (var i = 0; i < byPack.length; i++) {
+    if (!byPack[i]) continue;
+    var bytes = await gitUnpack(snap.packs[i], packed[byPack[i][0]].of);
+    var decoder = new TextDecoder("utf-8");
+    byPack[i].sort(function (a, b) { return packed[a].at - packed[b].at; });
+    for (var k = 0; k < byPack[i].length; k++) {
+      var e = packed[byPack[i][k]];
+      if (each(byPack[i][k], decoder.decode(bytes.subarray(e.at, e.at + e.len)))) return;
+    }
+  }
+}
+
+export async function gitPackedText(snap, path) {
+  var text = null;
+  if (!snap || !own(snap.packed, path)) return null;
+  await gitPackedEach(snap, function (p) { return p === path; }, function (p, body) { text = body; });
+  return text;
 }
 
 export async function gitGunzip(bytes, maxBytes) {
@@ -1112,56 +1625,15 @@ export function gitSnapshotList(snap, dir, stage) {
   return rows.join("\n");
 }
 
-export function gitSearchTexts(texts, query, options) {
-  var opts = options || {};
-  var maxMatches = Number(opts.maxMatches) > 0 ? Number(opts.maxMatches) : GIT_SEARCH_MAX_MATCHES;
-  var maxChars = Number(opts.maxChars) > 0 ? Number(opts.maxChars) : GIT_SEARCH_MAX_CHARS;
-  var ctx = opts.context == null ? GIT_SEARCH_CONTEXT : opts.context;
-  var skip = typeof opts.skip === "function" ? opts.skip : function () { return false; };
-  var needle = str(query).toLowerCase();
-  if (!needle) return { text: "", count: 0, truncated: false };
-  var paths = Object.keys(texts).sort();
-  var blocks = [];
-  var count = 0;
-  var used = 0;
-  var truncated = false;
-  for (var i = 0; i < paths.length; i++) {
-    var p = paths[i];
-    if (skip(p)) continue;
-    var body = texts[p];
-    if (typeof body !== "string" || body.toLowerCase().indexOf(needle) === -1) continue;
-    var lines = body.split("\n");
-    var inFile = 0;
-    for (var n = 0; n < lines.length; n++) {
-      if (lines[n].toLowerCase().indexOf(needle) === -1) continue;
-      if (count >= maxMatches || inFile >= GIT_SEARCH_PER_FILE) { truncated = true; break; }
-      var from = Math.max(0, n - ctx);
-      var to = Math.min(lines.length - 1, n + ctx);
-      var rows = [p + ":" + (n + 1)];
-      for (var k = from; k <= to; k++) {
-        rows.push((k === n ? "> " : "  ") + (k + 1) + "\t" + lines[k].slice(0, 300));
-      }
-      var block = rows.join("\n");
-      if (used + block.length > maxChars) { truncated = true; break; }
-      blocks.push(block);
-      used += block.length;
-      count++;
-      inFile++;
-    }
-    if (count >= maxMatches || used >= maxChars) { truncated = truncated || i < paths.length - 1; break; }
-  }
-  var text = blocks.join("\n\n");
-  if (truncated && text) text += "\n\n[more matches not shown — narrow the query]";
-  return { text: text, count: count, truncated: truncated };
-}
-
 export var GIT_GREP_PATTERN_MAX = 300;
 export var GIT_GREP_CONTEXT_MAX = 10;
 export var GIT_GREP_LIMIT_MAX = 200;
 export var GIT_GREP_FILES_LIMIT = 100;
-export var GIT_GREP_WORK_CHARS = 24 * 1024 * 1024;
-export var GIT_GREP_TIME_MS = 3000;
+export var GIT_GREP_WORK_CHARS = 192 * 1024 * 1024;
+export var GIT_GREP_TIME_MS = 10000;
 export var GIT_GREP_LINE_SCAN = 4000;
+export var GIT_GREP_LINE_OVERLAP = 1000;
+export var GIT_GREP_SHOWN = 300;
 export var GIT_GLOB_MAX = 200;
 
 export function gitRegexRisk(source) {
@@ -1317,7 +1789,86 @@ export function gitGlobList(paths, pattern, base, options) {
   return { list: hits.slice(0, cap), more: Math.max(0, hits.length - cap), total: hits.length };
 }
 
-export function gitGrep(texts, options) {
+export function gitRegexLiterals(source, ignoreCase) {
+  var s = str(source);
+  var best = [];
+  var top = "";
+  var run = "";
+  var single = false;
+  var close = function () {
+    if (run.length > top.length) top = run;
+    run = "";
+    single = false;
+  };
+  var drop = function () {
+    if (single) run = run.slice(0, -1);
+    close();
+  };
+  for (var i = 0; i < s.length; i++) {
+    var ch = s.charAt(i);
+    if (ch === "|") {
+      close();
+      if (top.length < 3) return null;
+      best.push(top);
+      top = "";
+      continue;
+    }
+    if (ch === "[") {
+      close();
+      i++;
+      if (s.charAt(i) === "^") i++;
+      while (i < s.length && s.charAt(i) !== "]") {
+        if (s.charAt(i) === "\\") i++;
+        i++;
+      }
+      continue;
+    }
+    if (ch === "(") {
+      close();
+      var depth = 1;
+      for (i++; i < s.length && depth; i++) {
+        var c = s.charAt(i);
+        if (c === "\\") i++;
+        else if (c === "[") {
+          i++;
+          if (s.charAt(i) === "^") i++;
+          while (i < s.length && s.charAt(i) !== "]") {
+            if (s.charAt(i) === "\\") i++;
+            i++;
+          }
+        } else if (c === "(") depth++;
+        else if (c === ")") depth--;
+      }
+      i--;
+      continue;
+    }
+    if (ch === "*" || ch === "?") { drop(); continue; }
+    if (ch === "+") { close(); continue; }
+    if (ch === "{" && /^\{\d+(?:,\d*)?\}/.test(s.slice(i, i + 24))) {
+      drop();
+      i = s.indexOf("}", i);
+      continue;
+    }
+    if (ch === "." || ch === "^" || ch === "$") { close(); continue; }
+    if (ch === "\\") {
+      ch = s.charAt(++i);
+      if (/[A-Za-z0-9]/.test(ch)) {
+        if (/[pPkcxu0-9]/.test(ch)) return null;
+        close();
+        continue;
+      }
+    }
+    if (!ch || (ignoreCase && ch.charCodeAt(0) > 127)) { close(); continue; }
+    run += ch;
+    single = true;
+  }
+  close();
+  if (top.length < 3) return null;
+  best.push(top);
+  return best.length > 8 ? null : best.map(function (x) { return ignoreCase ? x.toLowerCase() : x; });
+}
+
+export function gitGrepper(options) {
   var o = options || {};
   var mode = o.mode === "files_with_matches" || o.mode === "count" ? o.mode : "content";
   var ctx = o.context == null ? GIT_SEARCH_CONTEXT : Math.max(0, Math.min(GIT_GREP_CONTEXT_MAX, Math.floor(Number(o.context) || 0)));
@@ -1326,88 +1877,214 @@ export function gitGrep(texts, options) {
   var limit = asked || (mode === "content" ? GIT_SEARCH_MAX_MATCHES : GIT_GREP_FILES_LIMIT);
   var perFile = asked || o.wholeFiles ? Infinity : GIT_SEARCH_PER_FILE;
   var maxChars = Number(o.maxChars) > 0 ? Number(o.maxChars) : GIT_SEARCH_MAX_CHARS;
+  var workMax = Number(o.workChars) > 0 ? Number(o.workChars) : GIT_GREP_WORK_CHARS;
   var filter = typeof o.filter === "function" ? o.filter : function () { return true; };
   var skip = typeof o.skip === "function" ? o.skip : function () { return false; };
   var pattern = str(o.pattern);
   if (!pattern) return { error: "Error: empty query" };
-  var test;
-  var regexOn = !!o.regex;
-  if (regexOn) {
+  var exact = !!o.caseSensitive;
+  var needle = exact ? pattern : pattern.toLowerCase();
+  var re = null;
+  var lits = [needle];
+  if (o.regex) {
     var risk = gitRegexRisk(pattern);
     if (risk) return { error: "Error: that regular expression was not run: " + risk + ". Simplify it, or search for a plain string." };
-    var re;
-    try { re = new RegExp(pattern, o.caseSensitive ? "" : "i"); } catch (e) {
-      return { error: "Error: invalid regular expression: " + str(e && e.message).slice(0, 200) };
+    try { re = new RegExp(pattern, exact ? "g" : "gi"); } catch (e) {
+      return { error: "Error: invalid regular expression: " + str(e && e.message).replace(/^Invalid regular expression: /, "").slice(0, 200) };
     }
-    test = function (line) { return re.test(line.length > GIT_GREP_LINE_SCAN ? line.slice(0, GIT_GREP_LINE_SCAN) : line); };
-  } else {
-    var needle = o.caseSensitive ? pattern : pattern.toLowerCase();
-    test = function (line) { return (o.caseSensitive ? line : line.toLowerCase()).indexOf(needle) !== -1; };
+    lits = gitRegexLiterals(pattern, !exact);
   }
-  var started = Date.now();
   var work = 0;
+  var spent = 0;
   var stopped = false;
-  var paths = Object.keys(texts).sort();
+  var done = false;
   var blocks = [];
   var fileRows = [];
   var matchCount = 0;
-  var fileCount = 0;
   var used = 0;
   var seenMatches = 0;
   var more = false;
   var full = false;
-  for (var i = 0; i < paths.length && !stopped; i++) {
-    var p = paths[i];
-    var body = texts[p];
-    if (typeof body !== "string" || skip(p) || !filter(p)) continue;
-    if (!regexOn && (o.caseSensitive ? body : body.toLowerCase()).indexOf(o.caseSensitive ? pattern : pattern.toLowerCase()) === -1) continue;
-    var lines = body.split("\n");
-    var inFile = 0;
-    for (var n = 0; n < lines.length; n++) {
-      if (regexOn) {
-        work += Math.min(lines[n].length, GIT_GREP_LINE_SCAN) + 1;
-        if (work > GIT_GREP_WORK_CHARS || ((n & 255) === 0 && Date.now() - started > GIT_GREP_TIME_MS)) { stopped = true; break; }
+  var cur = null;
+  var inFile = 0;
+  var lastHit = 0;
+  var files = 0;
+
+  var inLine = function (body, from, to) {
+    var size = to - from;
+    if (size <= GIT_GREP_LINE_SCAN) {
+      work += size + 1;
+      re.lastIndex = 0;
+      var hit = re.exec(body.slice(from, to));
+      return hit ? hit.index : -1;
+    }
+    for (var s = 0; ; s += GIT_GREP_LINE_SCAN - GIT_GREP_LINE_OVERLAP) {
+      var end = Math.min(size, s + GIT_GREP_LINE_SCAN);
+      work += end - s;
+      re.lastIndex = s ? 1 : 0;
+      var m = re.exec(body.slice(from + s, from + end));
+      if (m && !(end < size && m.index + m[0].length === end - s && m[0].length < GIT_GREP_LINE_OVERLAP - 1)) return s + m.index;
+      if (end === size) return -1;
+      if (work > workMax) { stopped = true; return -1; }
+    }
+  };
+
+  var record = function (body, from, to, col, lineNo, at) {
+    if (lineNo === lastHit) return;
+    lastHit = lineNo;
+    inFile++;
+    matchCount++;
+    if (mode !== "content") return;
+    if (inFile > perFile) { more = true; return; }
+    if (seenMatches++ < offset) return;
+    if (blocks.length >= limit || full) { more = true; return; }
+    var rows = [];
+    var start = from;
+    for (var b = 1; b <= ctx && start > 0; b++) {
+      var stop = start - 1;
+      start = stop === 0 ? 0 : body.lastIndexOf("\n", stop - 1) + 1;
+      rows.unshift("  " + (lineNo - b) + "\t" + body.slice(start, Math.min(stop, start + GIT_GREP_SHOWN)));
+    }
+    rows.unshift(cur + ":" + lineNo);
+    var reach = re ? 0 : needle.length;
+    if (!at && (col + reach <= GIT_GREP_SHOWN - 20 || to - from <= GIT_GREP_SHOWN)) {
+      rows.push("> " + lineNo + "\t" + body.slice(from, Math.min(to, from + GIT_GREP_SHOWN)));
+    } else {
+      var lead = Math.max(0, col - 80);
+      rows.push("> " + lineNo + "\t[column " + (at + col + 1) + "] \u2026" + body.slice(from + lead, Math.min(to, from + lead + GIT_GREP_SHOWN)));
+    }
+    var next = to;
+    for (var a = 1; a <= ctx && next < body.length; a++) {
+      var head = next + 1;
+      next = body.indexOf("\n", head);
+      if (next === -1) next = body.length;
+      rows.push("  " + (lineNo + a) + "\t" + body.slice(head, Math.min(next, head + GIT_GREP_SHOWN)));
+    }
+    var block = rows.join("\n");
+    if (used + block.length > maxChars && blocks.length) { more = true; full = true; return; }
+    blocks.push(block);
+    used += block.length;
+  };
+
+  var scan = function (body, lineNo, at) {
+    if (spent > GIT_GREP_TIME_MS) {
+      stopped = true;
+      return;
+    }
+    var started = Date.now();
+    var hay = body;
+    var find = lits;
+    if (find && !exact) {
+      hay = body.toLowerCase();
+      if (hay.length !== body.length) find = null;
+    }
+    var next = find ? find.map(function () { return -2; }) : null;
+    var counted = 0;
+    var first = lineNo;
+    var pos = 0;
+    var loops = 0;
+    while (pos <= body.length && !stopped && !done) {
+      var from = pos;
+      var near = pos;
+      if (find) {
+        near = -1;
+        for (var k = 0; k < find.length; k++) {
+          if (next[k] !== -1 && next[k] < pos) next[k] = hay.indexOf(find[k], pos);
+          if (next[k] !== -1 && (near === -1 || next[k] < near)) near = next[k];
+        }
+        if (near === -1) break;
+        from = near === 0 ? 0 : body.lastIndexOf("\n", near - 1) + 1;
       }
-      if (!test(lines[n])) continue;
-      inFile++;
-      if (mode !== "content") continue;
-      if (inFile > perFile) { more = true; continue; }
-      if (seenMatches++ < offset) continue;
-      if (blocks.length >= limit || full) { more = true; continue; }
-      var from = Math.max(0, n - ctx);
-      var to = Math.min(lines.length - 1, n + ctx);
-      var rows = [p + ":" + (n + 1)];
-      for (var k = from; k <= to; k++) rows.push((k === n ? "> " : "  ") + (k + 1) + "\t" + lines[k].slice(0, 300));
-      var block = rows.join("\n");
-      if (used + block.length > maxChars && blocks.length) { more = true; full = true; continue; }
-      blocks.push(block);
-      used += block.length;
+      var to = body.indexOf("\n", near);
+      if (to === -1) to = body.length;
+      for (var nl = body.indexOf("\n", counted); nl !== -1 && nl < from; nl = body.indexOf("\n", counted)) {
+        lineNo++;
+        counted = nl + 1;
+      }
+      var col = re ? inLine(body, from, to) : (find ? near - from : body.slice(from, to).toLowerCase().indexOf(needle));
+      if (col >= 0) {
+        record(body, from, to, col, lineNo, lineNo === first ? at : 0);
+        if (mode === "files_with_matches") break;
+        if (mode === "content" && more && (full || blocks.length >= limit)) done = true;
+      }
+      if (work > workMax || ((loops++ & 255) === 0 && spent + Date.now() - started > GIT_GREP_TIME_MS)) stopped = true;
+      pos = to + 1;
     }
-    if (inFile) {
-      fileCount++;
-      matchCount += inFile;
-      fileRows.push({ path: p, n: inFile });
+    spent += Date.now() - started;
+  };
+
+  var shut = function () {
+    if (inFile) fileRows.push({ path: cur, n: inFile });
+    cur = null;
+    inFile = 0;
+    lastHit = 0;
+  };
+
+  return {
+    wants: function (p) { return !skip(p) && !!filter(p); },
+    feed: function (p, body, line, at) {
+      if (done || stopped) return true;
+      if (p !== cur) {
+        shut();
+        cur = p;
+        files++;
+      }
+      if (mode === "files_with_matches" && inFile) return false;
+      scan(body, line || 1, at || 0);
+      return done || stopped;
+    },
+    named: function (p) {
+      if (p !== cur) shut();
+      fileRows.push({ path: p, n: 1 });
+      matchCount++;
+    },
+    mode: mode,
+    stop: function () {
+      more = true;
+      done = true;
+    },
+    over: function () { return done || stopped; },
+    enough: function () { return done || stopped || (mode === "content" && (full || blocks.length >= limit)); },
+    empty: function () { return !matchCount; },
+    searched: function () { return files; },
+    result: function () {
+      shut();
+      var tail = stopped ? "\n\n[the search stopped early: it ran past its time or size budget. Narrow it with path or glob, or simplify the pattern.]" : "";
+      if (mode === "content") {
+        var text = blocks.join("\n\n");
+        if (more && text) text += "\n\n[more matches not shown \u2014 call again with offset=" + (offset + blocks.length) + ", or narrow the search]";
+        return { text: text + (text ? tail : ""), count: blocks.length, files: fileRows.length, truncated: more || stopped, stopped: stopped };
+      }
+      fileRows.sort(function (a, b) { return a.path < b.path ? -1 : a.path > b.path ? 1 : 0; });
+      var page = fileRows.slice(offset, offset + limit);
+      var rest = fileRows.length - offset - page.length;
+      var out;
+      if (mode === "files_with_matches") {
+        out = page.map(function (r) { return r.path; }).join("\n");
+      } else {
+        out = page.map(function (r) { return r.path + ": " + r.n; }).join("\n") +
+          (page.length ? "\nTotal: " + matchCount + " matching line" + (matchCount === 1 ? "" : "s") + " in " + fileRows.length + " file" + (fileRows.length === 1 ? "" : "s") : "");
+      }
+      if (rest > 0 && out) out += "\n[" + rest + " more file" + (rest === 1 ? "" : "s") + " not shown \u2014 call again with offset=" + (offset + page.length) + "]";
+      return { text: out + (out ? tail : ""), count: page.length, files: fileRows.length, truncated: rest > 0 || stopped, stopped: stopped };
     }
-    if (mode === "content" && more && (full || blocks.length >= limit)) break;
+  };
+}
+
+export function gitGrepFeed(grep, texts) {
+  var paths = Object.keys(texts).sort();
+  for (var i = 0; i < paths.length; i++) {
+    if (typeof texts[paths[i]] !== "string" || !grep.wants(paths[i])) continue;
+    if (grep.feed(paths[i], texts[paths[i]])) return true;
   }
-  var tail = stopped ? "\n\n[the search stopped early: it ran past its time or size budget. Narrow it with path or glob, or simplify the pattern.]" : "";
-  if (mode === "content") {
-    var next = offset + blocks.length;
-    var text = blocks.join("\n\n");
-    if (more && text) text += "\n\n[more matches not shown — call again with offset=" + next + ", or narrow the search]";
-    return { text: text + (text ? tail : ""), count: blocks.length, files: fileCount, truncated: more || stopped, stopped: stopped };
-  }
-  var page = fileRows.slice(offset, offset + limit);
-  var rest = fileRows.length - offset - page.length;
-  var out;
-  if (mode === "files_with_matches") {
-    out = page.map(function (r) { return r.path; }).join("\n");
-  } else {
-    out = page.map(function (r) { return r.path + ": " + r.n; }).join("\n") +
-      (page.length ? "\nTotal: " + matchCount + " matching line" + (matchCount === 1 ? "" : "s") + " in " + fileCount + " file" + (fileCount === 1 ? "" : "s") : "");
-  }
-  if (rest > 0 && out) out += "\n[" + rest + " more file" + (rest === 1 ? "" : "s") + " not shown — call again with offset=" + (offset + page.length) + "]";
-  return { text: out + (out ? tail : ""), count: page.length, files: fileCount, truncated: rest > 0 || stopped, stopped: stopped };
+  return false;
+}
+
+export function gitGrep(texts, options) {
+  var grep = gitGrepper(options);
+  if (grep.error) return grep;
+  gitGrepFeed(grep, texts);
+  return grep.result();
 }
 
 function gitFragmentRows(fragment, needles, startLine, ctx) {
@@ -1465,7 +2142,8 @@ export function gitFormatMatches(items, query, options) {
   return out.length ? out.join("\n\n") : "No matches.";
 }
 
-function gitB64(text) {
+export function gitB64(text) {
+  if (isBig(text)) return text;
   var bytes = new TextEncoder().encode(str(text));
   var bin = "";
   for (var i = 0; i < bytes.length; i += 0x8000) {
@@ -1504,17 +2182,81 @@ async function gitRawAt(cfg, call, ref, path) {
   } else {
     r = await call("/repos/" + cfg.repo + "/contents/" + gitSeg(path) + "?ref=" + encodeURIComponent(ref), { accept: "application/vnd.github.raw+json" });
   }
-  if (r.ok) return { text: str(r.text) };
+  if (r.ok) return { text: r.taken ? r.taken.out || r.taken.text : str(r.text) };
   if (r.status === 404) return { missing: true };
   throw new Error("HTTP " + r.status + " reading '" + path + "' on '" + ref + "'");
 }
 
+function gitPlainBytes(bytes) {
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return false;
+  try { new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch (e) { return false; }
+  return true;
+}
+
+export function gitTake(view, over, exact) {
+  return async function (body) {
+    var reader = body.getReader();
+    var parts = [];
+    var size = 0;
+    var big = null;
+    while (true) {
+      var r = await reader.read();
+      if (r.done) break;
+      size += r.value.length;
+      var on = true;
+      if (!big && size > over) {
+        big = view();
+        for (var i = 0; i < parts.length && on; i++) on = big.push(parts[i]);
+        parts = null;
+      }
+      if (!big) {
+        parts.push(r.value);
+      } else {
+        if (on) on = big.push(r.value);
+        if (big.settle) await big.settle();
+        if (!on) {
+          try { await reader.cancel(); } catch (e) { }
+          break;
+        }
+      }
+    }
+    if (big) return { out: big.end() };
+    var bytes = new Uint8Array(await new Response(new Blob(parts)).arrayBuffer());
+    if (!exact || gitPlainBytes(bytes)) return { text: new TextDecoder().decode(bytes) };
+    big = view();
+    big.push(bytes);
+    return { out: big.end() };
+  };
+}
+
+async function gitUnmovedBig(cfg, call, ref, f, sha) {
+  if (sha && str(sha).length === 40 && isBig(f.before) && str(sha).toLowerCase() === await bigBlobSha(f.before)) return true;
+  var now = await gitRawAt(cfg, function (path, opts) {
+    return call(path, Object.assign({}, opts, { take: gitTake(function () { return bigBuilder(f.path); }, 0), timeoutMs: GIT_BIG_MS }));
+  }, ref, f.path);
+  if (now.missing) return f.before == null || f.content == null;
+  var held = isBig(now.text) ? now.text : bigOfText(f.path, now.text);
+  if (!isBig(held)) return false;
+  for (var i = 0; i < 2; i++) {
+    var mine = i ? f.content : f.before;
+    if (mine == null) continue;
+    var big = isBig(mine) ? mine : bigOfText(f.path, mine);
+    if (big.size === held.size && await bigId(big) === held.base.id) return true;
+  }
+  return false;
+}
+
 async function gitUnmoved(cfg, call, ref, f, sha) {
+  if (isBig(f.before) || isBig(f.content)) return gitUnmovedBig(cfg, call, ref, f, sha);
   if (sha && f.before != null && str(sha).toLowerCase() === await gitBlobSha(f.before, str(sha).length === 64 ? 256 : 160)) return true;
   var now = await gitRawAt(cfg, call, ref, f.path);
   if (now.missing) return f.before == null || f.content == null;
   return now.text === f.before || now.text === f.content;
 }
+
+export var GIT_BIG_MS = 60000;
+
+export function gitSendMs(content) { return isBig(content) ? 60000 + Math.ceil(content.size / 1048576) * 2500 : 0; }
 
 export async function gitCommitFiles(cfg, call, branch, files, message, fallback) {
   if (!files.length) return { ok: true, sha: null, files: [] };
@@ -1527,6 +2269,23 @@ export async function gitCommitFiles(cfg, call, branch, files, message, fallback
     if (stale.length) res.stale = stale;
     return res;
   };
+  var ready = [];
+  var sendMs = 0;
+  for (var bi = 0; bi < files.length; bi++) {
+    var bf = files[bi];
+    try {
+      if (isBig(bf.content)) await bigOpen(bf.content);
+      if (isBig(bf.before)) await bigOpen(bf.before);
+    } catch (e) {
+      if (!e || !e.gone) return { ok: false, error: "could not read '" + bf.path + "' again: " + str((e && e.message) || e).slice(0, 200) };
+      stale.push(bf.path);
+      continue;
+    }
+    sendMs += gitSendMs(bf.content);
+    ready.push(bf);
+  }
+  files = ready;
+  if (!files.length) return told({ ok: true, sha: null, files: [] });
   if (cfg.provider === "github") {
     r = await call("/repos/" + repo + "/git/ref/heads/" + gitSeg(branch));
     j = gitJsonOf(r);
@@ -1556,8 +2315,29 @@ export async function gitCommitFiles(cfg, call, branch, files, message, fallback
       if (same) kept.push(gf); else stale.push(gf.path);
     }
     files = kept;
+    var blobs = Object.create(null);
+    var have = null;
+    for (var ui = 0; ui < files.length; ui++) {
+      var uf = files[ui];
+      if (!isBig(uf.content)) continue;
+      if (!have) {
+        have = Object.create(null);
+        Object.keys(shas).forEach(function (p) { if (shas[p]) have[shas[p]] = true; });
+      }
+      var known = await bigBlobSha(uf.content);
+      if (have[known]) {
+        blobs[uf.path] = known;
+        continue;
+      }
+      r = await call("/repos/" + repo + "/git/blobs", { method: "POST", body: { content: gitB64(uf.content), encoding: "base64" }, timeoutMs: gitSendMs(uf.content) });
+      j = gitJsonOf(r);
+      if (!r.ok || !j || !j.sha) return { ok: false, error: "HTTP " + r.status + " uploading '" + uf.path + "': " + str(r.text).slice(0, 200) };
+      if (j.sha !== known) return { ok: false, error: "'" + uf.path + "' did not reach the host in one piece, so nothing was committed" };
+      blobs[uf.path] = j.sha;
+    }
     var tree = files.map(function (f) {
       var mode = modes[f.path] || "100644";
+      if (blobs[f.path]) return { path: f.path, mode: mode, type: "blob", sha: blobs[f.path] };
       if (f.content == null) return { path: f.path, mode: mode, type: "blob", sha: null };
       return { path: f.path, mode: mode, type: "blob", content: f.content };
     }).filter(function (e) { return e.sha !== null || modes[e.path]; });
@@ -1582,10 +2362,10 @@ export async function gitCommitFiles(cfg, call, branch, files, message, fallback
     if (!files.length) return told({ ok: true, sha: null, files: [] });
     var actions = files.map(function (f) {
       if (f.content == null) return { action: "delete", file_path: f.path };
-      return { action: f.existed ? "update" : "create", file_path: f.path, content: f.content, encoding: "text" };
+      return { action: f.existed ? "update" : "create", file_path: f.path, content: f.content, encoding: isBig(f.content) ? "base64" : "text" };
     });
     r = await call("/projects/" + encodeURIComponent(repo) + "/repository/commits", {
-      method: "POST", body: { branch: branch, commit_message: message, actions: actions }
+      method: "POST", body: { branch: branch, commit_message: message, actions: actions }, timeoutMs: sendMs || undefined
     });
     j = gitJsonOf(r);
     if (r.ok && j && j.id) return told({ ok: true, sha: j.id, files: files.map(function (f) { return f.path; }) });
@@ -1614,7 +2394,7 @@ export async function gitCommitFiles(cfg, call, branch, files, message, fallback
       ops.push(op);
     }
     if (!ops.length) return told({ ok: true, sha: null, files: [] });
-    r = await call("/repos/" + repo + "/contents", { method: "POST", body: { branch: branch, message: message, files: ops } });
+    r = await call("/repos/" + repo + "/contents", { method: "POST", body: { branch: branch, message: message, files: ops }, timeoutMs: sendMs || undefined });
     j = gitJsonOf(r);
     if (r.ok) {
       return told({ ok: true, sha: (j && j.commit && j.commit.sha) || null, files: ops.map(function (o) { return o.path; }) });
@@ -1767,6 +2547,7 @@ export async function gitFetchSnapshot(url, headers, options) {
     var res = hopped.res;
     if (!res.ok || !res.body) return { ok: false, status: res.status };
     var builder = gitSnapshotBuilder(opts);
+    var stop = typeof opts.stop === "function" ? opts.stop : null;
     var packed = 0;
     var unpacked = 0;
     var over = false;
@@ -1788,7 +2569,9 @@ export async function gitFetchSnapshot(url, headers, options) {
         var r = await reader.read();
         if (r.done) break;
         unpacked += r.value.length;
-        if (builder.push(r.value)) break;
+        var ended = builder.push(r.value);
+        await builder.settle(false);
+        if (ended || (stop && stop())) break;
         if (unpacked > unpackCap) {
           cut = "size";
           break;
@@ -1799,6 +2582,8 @@ export async function gitFetchSnapshot(url, headers, options) {
       cut = over ? "size" : (timedOut() ? "time" : "broken");
     }
     try { await reader.cancel(); } catch (e) { }
+    if (opts.sink) return { ok: !cut, why: cut, bytes: packed, unpacked: unpacked };
+    await builder.settle(true);
     var snap = builder.finish({ cut: !!cut });
     if (snap.cut && !snap.paths.length) return { ok: false, tooBig: cut === "size", timedOut: cut === "time", status: cut === "time" ? 504 : 502 };
     if (snap.cut) snap.why = cut || "broken";
@@ -1811,16 +2596,33 @@ export async function gitFetchSnapshot(url, headers, options) {
   }
 }
 
-export function gitSnapshotNote(snap) {
+export function gitLeftNote(left, sizes) {
+  if (!left || !left.length) return "";
+  var bytes = 0;
+  var dirs = Object.create(null);
+  left.forEach(function (p) {
+    bytes += Number(sizes && sizes[p]) || 0;
+    var d = p.indexOf("/") === -1 ? "" : p.slice(0, p.lastIndexOf("/"));
+    dirs[d] = (dirs[d] || 0) + 1;
+  });
+  var where = left.length <= 4
+    ? left.join(", ")
+    : Object.keys(dirs).sort(function (a, b) { return dirs[b] - dirs[a] || (a < b ? -1 : 1); }).slice(0, 4).map(function (d) {
+      return (d ? d + "/" : "the top folder") + " (" + dirs[d] + ")";
+    }).join(", ") + (Object.keys(dirs).length > 4 ? " and elsewhere" : "");
+  var size = bytes >= 1048576 ? ", " + (bytes / 1048576).toFixed(bytes >= 10485760 ? 0 : 1) + " MB" : "";
+  return left.length + " large data file" + (left.length === 1 ? "" : "s") + size + " not included in this search: " + where +
+    ". To search " + (left.length === 1 ? "it" : "them") + ", call search_code again with path or glob set to " + (left.length === 1 ? "it" : "one of these") + ".";
+}
+
+export function gitSnapshotNote(snap, left) {
   if (!snap) return "";
   var notes = [];
   if (snap.cut) {
     notes.push("The repository archive is too large to read to the end" + (snap.after ? ", so files that sort after '" + snap.after + "' were not searched" : "") + ".");
   }
-  if (snap.partial) {
-    var left = Object.keys(snap.big).length;
-    notes.push(left + " large or generated file" + (left === 1 ? " was" : "s were") + " not searched (lockfiles, data and build output past the size held in memory); read one directly if it matters.");
-  }
+  var rest = gitLeftNote(left || [], snap.sizes);
+  if (rest) notes.push(rest);
   return notes.length ? "\n\n[" + notes.join(" ") + "]" : "";
 }
 

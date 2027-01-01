@@ -124,7 +124,14 @@ class _CompareSheetState extends State<_CompareSheet> {
     final price = ((a['credits'] as num?)?.toInt() ?? 1) +
         ((b['credits'] as num?)?.toInt() ?? 1);
     // Both answers come from frontier models, so both charge the Pro balance.
-    final have = app.proBalance;
+    final chat = app.current;
+    if (chat != null && chat.anon) {
+      setState(() => _busy = true);
+      await app.fundAnonTurn(chat, need: price.toDouble(), tier: 'pro');
+      if (!mounted) return;
+      setState(() => _busy = false);
+    }
+    final have = chat != null && chat.anon ? app.anonProBalance : app.proBalance;
     if (have != null && have < price) {
       setState(() {
         _status = compareShortText(price, have);

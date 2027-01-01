@@ -240,9 +240,8 @@
                 limit: 4
             };
             // Both the pool and the announcement's own relays, for repos not mirrored to the usual ones.
-            const events = [].concat(
-                await Relays.fetch(filter, 5000),
-                await Relays.fetchFrom(where, filter, 6000));
+            const events = [].concat(...await Promise.all([
+                Relays.fetch(filter, 5000), Relays.fetchFrom(where, filter, 6000)]));
             const announcement = newest(events, address, KIND_REPO);
             if (!announcement) {
                 throw new Error(t('No repository announcement was found at that address. It may be on relays this app is not connected to.'));
@@ -289,9 +288,8 @@
                     '#d': [address.identifier],
                     limit: 4
                 };
-                events = [].concat(
-                    await Relays.fetch(filter, 4000),
-                    await Relays.fetchFrom(where, filter, 5000));
+                events = [].concat(...await Promise.all([
+                    Relays.fetch(filter, 4000), Relays.fetchFrom(where, filter, 5000)]));
             } catch (_) { events = []; }
             const state = newest(events, address, KIND_STATE);
             if (!state) return { head: '', refs: {} };

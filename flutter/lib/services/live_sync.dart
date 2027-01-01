@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../core/crypto/keys.dart';
 import '../core/crypto/nip44.dart' as nip44;
 import '../core/crypto/schnorr.dart' as schnorr;
+import '../core/utils/cut_text.dart';
 import '../models/conversation.dart';
 import '../models/nostr_event.dart';
 import '../state/store.dart';
@@ -41,6 +42,7 @@ class LiveView {
     required this.research,
     required this.workers,
     required this.draft,
+    this.base = 0,
     required this.at,
   });
 
@@ -55,6 +57,7 @@ class LiveView {
   final bool research;
   final int? workers;
   final String draft;
+  final int base;
   final int at;
   int ending = 0;
 }
@@ -294,13 +297,13 @@ class LiveSync {
   }
 
   static Map<String, dynamic> _draftOf(String text, _Sent was) {
-    final head = was.draft.length > 64 ? was.draft.substring(0, 64) : was.draft;
+    final head = cutText(was.draft, 64);
     if (was.full || was.draft.isEmpty || !text.startsWith(head)) {
-      final from = max(0, text.length - _draftFull);
+      final from = cutPoint(text, text.length - _draftFull);
       return {'at': from, 'text': text.substring(from)};
     }
-    final from = max(0, min(was.draft.length, text.length) - _draftTail);
-    return {'at': from, 'text': text.substring(from, min(text.length, from + _draftFull))};
+    final from = cutPoint(text, min(was.draft.length, text.length) - _draftTail);
+    return {'at': from, 'text': text.substring(from, cutPoint(text, from + _draftFull))};
   }
 
   void _tick() {
@@ -319,7 +322,7 @@ class LiveSync {
       final state = <String, dynamic>{
         'run': turn.run,
         'thread': turn.conv.rootId,
-        'label': turn.label.length > 300 ? turn.label.substring(0, 300) : turn.label,
+        'label': cutText(turn.label, 300),
         'startedAt': turn.startedAt,
         'background': turn.background ? 1 : 0,
         'steps': steps,
@@ -445,11 +448,16 @@ class LiveSync {
     if (!_newer(run, from, n) || turns().any((t) => t.run == run)) return;
     final d = body['draft'];
     var draft = '';
+    var base = 0;
     if (d is Map && d['text'] is String) {
       final text = d['text'] as String;
       final at = (d['at'] as num?)?.toInt() ?? 0;
-      final had = _shown[run]?.draft ?? '';
-      draft = at > 0 && had.length >= at ? had.substring(0, at) + text : text;
+      final was = _shown[run];
+      final had = was?.draft ?? '';
+      final from = was?.base ?? 0;
+      final joins = had.isNotEmpty && at >= from && at <= from + had.length;
+      base = joins ? from : at;
+      draft = joins ? had.substring(0, at - from) + text : text;
     }
     final steps = [
       for (final x in s['steps'] is List ? s['steps'] as List : const [])
@@ -468,6 +476,7 @@ class LiveSync {
       research: s['research'] == 1 || s['research'] == true,
       workers: team is Map ? (team['workers'] as num?)?.toInt() ?? 0 : null,
       draft: draft,
+      base: base,
       at: _now(),
     );
     onRuns();

@@ -79,20 +79,18 @@ export async function siteResolveCheck(host, resolve) {
 
 export async function siteDohResolve(host, fetchImpl) {
   var f = fetchImpl || fetch;
-  var out = [];
-  var types = [["A", 1], ["AAAA", 28]];
-  for (var i = 0; i < types.length; i++) {
-    var res = await f(SITE_DOH_URL + "?name=" + encodeURIComponent(host) + "&type=" + types[i][0], {
+  var ask = async function (type) {
+    var res = await f(SITE_DOH_URL + "?name=" + encodeURIComponent(host) + "&type=" + type[0], {
       headers: { Accept: "application/dns-json" }
     });
     if (!res.ok) throw new Error("DNS lookup failed (" + res.status + ")");
     var data = await res.json();
     var answers = data && Array.isArray(data.Answer) ? data.Answer : [];
-    for (var j = 0; j < answers.length; j++) {
-      if (answers[j] && answers[j].type === types[i][1] && typeof answers[j].data === "string") out.push(answers[j].data.trim());
-    }
-  }
-  return out;
+    return answers.filter(function (a) { return a && a.type === type[1] && typeof a.data === "string"; })
+      .map(function (a) { return a.data.trim(); });
+  };
+  var both = await Promise.all([ask(["A", 1]), ask(["AAAA", 28])]);
+  return both[0].concat(both[1]);
 }
 
 function hex(buf) {

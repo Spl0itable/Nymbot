@@ -429,7 +429,7 @@ class SavedPrompt {
 
   List<String> get blanks {
     final out = <String>{};
-    for (final m in RegExp(r'\{\{(\w+)\}\}').allMatches(body)) {
+    for (final m in RegExp(r'\{\{([\p{L}\p{M}\p{N}_]+)\}\}', unicode: true).allMatches(body)) {
       out.add(m.group(1)!);
     }
     return out.toList();
@@ -602,8 +602,21 @@ class Attachment {
     return '${(size / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
-  static String textBlock(String name, String lang, String text) =>
-      '--- attached file: $name ---\n```$lang\n$text\n```';
+  static final _fenceLine = RegExp(r'^\s*(`{3,})', multiLine: true);
+
+  static String fenceFor(String text) {
+    var longest = 0;
+    for (final m in _fenceLine.allMatches(text)) {
+      final n = m.group(1)!.length;
+      if (n > longest) longest = n;
+    }
+    return '`' * (longest == 0 ? 3 : longest + 1);
+  }
+
+  static String textBlock(String name, String lang, String text, {String? fence}) {
+    fence ??= fenceFor(text);
+    return '--- attached file: $name ---\n$fence$lang\n$text\n$fence';
+  }
 
   bool get viewable => kind == AttachmentKind.text && !searched && text != null;
 

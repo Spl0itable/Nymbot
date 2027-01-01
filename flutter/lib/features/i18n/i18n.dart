@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/scheduler.dart';
@@ -17,6 +18,7 @@ class I18n {
   static const _dir = 'assets/i18n';
 
   static String lang = 'en';
+  static String choice = 'en';
   static Map<String, String>? _pack;
   static List<LanguageOption> available = const [];
   static const _noCatalog = '00000000';
@@ -36,6 +38,15 @@ class I18n {
   static Map<String, String> _mt = {};
   static Set<String> _tried = {};
   static List<String> _queue = [];
+  static Map<String, int> _failed = {};
+  static int _active = 0;
+  static int _rounds = 0;
+  static Timer? _retry;
+  static const _parallel = 3;
+  static const _roundsMax = 4;
+  static const _triesMax = 5;
+  static const _keep = 1000;
+  static Duration retryAfter = const Duration(seconds: 10);
   static bool _flushing = false;
   static int _epoch = 0;
   static const _shownMax = 3000;
@@ -48,6 +59,7 @@ class I18n {
     catalog = await _readCatalog();
     final was = lang;
     lang = _pick(preferred, available.map((l) => l.code).toList());
+    choice = lang;
     _pack = null;
     _reset();
     if (lang == 'en') {
@@ -64,7 +76,10 @@ class I18n {
       _pack = null;
     }
     if (_pack == null) lang = 'en';
-    if (lang != 'en') _mt = await _loadMt(lang);
+    if (lang != 'en') {
+      _mt = await _loadMt(lang);
+      await _pruneMt(lang);
+    }
     _changed();
   }
 
@@ -73,6 +88,10 @@ class I18n {
     _mt = {};
     _tried = {};
     _queue = [];
+    _failed = {};
+    _rounds = 0;
+    _retry?.cancel();
+    _retry = null;
   }
 
   static Future<String> _readCatalog() async {
@@ -103,8 +122,21 @@ class I18n {
     return {};
   }
 
+  static Future<void> _pruneMt(String keep) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final base = _mtKey('');
+      for (final key in prefs.getKeys().toList()) {
+        if (key.startsWith(base) && key != _mtKey(keep)) await prefs.remove(key);
+      }
+    } catch (_) {}
+  }
+
   static Future<void> _saveMt(String code, Map<String, String> mt) async {
     try {
+      for (final key in mt.keys.take(math.max(0, mt.length - _keep)).toList()) {
+        mt.remove(key);
+      }
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_mtKey(code), jsonEncode({'v': cacheKey, 'm': mt}));
     } catch (_) {}
@@ -158,6 +190,7 @@ class I18n {
     }
     _queue = [];
     final texts = wires.keys.toList();
+    final batches = <List<String>>[];
     var at = 0;
     while (at < texts.length) {
       final batch = <String>[];
@@ -169,8 +202,40 @@ class I18n {
         chars += next.length;
         at++;
       }
-      unawaited(_send(batch, {for (final w in batch) w: wires[w]!}, code, epoch));
+      batches.add(batch);
     }
+    Future<void> worker() async {
+      while (batches.isNotEmpty && epoch == _epoch) {
+        final batch = batches.removeAt(0);
+        _active++;
+        await _send(batch, {for (final w in batch) w: wires[w]!}, code, epoch);
+        _active--;
+      }
+      _retryLater();
+    }
+
+    for (var i = math.min(_parallel, batches.length); i > 0; i--) {
+      unawaited(worker());
+    }
+  }
+
+  static void _retryLater() {
+    if (_retry != null || _active > 0 || _queue.isNotEmpty || _rounds >= _roundsMax) return;
+    if (!_failed.values.any((n) => n < _triesMax)) return;
+    _rounds++;
+    final epoch = _epoch;
+    _retry = Timer(retryAfter * _rounds, () {
+      _retry = null;
+      if (epoch != _epoch) return;
+      for (final e in _failed.entries.toList()) {
+        if (e.value >= _triesMax || _mt.containsKey(e.key)) continue;
+        _queue.add(e.key);
+      }
+      if (_queue.isNotEmpty && !_flushing) {
+        _flushing = true;
+        scheduleMicrotask(_flush);
+      }
+    });
   }
 
   static Future<void> _send(
@@ -181,18 +246,22 @@ class I18n {
     } catch (_) {
       out = null;
     }
-    if (out == null || epoch != _epoch || code != lang) return;
+    if (epoch != _epoch || code != lang) return;
     var got = 0;
-    for (var i = 0; i < batch.length && i < out.length; i++) {
+    for (var i = 0; i < batch.length; i++) {
       for (final source in sources[batch[i]]!) {
-        final back = unshield(out[i], shield(source).tokens);
+        final back = out != null && i < out.length ? unshield(out[i], shield(source).tokens) : null;
         if (back != null) {
           _mt[source] = back;
+          _failed.remove(source);
           got++;
+        } else {
+          _failed[source] = (_failed[source] ?? 0) + (out == null ? 1 : 2);
         }
       }
     }
     if (got == 0) return;
+    _rounds = 0;
     await _saveMt(code, Map.of(_mt));
     _changed();
   }

@@ -32,7 +32,7 @@
 
     function stamp(ms) {
         try {
-            return new Date(ms).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' });
+            return window.NymbotI18n.when(ms, { dateStyle: 'long', timeStyle: 'short' });
         } catch (_) { return new Date(ms).toISOString(); }
     }
 

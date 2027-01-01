@@ -1,5 +1,5 @@
 import { renderPdf } from "./_filepdf.js";
-import { renderDocx, renderXlsx, tablesFromMarkdown, XLSX_MAX_ROWS, XLSX_MAX_COLS } from "./_fileoffice.js";
+import { renderDocx, renderXlsx, tablesFromMarkdown, XLSX_MAX_ROWS, XLSX_MAX_COLS, XLSX_MAX_SHEETS } from "./_fileoffice.js";
 import { parseMarkdown, looksLikeHtml, htmlToMarkdown, inlineText } from "./_filemd.js";
 import { utf8, zipFiles } from "./_filezip.js";
 
@@ -240,9 +240,10 @@ function rowsFromJson(text) {
 export function sheetsFrom(content) {
   var tables = tablesFromMarkdown(content);
   if (tables.length) return tables;
-  var json = /^\s*\[/.test(content) ? rowsFromJson(content) : null;
+  var flat = unfenced(content);
+  var json = /^\s*\[/.test(flat) ? rowsFromJson(flat) : null;
   if (json) return [{ name: "Sheet1", rows: json }];
-  return [{ name: "Sheet1", rows: parseCsv(content) }];
+  return [{ name: "Sheet1", rows: parseCsv(flat) }];
 }
 
 function clip(rows, notes) {
@@ -309,6 +310,11 @@ export function markdownToHtml(markdown, title) {
     htmlBlocks(blocks) + "\n</body>\n</html>\n";
 }
 
+function unfenced(content) {
+  var m = /^\s*(`{3,}|~{3,})[ \t]*[\w+.-]*[ \t]*\n([\s\S]*?)\n[ \t]*\1[ \t]*\s*$/.exec(content);
+  return m && m[2].indexOf("\n" + m[1]) === -1 ? m[2] : content;
+}
+
 function asMarkdown(content) {
   return looksLikeHtml(content) ? htmlToMarkdown(content) : content;
 }
@@ -340,19 +346,24 @@ export async function renderFileSpec(spec, opts) {
     bytes = await renderDocx(asMarkdown(spec.content), { title: spec.title, paper: spec.paper });
   } else if (spec.format === "xlsx") {
     var sheets = sheetsFrom(spec.content).map(function (s) { return { name: s.name, rows: clip(s.rows, notes) }; });
+    if (sheets.length > XLSX_MAX_SHEETS) notes.push("only the first " + XLSX_MAX_SHEETS + " of " + sheets.length + " sheets were kept");
     if (!sheets.some(function (s) { return s.rows.length; })) throw new Error("no table or CSV rows were found in the content");
     bytes = await renderXlsx(sheets, { title: spec.title });
   } else if (spec.format === "csv") {
     var tables = tablesFromMarkdown(spec.content);
-    var rows = tables.length ? tables[0].rows : (/^\s*\[/.test(spec.content) && rowsFromJson(spec.content)) || parseCsv(spec.content);
+    var flat = unfenced(spec.content);
+    var rows = tables.length ? tables[0].rows : (/^\s*\[/.test(flat) && rowsFromJson(flat)) || parseCsv(flat);
     if (!rows.length) throw new Error("no rows were found in the content");
+    if (tables.length > 1) notes.push("a CSV holds one table, so only the first of " + tables.length + " was kept; an xlsx keeps every one on its own sheet");
     bytes = utf8("\ufeff" + toCsv(rows));
   } else if (spec.format === "json") {
     var parsed;
-    try { parsed = JSON.parse(spec.content); } catch (e) { throw new Error("the content is not valid JSON (" + String(e && e.message || e).slice(0, 120) + ")"); }
-    bytes = utf8(JSON.stringify(parsed, null, 2) + "\n");
+    var jsonText = unfenced(spec.content).trim();
+    try { parsed = JSON.parse(jsonText); } catch (e) { throw new Error("the content is not valid JSON (" + String(e && e.message || e).slice(0, 120) + ")"); }
+    bytes = utf8((/\n/.test(jsonText) || /\d{16}/.test(jsonText) ? jsonText : JSON.stringify(parsed, null, 2)) + "\n");
   } else if (spec.format === "html") {
-    var html = looksLikeHtml(spec.content) ? spec.content : markdownToHtml(spec.content, spec.title);
+    var page = unfenced(spec.content);
+    var html = looksLikeHtml(page) ? page : markdownToHtml(spec.content, spec.title);
     if (!/<meta[^>]+charset/i.test(html)) html = html.replace(/<head[^>]*>/i, function (m) { return m + "\n<meta charset=\"utf-8\">"; });
     if (!/^\s*<!doctype/i.test(html)) html = "<!doctype html>\n" + html;
     bytes = utf8(html);

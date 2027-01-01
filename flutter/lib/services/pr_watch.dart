@@ -113,6 +113,7 @@ class PrWatch {
     String? model,
     String? planFirst,
     String? runs,
+    String? lang,
     Map<String, dynamic>? push,
   }) {
     final mode = fixModes.contains(fix) ? fix! : fixDefault;
@@ -132,6 +133,7 @@ class PrWatch {
         'planFirst': const ['always', 'changing', 'never'].contains(planFirst) ? planFirst : 'changing',
         'runs': const ['ask', 'allow'].contains(runs) ? runs : 'off',
         'push': ?push,
+        if (lang != null && lang.isNotEmpty) 'lang': lang,
       },
     };
   }

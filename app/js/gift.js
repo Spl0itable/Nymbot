@@ -74,9 +74,7 @@
     }
 
     function stamp(ms) {
-        try {
-            return new Date(ms).toLocaleDateString(undefined, { dateStyle: 'medium' });
-        } catch (_) { return new Date(ms).toISOString().slice(0, 10); }
+        return window.NymbotI18n.when(ms, { dateStyle: 'medium' });
     }
 
     function renderPresets(ui) {
@@ -346,6 +344,7 @@
         const data = res && res.data;
         if (!data || data.error || !data.ok) {
             ui.modalStatus('redeemStatus', (data && data.error) || t('The gift could not be claimed.'), 'warn');
+            $('redeemGo').disabled = false;
             return;
         }
         ui.modalStatus('redeemStatus', t('Added {what} to your balance.', { what: tierWord(data.tier, data.credited) }), 'ok');

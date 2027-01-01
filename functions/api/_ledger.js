@@ -323,7 +323,7 @@ export class NymLedger {
     switch (op) {
       case "replay": return this._replay(a.id, a.ttl);
       case "transfer-credits": return this._transferCredits(a.from, a.to);
-      case "consume-credits": return this._consumeCredits(a.pubkey, a.cost, a.ts, a.tier, a.milli, a.hold, a.owe === true);
+      case "consume-credits": return this._consumeOnce(a);
       case "credit-hold": return this._creditHold(a);
       case "credit-extend": return this._creditExtend(a);
       case "debt-add": return this._debtAdd(a);
@@ -1672,6 +1672,18 @@ export class NymLedger {
     this._setDust(pubkey, tierKey, nextDust);
     this.sql.exec("INSERT INTO claims (id, kind, at) VALUES (?, ?, ?);", claim, "refund", Date.now());
     return { ok: true, refunded: milli, credited: credits, balance: rec.balance, dust: nextDust, forgiven };
+  }
+
+  async _consumeOnce(a) {
+    const run = () => this._consumeCredits(a.pubkey, a.cost, a.ts, a.tier, a.milli, a.hold, a.owe === true);
+    if (typeof a.once !== "string" || !/^[0-9a-f]{64}$/.test(a.once)) return run();
+    if (this.sql.exec("SELECT id FROM claims WHERE id = ? LIMIT 1;", a.once).toArray().length) {
+      const kept = await this._getCredits(a.pubkey, a.tier);
+      return { ok: true, balance: kept.balance || 0, charged: 0, replayed: true };
+    }
+    const done = await run();
+    if (done && done.ok) this._claimOnce(a.once, "spend");
+    return done;
   }
 
   async _consumeCredits(pubkey, cost, ts, tier, milli, hold, owe) {

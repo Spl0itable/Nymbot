@@ -473,11 +473,58 @@
     }
 
     const OPENED_MAX = 2000;
+    const OPENED_MAX_CHARS = 24 * 1024 * 1024;
     const opened = new Map();
+    let openedChars = 0;
+
+    function forgetOpened(key) {
+        const held = opened.get(key);
+        if (held === undefined) return;
+        openedChars -= held.length;
+        opened.delete(key);
+    }
 
     function remember(key, plain) {
-        if (opened.size >= OPENED_MAX) opened.delete(opened.keys().next().value);
+        forgetOpened(key);
         opened.set(key, plain);
+        openedChars += plain.length;
+        while (opened.size > OPENED_MAX || (openedChars > OPENED_MAX_CHARS && opened.size > 1)) {
+            forgetOpened(opened.keys().next().value);
+        }
+    }
+
+    const FAV = 'fav';
+
+    function starred(keys, graves) {
+        return keys.filter(k => !((Number(graves[FAV + '-' + k]) || 0) > (Number(graves[FAV + '+' + k]) || 0)));
+    }
+
+    function newestGraves(mine, theirs) {
+        const out = Object.assign({}, mine);
+        for (const id of Object.keys(theirs)) {
+            const at = Number(theirs[id]) || 0;
+            if (at > (Number(out[id]) || 0)) out[id] = at;
+        }
+        return out;
+    }
+
+    function chatOfRow(key) {
+        if (key.indexOf('chat-') === 0 || key.indexOf('arts-') === 0) return key.slice(5);
+        const lk = longKeyOf(key);
+        return lk ? lk[0] : null;
+    }
+
+    function messagesChanged(mine, whole) {
+        if (whole.length !== mine.length) return true;
+        const held = new Map(mine.filter(m => m && m.id).map(m => [m.id, m]));
+        return whole.some(m => {
+            const own = m && held.get(m.id);
+            if (!own || own === m) return false;
+            if (own.cut && !m.cut) return true;
+            const missing = gaps(own);
+            if (missing > 0 && gaps(m) < missing) return true;
+            return stamp(m) > stamp(own);
+        });
     }
 
     async function open(blob) {
@@ -807,6 +854,7 @@
         _again: false,
         _hashes: new Map(),
         _names: new Map(),
+        _clean: new Map(),
         _statePk: null,
         _pending: null,
         onChange: null,
@@ -832,6 +880,7 @@
             if (this._statePk === pk) return;
             this._statePk = pk;
             this._pending = null;
+            this._clean.clear();
             const held = pk ? Store.read('sync_hashes', null) : null;
             const mine = !!(held && typeof held === 'object' && held.pk === pk);
             const map = (v) => new Map(mine && v && typeof v === 'object' ? Object.entries(v).filter(e => typeof e[1] === 'string') : []);
@@ -881,6 +930,7 @@
             this.blocked = false;
             this._hashes = new Map();
             this._names = new Map();
+            this._clean.clear();
             this._pending = null;
             this._statePk = Identity.pubkey || null;
             Store.drop('sync_cursor');
@@ -910,6 +960,14 @@
             Store.write('sync_graves', held);
         },
 
+        favourite(key, on) {
+            this.bury(FAV + (on ? '+' : '-') + key);
+        },
+
+        _chatStamp(id) {
+            return [Store.rev('msgs_' + id), Store.rev('tx_' + id), Store.rev('artifacts_' + id), selfKem() ? 1 : 0].join('|');
+        },
+
         snapshot() {
             const steps = this._snapshotSteps();
             let step = steps.next();
@@ -917,8 +975,8 @@
             return step.value;
         },
 
-        async snapshotPaced() {
-            const steps = this._snapshotSteps();
+        async snapshotPaced(stamps) {
+            const steps = this._snapshotSteps(stamps);
             let step = steps.next();
             while (!step.done) {
                 await breathe();
@@ -927,7 +985,7 @@
             return step.value;
         },
 
-        *_snapshotSteps() {
+        *_snapshotSteps(stamps) {
             const graves = this.graves();
             const out = {};
             out['settings'] = Store.settings();
@@ -953,7 +1011,14 @@
                 .filter(c => c && c.id && !c.ephemeral && !Store.isGhost(c.id) && !graves[c.id])
                 .slice(0, MAX_CHATS);
             out['chats'] = chats.map(c => Object.assign({}, c));
+            const clean = new Set();
+            for (const conv of stamps ? chats : []) {
+                const at = this._chatStamp(conv.id);
+                if (this._clean.get(conv.id) === at) clean.add(conv.id);
+                else stamps.set(conv.id, at);
+            }
             for (const conv of chats) {
+                if (clean.has(conv.id)) continue;
                 yield;
                 const msgs = Store.messages(conv.id);
                 if (!msgs.length) continue;
@@ -967,6 +1032,7 @@
             if (Artifacts) {
                 const held = new Set(this._names ? this._names.values() : []);
                 for (const conv of chats) {
+                    if (clean.has(conv.id)) continue;
                     yield;
                     const arts = Artifacts.all(conv.id).filter(a => a && a.id && !graves[a.id]);
                     if (arts.length) out['arts-' + conv.id] = { id: conv.id, artifacts: fitArtifacts(conv.id, arts) };
@@ -997,10 +1063,7 @@
             const touched = [];
             const mineGraves = this.graves();
             const theirGraves = remote.graves && typeof remote.graves === 'object' ? remote.graves : {};
-            const graves = Object.assign({}, mineGraves, theirGraves);
-            if (graves[SUPPORT_ID]) {
-                graves[SUPPORT_ID] = Math.max(Number(mineGraves[SUPPORT_ID]) || 0, Number(theirGraves[SUPPORT_ID]) || 0);
-            }
+            const graves = newestGraves(mineGraves, theirGraves);
             const supportEntry = remote['chat-' + SUPPORT_ID];
             const supportCut = supportOutlives(graves, [
                 Store.messages(SUPPORT_ID),
@@ -1048,7 +1111,7 @@
                     // Lists of ids merge by id; lists of plain values (favorites) merge as a set.
                     const merged = theirs.length && typeof theirs[0] === 'object'
                         ? (name === 'schedules' ? mergeSchedules(mine, theirs, graves) : mergeById(mine, theirs, graves))
-                        : Array.from(new Set([].concat(mine, theirs)));
+                        : starred(Array.from(new Set([].concat(mine, theirs))), graves);
                     set(merged);
                     touched.push(name);
                 }
@@ -1108,9 +1171,7 @@
                     : entry.messages, joined);
                 const whole = keepLocal(mergeById(rejoined(entry.id, mine, joined, false), theirs, graves), mine)
                     .sort((a, b) => (a.ts || 0) - (b.ts || 0));
-                const wasCut = new Set(mine.filter(m => m && m.cut).map(m => m.id));
-                const hadGaps = new Map(mine.filter(m => gaps(m) > 0).map(m => [m.id, gaps(m)]));
-                if (whole.length !== mine.length || whole.some(m => m && ((wasCut.has(m.id) && !m.cut) || (hadGaps.has(m.id) && gaps(m) < hadGaps.get(m.id))))) {
+                if (messagesChanged(mine, whole)) {
                     Store.saveMessages(entry.id, whole);
                     touched.push(key);
                 }
@@ -1200,6 +1261,8 @@
                 if (name === PQ_ROOT_D_TAG) continue;
                 delete payload.__cat;
                 out[name] = payload.v !== undefined ? payload.v : payload;
+                const chat = chatOfRow(name);
+                if (chat) this._clean.delete(chat);
                 if (category === await categoryFor(name)) {
                     const plain = JSON.stringify({ __cat: name, v: out[name] });
                     const mode = blobMode(entry.blob);
@@ -1317,7 +1380,8 @@
                     this._commit();
                     if (window.NymbotLive) window.NymbotLive.ensure();
                     this._wrote = false;
-                    const local = await this.snapshotPaced();
+                    const stamps = new Map();
+                    const local = await this.snapshotPaced(stamps);
                     // Server rows for conversations deleted here are emptied rather than left behind.
                     const graves = this.graves();
                     const drop = [];
@@ -1329,9 +1393,11 @@
                     }
                     try {
                         for (const [dTag, value] of Object.entries(local)) {
-                            await this.push(dTag, value);
+                            const sent = await this.push(dTag, value);
+                            if (!sent) stamps.delete(chatOfRow(dTag));
                         }
                         for (const dTag of drop) await this.drop(dTag);
+                        for (const [id, at] of stamps) if (this._chatStamp(id) === at) this._clean.set(id, at);
                     } finally {
                         this._saveHashes();
                         if (this._wrote && window.NymbotLive) window.NymbotLive.nudge();

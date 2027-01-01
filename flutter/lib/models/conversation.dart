@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/utils/cut_text.dart';
 import 'workspace.dart';
 
 /// One chat; [rootId] is the `nymthread` marker the worker scopes reply context by.
@@ -55,6 +56,7 @@ class Conversation {
     this.forkOf,
     this.skillId,
     this.chanSummary,
+    this.importedFrom,
     DateTime? createdAt,
     DateTime? updatedAt,
   })  : tags = tags ?? [],
@@ -64,6 +66,7 @@ class Conversation {
         updatedAt = updatedAt ?? DateTime.now();
 
   final String id;
+  final String? importedFrom;
   String rootId;
   String title;
   bool anon;
@@ -145,6 +148,7 @@ class Conversation {
         if (policy != null && policy!.isNotEmpty) 'policy': policy,
         if (forkOf != null) 'forkOf': forkOf,
         if (skillId != null) 'skillId': skillId,
+        if (importedFrom != null) 'importedFrom': importedFrom,
         'createdAt': createdAt.millisecondsSinceEpoch,
         'updatedAt': updatedAt.millisecondsSinceEpoch,
       };
@@ -195,11 +199,33 @@ class Conversation {
               }
             : null,
         skillId: j['skillId'] is String && (j['skillId'] as String).isNotEmpty ? j['skillId'] as String : null,
+        importedFrom: j['importedFrom'] is String ? j['importedFrom'] as String : null,
         createdAt: DateTime.fromMillisecondsSinceEpoch(
             (j['createdAt'] as num?)?.toInt() ?? 0),
         updatedAt: DateTime.fromMillisecondsSinceEpoch(
             (j['updatedAt'] as num?)?.toInt() ?? 0),
       );
+
+  static const _setup = {
+    'anon', 'anonPk', 'ephemeral', 'folderId', 'tags', 'repoIds', 'connectorIds', 'personaId', 'workspaceId', 'botId',
+    'systemPrompt', 'proModel', 'mediaModel', 'modelPin', 'effort', 'contextSize', 'capSats', 'askAboveSats', 'serverRuns',
+    'archive', 'team', 'policy', 'skillId',
+  };
+
+  Conversation fresh({required String id, required String rootId, required String title, String? seed}) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final setup = jsonDecode(jsonEncode(toJson())) as Map<String, dynamic>;
+    setup.removeWhere((key, _) => !_setup.contains(key));
+    return fromJson({
+      ...setup,
+      'id': id,
+      'rootId': rootId,
+      'title': title,
+      'seed': seed,
+      'createdAt': now,
+      'updatedAt': now,
+    });
+  }
 
   static String contextSizeOf(Object? v) => v == 'short' || v == 'long' ? v as String : 'standard';
 
@@ -563,7 +589,7 @@ class ChatMessage {
       if (tool is! String || tool.isEmpty) continue;
       String cut(Object? v, int n) {
         final s = v is String ? v : '';
-        return s.length > n ? s.substring(0, n) : s;
+        return cutText(s, n);
       }
       final at = a['at'];
       out.add({

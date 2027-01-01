@@ -3,7 +3,7 @@
 import { TRANSLATED_LANGUAGES } from './languages.mjs';
 import { isShortLabel } from './guard.mjs';
 import { allSurfaces, loadContexts } from './surfaces.mjs';
-import { loadCache, translateMissing } from './translate.mjs';
+import { loadCache, onNotice, translateMissing } from './translate.mjs';
 
 const args = process.argv.slice(2);
 const only = (args.find((a) => a.startsWith('--only=')) || '').slice('--only='.length);
@@ -40,6 +40,13 @@ const LANG_CONCURRENCY = Number(process.env.NYM_I18N_LANG_CONCURRENCY || 8);
 
 let failed = 0;
 let done = 0;
+let noticed = '';
+
+onNotice((text) => {
+  if (text === noticed) return;
+  noticed = text;
+  process.stdout.write(`  ${text}\n`);
+});
 
 async function runLang(lang) {
   try {

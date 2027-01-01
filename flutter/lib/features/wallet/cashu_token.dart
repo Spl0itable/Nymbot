@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../../core/crypto/keys.dart';
+import '../../core/utils/cut_text.dart';
 
 const int kEcashNoteMax = 140;
 const int _maxLength = 60000;
@@ -287,7 +288,7 @@ String mintUrlOf(String? raw) {
 
 String mintLabelOf(String url) {
   final s = url.replaceFirst('https://', '');
-  return s.length > 80 ? s.substring(0, 80) : s;
+  return cutText(s, 80);
 }
 
 String mintHostOf(String url) => mintLabelOf(url).split('/').first;

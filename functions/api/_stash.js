@@ -16,6 +16,8 @@ async function stashTable(db) {
   return true;
 }
 
+function stashed(content, patch) { return patch ? content + JSON.stringify(patch) : content; }
+
 function stagedList(staged) {
   if (!staged || typeof staged !== "object") return [];
   return [staged].concat(Array.isArray(staged.also) ? staged.also : []);
@@ -42,8 +44,8 @@ export async function stagedStash(env, pk, staged, now) {
     for (var j = 0; j < src.length; j++) {
       var f = src[j] || {};
       var content = typeof f.content === "string" ? f.content : "";
-      held.push([String(f.path || ""), content]);
-      files.push({ path: f.path, content: "", existed: !!f.existed, was: f.was == null ? null : f.was, stash: id, hash: await sha256Hex(content) });
+      held.push(f.patch ? [String(f.path || ""), content, f.patch] : [String(f.path || ""), content]);
+      files.push({ path: f.path, content: "", existed: !!f.existed, was: f.was == null ? null : f.was, stash: id, hash: await sha256Hex(stashed(content, f.patch)) });
     }
     var one = Object.assign({}, s, { files: files });
     delete one.also;
@@ -85,14 +87,15 @@ export async function stagedFill(env, pk, raw) {
   }
   if (!held || !Array.isArray(held.files)) return { error: STASH_GONE_TEXT, status: 410 };
   var byPath = Object.create(null);
-  held.files.forEach(function (p) { if (Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") byPath[p[0]] = p[1]; });
+  held.files.forEach(function (p) { if (Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string") byPath[p[0]] = p; });
   var files = [];
   for (var i = 0; i < raw.files.length; i++) {
     var f = raw.files[i] || {};
     if (typeof f.stash !== "string") { files.push(f); continue; }
-    var content = byPath[String(f.path || "")];
-    if (typeof content !== "string" || (await sha256Hex(content)) !== f.hash) return { error: "Those staged changes do not match what was staged.", status: 409 };
-    var full = { path: f.path, content: content, existed: !!f.existed, was: f.was == null ? null : f.was };
+    var row = byPath[String(f.path || "")];
+    if (!row || (await sha256Hex(stashed(row[1], row[2]))) !== f.hash) return { error: "Those staged changes do not match what was staged.", status: 409 };
+    var full = { path: f.path, content: row[1], existed: !!f.existed, was: f.was == null ? null : f.was };
+    if (row[2]) full.patch = row[2];
     files.push(full);
   }
   return { staged: Object.assign({}, raw, { files: files }) };

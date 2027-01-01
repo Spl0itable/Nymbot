@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/utils/cut_text.dart';
 import '../features/i18n/i18n.dart';
 
 class AskLimits {
@@ -38,7 +39,7 @@ class Ask {
         .replaceAll(RegExp(r'\s+'), ' ')
         .replaceAll(RegExp(r'^ +| +$'), '');
     if (max > 0 && s.length > max) {
-      s = '${s.substring(0, max - 1).replaceAll(RegExp(r' +$'), '')}…';
+      s = '${cutText(s, max - 1).replaceAll(RegExp(r' +$'), '')}…';
     }
     return s;
   }

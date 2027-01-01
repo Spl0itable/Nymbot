@@ -128,14 +128,19 @@
         async uploadAll(attachments, opts) {
             const list = attachments || [];
             const failed = [];
-            for (const a of list) {
-                try {
-                    await this.upload(a, opts);
-                } catch (e) {
-                    failed.push({ name: a.name, error: (e && e.message) || String(e) });
+            let next = 0;
+            const lane = async () => {
+                while (next < list.length) {
+                    const i = next++;
+                    try {
+                        await this.upload(list[i], opts);
+                    } catch (e) {
+                        failed[i] = { name: list[i].name, error: (e && e.message) || String(e) };
+                    }
                 }
-            }
-            return failed;
+            };
+            await Promise.all(Array.from({ length: Math.min(3, list.length) }, lane));
+            return failed.filter(Boolean);
         }
     };
 

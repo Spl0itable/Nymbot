@@ -300,8 +300,11 @@ class Ngit {
     };
     // Both the pool and the announcement's own relays.
     final events = [
-      ...await relays.fetch(filter, timeout: const Duration(seconds: 5)),
-      ...await relays.fetchFrom(where, filter, timeout: const Duration(seconds: 6)),
+      for (final part in await Future.wait([
+        relays.fetch(filter, timeout: const Duration(seconds: 5)),
+        relays.fetchFrom(where, filter, timeout: const Duration(seconds: 6)),
+      ]))
+        ...part,
     ];
     final announcement = newestFrom(events, address, kindRepo);
     if (announcement == null) {
@@ -356,8 +359,11 @@ class Ngit {
     List<NostrEvent> events;
     try {
       events = [
-        ...await relays.fetch(filter, timeout: const Duration(seconds: 4)),
-        ...await relays.fetchFrom(where, filter, timeout: const Duration(seconds: 5)),
+        for (final part in await Future.wait([
+          relays.fetch(filter, timeout: const Duration(seconds: 4)),
+          relays.fetchFrom(where, filter, timeout: const Duration(seconds: 5)),
+        ]))
+          ...part,
       ];
     } catch (_) {
       events = const [];

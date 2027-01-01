@@ -19,6 +19,9 @@ export var PRW_SEEN_MAX = 300;
 export var PRW_OFFERS_MAX = 3;
 export var PRW_QUOTE_MAX = 280;
 export var PRW_ITEMS_MAX = 5;
+export var PRW_PAGE = 50;
+export var PRW_PAGES_PER_POLL = 6;
+export var PRW_SINCE_OVERLAP_MS = 60000;
 export var PRW_STATES = ["ci-failed", "review", "pr"];
 export var PRW_SEALED_PREFIX = "w:";
 
@@ -75,14 +78,15 @@ export function prwParseWatch(raw) {
   var planFirst = ["always", "changing", "never"].indexOf(raw.planFirst) !== -1 ? raw.planFirst : "changing";
   var base = typeof raw.base === "string" && gitRefValid(raw.base.trim()) ? raw.base.trim() : "";
   var runs = ["ask", "allow"].indexOf(raw.runs) !== -1 ? raw.runs : "off";
-  return { watch: { number: n, branch: branch, sha: sha, thread: thread, fix: fix, cap: cap, model: model, planFirst: planFirst, base: base, runs: runs } };
+  var lang = typeof raw.lang === "string" && /^[A-Za-z-]{2,12}$/.test(raw.lang) ? raw.lang : "";
+  return { watch: { number: n, branch: branch, sha: sha, thread: thread, fix: fix, cap: cap, model: model, planFirst: planFirst, base: base, runs: runs, lang: lang } };
 }
 
 export function prwNew(id, cfg, w, pull, push, now) {
   var at = now || Date.now();
   return {
     v: 1, id: id, git: cfg, provider: cfg.provider, repo: cfg.repo, number: w.number, branch: w.branch, base: w.base,
-    thread: w.thread, fix: w.fix, cap: w.cap, model: w.model, planFirst: w.planFirst, runs: w.runs || "off", push: push || null,
+    thread: w.thread, fix: w.fix, cap: w.cap, model: w.model, planFirst: w.planFirst, runs: w.runs || "off", lang: w.lang || "", push: push || null,
     start: at, until: at + PRW_MAX_MS, since: new Date(at).toISOString(),
     pull: pull, sha: pull && pull.sha ? pull.sha : w.sha, fixSha: "",
     ci: { state: "", failed: [], done: {}, failedOnce: false, cache: {} },
@@ -386,6 +390,7 @@ export function prwPaths(st) {
   var n = st.number;
   var sha = st.sha;
   var since = enc1(st.since);
+  var page = Math.max(1, Math.floor(Number(st.rpage)) || 1);
   if (st.provider === "gitlab") {
     var proj = "/projects/" + enc1(r);
     return {
@@ -397,16 +402,16 @@ export function prwPaths(st) {
   if (st.provider === "gitea") {
     return {
       pull: "/repos/" + r + "/pulls/" + n,
-      status: sha ? "/repos/" + r + "/commits/" + enc1(sha) + "/status" : "",
-      reviews: "/repos/" + r + "/pulls/" + n + "/reviews",
+      status: sha ? "/repos/" + r + "/commits/" + enc1(sha) + "/status?limit=" + PRW_PAGE : "",
+      reviews: "/repos/" + r + "/pulls/" + n + "/reviews?limit=" + PRW_PAGE + "&page=" + page,
       ic: "/repos/" + r + "/issues/" + n + "/comments?since=" + since
     };
   }
   return {
     pull: "/repos/" + r + "/pulls/" + n,
-    checks: sha ? "/repos/" + r + "/commits/" + enc1(sha) + "/check-runs?per_page=50" : "",
-    status: sha ? "/repos/" + r + "/commits/" + enc1(sha) + "/status" : "",
-    reviews: "/repos/" + r + "/pulls/" + n + "/reviews?per_page=50",
+    checks: sha ? "/repos/" + r + "/commits/" + enc1(sha) + "/check-runs?per_page=100" : "",
+    status: sha ? "/repos/" + r + "/commits/" + enc1(sha) + "/status?per_page=100" : "",
+    reviews: "/repos/" + r + "/pulls/" + n + "/reviews?per_page=" + PRW_PAGE + "&page=" + page,
     rc: "/repos/" + r + "/pulls/" + n + "/comments?since=" + since + "&per_page=50",
     ic: "/repos/" + r + "/issues/" + n + "/comments?since=" + since + "&per_page=50"
   };
@@ -459,11 +464,11 @@ function cacheOf(ctx, key, got) {
   if (got.missing) return null;
   var v = got.json;
   if (key === "runs" && v && Array.isArray(v.check_runs)) {
-    v = { check_runs: v.check_runs.slice(0, 60).map(function (c) {
+    v = { check_runs: v.check_runs.slice(0, 100).map(function (c) {
       return { name: c.name, status: c.status, conclusion: c.conclusion, html_url: c.html_url };
     }) };
   } else if (key === "status" && v && Array.isArray(v.statuses)) {
-    v = { state: v.state, statuses: v.statuses.slice(0, 60).map(function (s) {
+    v = { state: v.state, statuses: v.statuses.slice(0, 100).map(function (s) {
       return { context: s.context, state: s.state, status: s.status, target_url: s.target_url };
     }) };
   } else if (key === "pipes" && Array.isArray(v)) {
@@ -541,9 +546,13 @@ export async function prwPoll(st, fetchGet, now) {
     : (st.provider === "gitea" ? [["reviews", "review"], ["ic", "comment"]] : [["reviews", "review"], ["rc", "line"], ["ic", "comment"]]);
   var startAt = Number(st.start) || 0;
   var latest = Date.parse(st.since) || startAt;
+  var whole = true;
+  var turns = 0;
   for (var li = 0; li < lists.length; li++) {
-    var r = await read(ctx, lists[li][0], paths[lists[li][0]]);
-    if (!r || !r.json) continue;
+    var key = lists[li][0];
+    var r = await read(ctx, key, paths[key]);
+    if (!r) { if (!(st.hidden && st.hidden[key])) whole = false; continue; }
+    if (!r.json) continue;
     var items = prwCommentsOf(st.provider, lists[li][1], r.json, st.pull.url);
     for (var ii = 0; ii < items.length; ii++) {
       var c = items[ii];
@@ -555,9 +564,14 @@ export async function prwPoll(st, fetchGet, now) {
       if (at > latest) latest = at;
       fresh.push(c);
     }
+    if (key === "reviews" && Array.isArray(r.json) && r.json.length >= PRW_PAGE && ++turns < PRW_PAGES_PER_POLL) {
+      st.rpage = Math.max(1, Math.floor(Number(st.rpage)) || 1) + 1;
+      paths = prwPaths(st);
+      li--;
+    }
   }
   if (ctx.auth) return { events: [{ kind: "auth", status: ctx.auth }], stop: "auth", calls: ctx.calls };
-  if (latest > (Date.parse(st.since) || 0)) st.since = new Date(latest).toISOString();
+  if (whole && latest - PRW_SINCE_OVERLAP_MS > (Date.parse(st.since) || 0)) st.since = new Date(latest - PRW_SINCE_OVERLAP_MS).toISOString();
   if (fresh.length) {
     fresh.sort(function (a, b) { return (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0); });
     st.comments += fresh.length;

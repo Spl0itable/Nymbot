@@ -128,7 +128,7 @@ class Mentions {
     final aliases = (catalog?['aliases'] as Map?) ?? const {};
     final aliased = <String>{
       for (final e in aliases.entries)
-        if (q.isNotEmpty && e.key.toString().toLowerCase().startsWith(q))
+        if (q.isNotEmpty && _flat(e.key).startsWith(q))
           e.value.toString().toLowerCase(),
     };
     final scored = <(Map<String, dynamic>, int)>[];

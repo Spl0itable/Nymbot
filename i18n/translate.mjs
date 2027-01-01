@@ -10,6 +10,7 @@ const PROXY = process.env.NYM_TRANSLATE_PROXY || 'https://nymbot.ai/api/proxy';
 const BUILD_TOKEN = (process.env.NYM_BUILD_TOKEN || '').trim();
 const proxyHeaders = () => ({
   'Content-Type': 'application/json',
+  'User-Agent': 'NymbotBuild/1 (i18n sync)',
   ...(BUILD_TOKEN ? { 'X-Nym-Build': BUILD_TOKEN } : {}),
 });
 // Overridable so tests never touch the committed cache.
@@ -21,6 +22,13 @@ const RETRIES = 3;
 
 /// Base pause after a throttle, doubling per attempt; overridable for tests.
 const THROTTLE_MS = Number(process.env.NYM_I18N_THROTTLE_MS || 6000);
+
+const REQUEST_TIMEOUT_MS = Number(process.env.NYM_I18N_TIMEOUT_MS || 120000);
+const signal = () => AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+
+let notifier = null;
+export const onNotice = (fn) => { notifier = fn; };
+const notice = (text) => notifier?.(text);
 
 /// Bounded by count and by query length, because the endpoint takes its input in the URL.
 const BATCH_STRINGS = 20;
@@ -50,6 +58,7 @@ async function viaProxy(text, target, context) {
     method: 'POST',
     headers: proxyHeaders(),
     body: JSON.stringify({ text, source: 'en', target, context, glossary: glossaryText(), tokens: 'keep' }),
+    signal: signal(),
   });
   if (!res.ok) throw new Error(`proxy ${res.status}`);
   const data = await res.json();
@@ -63,6 +72,7 @@ async function viaProxyBatch(texts, target, contexts) {
     method: 'POST',
     headers: proxyHeaders(),
     body: JSON.stringify({ texts, source: 'en', target, contexts, glossary: glossaryText(), tokens: 'keep' }),
+    signal: signal(),
   });
   if (!res.ok) throw new Error(`proxy ${res.status}`);
   const data = await res.json();
@@ -99,7 +109,10 @@ async function withRetries(attempt) {
     } catch (err) {
       if (i === RETRIES - 1) throw err;
       const wait = isThrottled(err) ? THROTTLE_MS * Math.pow(2, i) : 400 * Math.pow(2, i);
-      if (isThrottled(err)) cooldownUntil = Math.max(cooldownUntil, Date.now() + wait);
+      if (isThrottled(err)) {
+        cooldownUntil = Math.max(cooldownUntil, Date.now() + wait);
+        notice(`throttled (${err.message}), pausing ${wait < 1000 ? `${wait} ms` : `${Math.round(wait / 1000)} s`}`);
+      }
       await new Promise((r) => setTimeout(r, wait));
     }
   }

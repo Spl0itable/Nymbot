@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as h;
 import 'package:http/http.dart' as http;
 
+import '../../core/utils/cut_text.dart';
 import 'ln_invoice.dart';
 import 'cashu.dart';
 import 'cashu_token.dart';
@@ -605,7 +606,7 @@ class EcashPocket {
       final reason = d is String ? d : '';
       _fail(
         'mint',
-        reason: reason.length > 200 ? reason.substring(0, 200) : reason,
+        reason: cutText(reason, 200),
         number: code is int ? code : int.tryParse('$code') ?? 0,
       );
     }
@@ -1531,7 +1532,7 @@ class EcashPocket {
             amount: q.amount,
             ins: ins,
             outs: outs,
-            to: to.length > 80 ? to.substring(0, 80) : to,
+            to: cutText(to, 80),
           ),
         );
         final blinded = await _blinded(outs);

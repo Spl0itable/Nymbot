@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
+import '../core/utils/cut_text.dart';
 import '../features/markdown_body.dart';
 
 typedef VoiceOption = ({String name, String locale});
@@ -19,9 +20,11 @@ class Voice extends ChangeNotifier {
   static List<String> chunks(String text, {int max = _maxChunk}) {
     final clean = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (clean.isEmpty) return const [];
-    final sentences = RegExp(r'[^.!?。！？]+(?:[.!?。！？]+["”’)\]]*|$)')
-        .allMatches(clean)
-        .map((m) => m.group(0)!.trim())
+    final sentences = clean
+        .replaceAllMapped(RegExp(r'([.!?]+["”’)\]]*) '), (m) => '${m[1]}\n')
+        .replaceAllMapped(RegExp(r'([。！？]+["”’」』）)\]]*)'), (m) => '${m[1]}\n')
+        .split('\n')
+        .map((s) => s.trim())
         .where((s) => s.isNotEmpty);
     final out = <String>[];
     var held = '';
@@ -48,7 +51,7 @@ class Voice extends ChangeNotifier {
           cut += 1;
         } else {
           cut = rest.lastIndexOf(' ', max);
-          if (cut < max ~/ 3) cut = max;
+          if (cut < max ~/ 3) cut = cutPoint(rest, max);
         }
         push(rest.substring(0, cut).trim());
         rest = rest.substring(cut).trim();

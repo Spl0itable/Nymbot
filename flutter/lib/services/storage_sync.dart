@@ -246,7 +246,7 @@ class StorageSync {
           .timeout(const Duration(seconds: 8));
       if (resp.statusCode != 200) return null;
       final out = <String, NostrEvent>{};
-      for (final line in const LineSplitter().convert(resp.body)) {
+      for (final line in const LineSplitter().convert(utf8.decode(resp.bodyBytes, allowMalformed: true))) {
         if (line.trim().isEmpty) continue;
         dynamic item;
         try {

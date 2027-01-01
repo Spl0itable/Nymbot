@@ -5,8 +5,9 @@ import {
   runnerBuildRequest, runnerImageOpen, runnerMaxTimeout, runnerBase64, runnerSafePath, runnerBilledMs,
   runnerUsdPerSecond, callRunner, runnerBaseMilli, callKept, RUNNER_BILL_STEP_MS, runnerSurchargeFor, runnerCommandNeedsBrowser
 } from "./_runner.js";
-import { tarEntries, gitGunzip, gitStageFiles, gitUnifiedDiff, gitNeedsReview, gitTextHash, gitPathInScope,
+import { tarEntries, gitGunzip, gitStageFiles, gitStagedDiff, gitNeedsReview, gitTextHash, gitPathInScope,
   gitDirInScope, gitSameBranch } from "./_gitrun.js";
+import { isBig, bigWhole } from "./_bigtext.js";
 
 export var SERVER_RUN_TOOL = "run_command";
 export var SERVER_RUN_ARCHIVE_MAX_BYTES = 60 * 1024 * 1024;
@@ -528,7 +529,7 @@ export function serverRunOverlay(tarBytes, staged, cfg) {
       byPath.delete(sp);
     } else {
       var was = byPath.get(sp);
-      byPath.set(sp, { path: sp, type: "0", mode: was && was.type === "0" ? was.mode : 420, data: utf8(f.content) });
+      byPath.set(sp, { path: sp, type: "0", mode: was && was.type === "0" ? was.mode : 420, data: f.bytes || utf8(f.content) });
     }
     applied.push(sp);
   }
@@ -544,7 +545,7 @@ export function serverRunStagedBranch(cfg, record) {
 
 function serverRunStagedPrint(staged) {
   return gitTextHash(staged.map(function (f) {
-    return f.path + "\u0000" + (f.content == null ? "-" : gitTextHash(f.content));
+    return f.path + "\u0000" + (f.content == null ? "-" : gitTextHash(isBig(f.content) ? JSON.stringify(f.content) : f.content));
   }).join("\u0001")) || "";
 }
 
@@ -560,7 +561,7 @@ export function serverRunStagedSummary(cfg, record) {
     var f = staged[i];
     if (gitNeedsReview(cfg, branch, f.path)) unreviewed = true;
     if (files.length < SERVER_RUN_STAGED_LIST_MAX) {
-      var d = gitUnifiedDiff(f.path, f.existed ? f.before : null, f.content);
+      var d = gitStagedDiff(f);
       files.push({ path: f.path, added: d.added, removed: d.removed, deleted: f.content == null });
     }
   }
@@ -580,6 +581,14 @@ export async function serverRunRepoArchive(cfg, record, fetchArchive, opts) {
   var o = opts || {};
   var branch = serverRunStagedBranch(cfg, record);
   var staged = record ? gitStageFiles(record.stage, branch) : [];
+  for (var i = 0; i < staged.length; i++) {
+    if (!isBig(staged[i].content)) continue;
+    try {
+      staged[i] = { path: staged[i].path, content: "", bytes: await bigWhole(staged[i].content) };
+    } catch (e) {
+      return { ok: false, error: "the staged change to '" + staged[i].path + "' could not be applied: " + String((e && e.message) || e).slice(0, 200) };
+    }
+  }
   var got;
   try {
     got = await fetchArchive(cfg, serverRunSourceBranch(cfg, record, branch), Number(o.maxBytes) || SERVER_RUN_ARCHIVE_MAX_BYTES);
@@ -685,7 +694,7 @@ export function serverRunResult(o) {
   if (stands) lines.push("The server stays up for " + keptMinutes(ev.keptSec) + " for your next command on this image.");
   var body = [];
   if (ev && ev.type === "error") body.push("runner: " + String(ev.message || "").slice(0, 400));
-  if (o.truncatedNote) body.push("[the run printed more than the output cap; the rest was dropped]");
+  if (o.truncatedNote) body.push("[the run printed more than the output cap, so part of it was left out]");
   var tail = String(o.output || "");
   if (tail.length > SERVER_RUN_TAIL_CHARS) tail = "[… earlier output cut]\n" + tail.slice(tail.length - SERVER_RUN_TAIL_CHARS);
   body.push(tail || "(no output)");
@@ -933,7 +942,7 @@ export function serverRunTool(o) {
       return { ok: true, branch: got.branch, request: req };
     };
     var packed = source
-      ? { ok: true, branch: source.branch, request: Object.assign({}, base, { workspace: source.workspace, files: source.files, deletes: source.deletes, runId: newId() }) }
+      ? { ok: true, branch: source.branch, request: Object.assign({}, base, { workspace: source.workspace, files: source.files, patches: source.patches, deletes: source.deletes, runId: newId() }) }
       : await fromArchive();
     if (!packed.ok) {
       if (slot && !slot.up) delete record.kept[run.image];

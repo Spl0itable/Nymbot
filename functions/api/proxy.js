@@ -65,14 +65,16 @@ async function translateRateOk(request, env, units) {
 }
 
 function translateThrottled() {
-  return jsonResponse({ error: 'Too many translation requests. Try again in a minute.' }, 429);
+  const res = jsonResponse({ error: 'Too many translation requests. Try again in a minute.' }, 429);
+  res.headers.set('Retry-After', '60');
+  return res;
 }
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Range, Authorization',
-  'Access-Control-Expose-Headers': 'Content-Range, Accept-Ranges, Content-Length',
+  'Access-Control-Expose-Headers': 'Content-Range, Accept-Ranges, Content-Length, Retry-After',
 };
 
 
@@ -154,13 +156,13 @@ async function readEdgeCache(path) {
   return new Response(cached.body, { status: cached.status, headers });
 }
 
-function writeEdgeCache(context, path, body, contentType, ttl) {
+function writeEdgeCache(context, path, body, contentType, ttl, status) {
   const headers = new Headers(CORS_HEADERS);
   headers.set('Content-Type', contentType);
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Cache-Control', `public, max-age=${ttl}, s-maxage=${ttl}`);
   headers.set('X-Edge-Cache', 'MISS');
-  const resp = new Response(body, { status: 200, headers });
+  const resp = new Response(body, { status: status || 200, headers });
   const op = caches.default.put(new Request(`${CACHE_HOST}${path}`, { method: 'GET' }), resp.clone());
   if (context && context.waitUntil) context.waitUntil(op);
   return resp;
@@ -723,6 +725,7 @@ async function handleUnfurl(targetUrl, context) {
 
 const FAVICON_MAX_BYTES = 512 * 1024;
 const FAVICON_CACHE_TTL = 7 * 86400;
+const FAVICON_MISS_TTL = 3600;
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 function bytesStartWith(bytes, magic) {
@@ -891,7 +894,7 @@ async function handleFavicon(hostParam, context) {
     if (!type) continue;
     return writeEdgeCache(context, cachePath, body, type, FAVICON_CACHE_TTL);
   }
-  return jsonResponse({ error: 'No decodable icon' }, 404);
+  return writeEdgeCache(context, cachePath, JSON.stringify({ error: 'No decodable icon' }), 'application/json', FAVICON_MISS_TTL, 404);
 }
 
 // Always requested in English so address fields stay consistent.
@@ -956,24 +959,15 @@ async function handleGiphy(searchParams, context) {
 }
 
 function extractOpenGraph(html, pageUrl) {
-  const get = (property) => {
-    const ogMatch = html.match(new RegExp(`<meta[^>]+property=["']og:${property}["'][^>]+content=["']([^"']+)["']`, 'i'))
-      || html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:${property}["']`, 'i'));
-    if (ogMatch) return ogMatch[1];
-
-    const twMatch = html.match(new RegExp(`<meta[^>]+name=["']twitter:${property}["'][^>]+content=["']([^"']+)["']`, 'i'))
-      || html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:${property}["']`, 'i'));
-    if (twMatch) return twMatch[1];
-
-    return null;
-  };
+  const metas = metaTags(html);
+  const get = (property) => metas.get('og:' + property) || metas.get('twitter:' + property) || null;
 
   const title = get('title')
     || (html.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1]
     || '';
 
   const description = get('description')
-    || (html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i) || [])[1]
+    || metas.get('description')
     || '';
 
   const image = get('image') || '';
@@ -981,18 +975,18 @@ function extractOpenGraph(html, pageUrl) {
   const type = get('type') || '';
 
   // Page-controlled, so re-checked: only http(s) survives, never javascript:/data:.
-  const resolvedImage = resolveHttpUrl(image, pageUrl);
+  const resolvedImage = resolveHttpUrl(decodeEntities(image).trim(), pageUrl);
 
   const faviconMatch = html.match(/<link[^>]+rel=["'](?:icon|shortcut icon)["'][^>]+href=["']([^"']+)["']/i)
     || html.match(/<link[^>]+href=["']([^"']+)["'][^>]+rel=["'](?:icon|shortcut icon)["']/i);
-  const favicon = faviconMatch ? resolveHttpUrl(faviconMatch[1], pageUrl) : '';
+  const favicon = faviconMatch ? resolveHttpUrl(decodeEntities(faviconMatch[1]).trim(), pageUrl) : '';
 
   return {
     url: pageUrl,
-    title: decodeEntities(title).slice(0, 300),
-    description: decodeEntities(description).slice(0, 500),
+    title: plainText(title, 300),
+    description: plainText(description, 500),
     image: resolvedImage,
-    siteName: decodeEntities(siteName),
+    siteName: plainText(siteName, 200),
     type,
     favicon,
   };
@@ -1007,15 +1001,43 @@ function resolveHttpUrl(raw, pageUrl) {
   } catch { return ''; }
 }
 
+const NAMED_ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '\u2013', mdash: '\u2014', hellip: '\u2026',
+  lsquo: '\u2018', rsquo: '\u2019', sbquo: '\u201a', ldquo: '\u201c', rdquo: '\u201d', bdquo: '\u201e', laquo: '\u00ab', raquo: '\u00bb',
+  lsaquo: '\u2039', rsaquo: '\u203a', bull: '\u2022', middot: '\u00b7', copy: '\u00a9', reg: '\u00ae', trade: '\u2122', deg: '\u00b0',
+  euro: '\u20ac', pound: '\u00a3', yen: '\u00a5', cent: '\u00a2', sect: '\u00a7', times: '\u00d7', iexcl: '\u00a1', iquest: '\u00bf',
+  auml: '\u00e4', ouml: '\u00f6', uuml: '\u00fc', Auml: '\u00c4', Ouml: '\u00d6', Uuml: '\u00dc', szlig: '\u00df',
+  agrave: '\u00e0', aacute: '\u00e1', acirc: '\u00e2', atilde: '\u00e3', aring: '\u00e5', aelig: '\u00e6', ccedil: '\u00e7',
+  egrave: '\u00e8', eacute: '\u00e9', ecirc: '\u00ea', euml: '\u00eb', igrave: '\u00ec', iacute: '\u00ed', icirc: '\u00ee', iuml: '\u00ef',
+  ntilde: '\u00f1', ograve: '\u00f2', oacute: '\u00f3', ocirc: '\u00f4', otilde: '\u00f5', oslash: '\u00f8', ugrave: '\u00f9',
+  uacute: '\u00fa', ucirc: '\u00fb', yacute: '\u00fd', Eacute: '\u00c9', Agrave: '\u00c0', Ccedil: '\u00c7', Ntilde: '\u00d1', Oslash: '\u00d8', Aring: '\u00c5'
+};
+
 function decodeEntities(str) {
-  return str
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#x27;/g, "'")
-    .replace(/&#x2F;/g, '/');
+  return String(str || '').replace(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z]{2,10}));/g, (all, dec, hex, name) => {
+    if (name) return Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, name) ? NAMED_ENTITIES[name] : all;
+    const code = dec ? parseInt(dec, 10) : parseInt(hex, 16);
+    if (!(code > 31) || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return code === 9 || code === 10 || code === 13 ? ' ' : '';
+    return String.fromCodePoint(code);
+  });
+}
+
+function plainText(str, max) {
+  return decodeEntities(str).replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function metaTags(html) {
+  const out = new Map();
+  for (const tag of html.match(/<meta\s(?:"[^"]*"|'[^']*'|[^>"'])*>/gi) || []) {
+    const attrs = {};
+    for (const a of tag.matchAll(/([a-zA-Z:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
+      const key = a[1].toLowerCase();
+      if (attrs[key] === undefined) attrs[key] = a[2] !== undefined ? a[2] : a[3] !== undefined ? a[3] : a[4];
+    }
+    const name = String(attrs.property || attrs.name || '').trim().toLowerCase();
+    if (name && attrs.content && attrs.content.trim() && !out.has(name)) out.set(name, attrs.content);
+  }
+  return out;
 }
 
 // Parses IPv4 literals in dotted/decimal/octal/hex form (inet_aton semantics, as fetch accepts) to an int.

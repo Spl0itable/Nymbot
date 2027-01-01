@@ -154,7 +154,8 @@
                         .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))[0];
                     profile = newest ? readMetadata(newest) : null;
                 }
-                const value = profile || { fetchedAt: Date.now(), at: 0 };
+                const held = hit && hit.at > 0 ? Object.assign({}, hit, { fetchedAt: Date.now() }) : null;
+                const value = profile && !(held && held.at > (profile.at || 0)) ? profile : (held || profile || { fetchedAt: Date.now(), at: 0 });
                 remember(key, value);
                 if (this.onChange) { try { this.onChange(key); } catch (_) { } }
                 return value;
